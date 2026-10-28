@@ -1,0 +1,401 @@
+import 'package:flutter/foundation.dart';
+
+/// SAP Business One document objects used by the app.
+/// [objType] is the SAP object type code, [table] the header table.
+enum SapObject {
+  purchaseOrder(22, 'OPOR'),
+  goodsReceiptPo(20, 'OPDN'),
+  goodsReceipt(59, 'OIGN'),
+  goodsIssue(60, 'OIGE'),
+  salesOrder(17, 'ORDR'),
+  reserveInvoice(13, 'OINV'),
+  pickList(156, 'OPKL'),
+  delivery(15, 'ODLN'),
+  stockTransfer(67, 'OWTR'),
+  transferRequest(1250000001, 'OWTQ'),
+  inventoryCounting(1470000065, 'OINC');
+
+  const SapObject(this.objType, this.table);
+  final int objType;
+  final String table;
+}
+
+@immutable
+class BusinessPartner {
+  const BusinessPartner({required this.cardCode, required this.name, required this.city});
+  final String cardCode;
+  final String name;
+  final String city;
+}
+
+// ---------------------------------------------------------------------------
+// Purchase order (OPOR) – source for Goods Receipt PO.
+// ---------------------------------------------------------------------------
+
+enum PoStatus { open, partiallyReceived, received }
+
+@immutable
+class PoLine {
+  const PoLine({
+    required this.lineNum,
+    required this.itemCode,
+    required this.orderedQty,
+    this.receivedQty = 0,
+  });
+
+  final int lineNum;
+  final String itemCode;
+  final double orderedQty;
+
+  /// Quantity received by earlier goods receipts.
+  final double receivedQty;
+
+  double get openQty => (orderedQty - receivedQty).clamp(0, double.infinity);
+
+  PoLine copyWith({double? receivedQty}) => PoLine(
+        lineNum: lineNum,
+        itemCode: itemCode,
+        orderedQty: orderedQty,
+        receivedQty: receivedQty ?? this.receivedQty,
+      );
+}
+
+@immutable
+class PurchaseOrder {
+  const PurchaseOrder({
+    required this.docEntry,
+    required this.docNum,
+    required this.vendor,
+    required this.docDate,
+    required this.dueDate,
+    required this.warehouseCode,
+    required this.lines,
+    this.vendorRef,
+  });
+
+  final int docEntry;
+  final int docNum;
+  final BusinessPartner vendor;
+  final DateTime docDate;
+  final DateTime dueDate;
+  final String warehouseCode;
+  final List<PoLine> lines;
+  final String? vendorRef;
+
+  double get orderedTotal => lines.fold(0, (s, l) => s + l.orderedQty);
+  double get receivedTotal => lines.fold(0, (s, l) => s + l.receivedQty);
+  double get progress => orderedTotal == 0 ? 0 : receivedTotal / orderedTotal;
+
+  PoStatus get status {
+    if (lines.every((l) => l.openQty <= 0)) return PoStatus.received;
+    if (lines.any((l) => l.receivedQty > 0)) return PoStatus.partiallyReceived;
+    return PoStatus.open;
+  }
+
+  PurchaseOrder copyWith({List<PoLine>? lines}) => PurchaseOrder(
+        docEntry: docEntry,
+        docNum: docNum,
+        vendor: vendor,
+        docDate: docDate,
+        dueDate: dueDate,
+        warehouseCode: warehouseCode,
+        lines: lines ?? this.lines,
+        vendorRef: vendorRef,
+      );
+}
+
+// ---------------------------------------------------------------------------
+// Pick list (OPKL) – picking and delivery.
+// ---------------------------------------------------------------------------
+
+/// Mirrors SAP pick list status: Released, Partially picked, Picked, Closed.
+enum PickStatus { released, partiallyPicked, picked, delivered }
+
+enum Priority { high, normal, low }
+
+@immutable
+class PickLine {
+  const PickLine({
+    required this.lineNum,
+    required this.itemCode,
+    required this.binCode,
+    required this.requiredQty,
+    this.pickedQty = 0,
+    this.batch,
+    this.serials = const [],
+  });
+
+  final int lineNum;
+  final String itemCode;
+  final String binCode;
+  final double requiredQty;
+  final double pickedQty;
+  final String? batch;
+  final List<String> serials;
+
+  bool get isComplete => pickedQty >= requiredQty;
+
+  PickLine copyWith({double? pickedQty, String? binCode, List<String>? serials}) => PickLine(
+        lineNum: lineNum,
+        itemCode: itemCode,
+        binCode: binCode ?? this.binCode,
+        requiredQty: requiredQty,
+        pickedQty: pickedQty ?? this.pickedQty,
+        batch: batch,
+        serials: serials ?? this.serials,
+      );
+}
+
+@immutable
+class PickList {
+  const PickList({
+    required this.absEntry,
+    required this.salesOrderNum,
+    required this.customer,
+    required this.shipTo,
+    required this.pickDate,
+    required this.warehouseCode,
+    required this.lines,
+    this.priority = Priority.normal,
+    this.reserveInvoiceNum,
+    this.delivered = false,
+    this.deliveryNum,
+  });
+
+  final int absEntry;
+  final int salesOrderNum;
+  final int? reserveInvoiceNum;
+  final BusinessPartner customer;
+  final String shipTo;
+  final DateTime pickDate;
+  final String warehouseCode;
+  final List<PickLine> lines;
+  final Priority priority;
+  final bool delivered;
+  final int? deliveryNum;
+
+  double get requiredTotal => lines.fold(0, (s, l) => s + l.requiredQty);
+  double get pickedTotal => lines.fold(0, (s, l) => s + l.pickedQty);
+  double get progress => requiredTotal == 0 ? 0 : (pickedTotal / requiredTotal).clamp(0, 1);
+  int get completedLines => lines.where((l) => l.isComplete).length;
+
+  PickStatus get status {
+    if (delivered) return PickStatus.delivered;
+    if (lines.every((l) => l.isComplete)) return PickStatus.picked;
+    if (lines.any((l) => l.pickedQty > 0)) return PickStatus.partiallyPicked;
+    return PickStatus.released;
+  }
+
+  PickList copyWith({List<PickLine>? lines, bool? delivered, int? deliveryNum}) => PickList(
+        absEntry: absEntry,
+        salesOrderNum: salesOrderNum,
+        reserveInvoiceNum: reserveInvoiceNum,
+        customer: customer,
+        shipTo: shipTo,
+        pickDate: pickDate,
+        warehouseCode: warehouseCode,
+        lines: lines ?? this.lines,
+        priority: priority,
+        delivered: delivered ?? this.delivered,
+        deliveryNum: deliveryNum ?? this.deliveryNum,
+      );
+}
+
+// ---------------------------------------------------------------------------
+// Inventory transfer request (OWTQ).
+// ---------------------------------------------------------------------------
+
+enum RequestStatus { open, partiallyTransferred, closed }
+
+@immutable
+class TransferRequestLine {
+  const TransferRequestLine({
+    required this.lineNum,
+    required this.itemCode,
+    required this.quantity,
+    this.transferredQty = 0,
+  });
+
+  final int lineNum;
+  final String itemCode;
+  final double quantity;
+  final double transferredQty;
+
+  double get openQty => (quantity - transferredQty).clamp(0, double.infinity);
+
+  TransferRequestLine copyWith({double? transferredQty}) => TransferRequestLine(
+        lineNum: lineNum,
+        itemCode: itemCode,
+        quantity: quantity,
+        transferredQty: transferredQty ?? this.transferredQty,
+      );
+}
+
+@immutable
+class TransferRequest {
+  const TransferRequest({
+    required this.docEntry,
+    required this.docNum,
+    required this.fromWarehouse,
+    required this.toWarehouse,
+    required this.docDate,
+    required this.dueDate,
+    required this.requester,
+    required this.lines,
+    this.remarks = '',
+    this.createdOnDevice = false,
+  });
+
+  final int docEntry;
+  final int docNum;
+  final String fromWarehouse;
+  final String toWarehouse;
+  final DateTime docDate;
+  final DateTime dueDate;
+  final String requester;
+  final List<TransferRequestLine> lines;
+  final String remarks;
+  final bool createdOnDevice;
+
+  double get quantityTotal => lines.fold(0, (s, l) => s + l.quantity);
+  double get transferredTotal => lines.fold(0, (s, l) => s + l.transferredQty);
+  double get progress => quantityTotal == 0 ? 0 : transferredTotal / quantityTotal;
+
+  RequestStatus get status {
+    if (lines.every((l) => l.openQty <= 0)) return RequestStatus.closed;
+    if (lines.any((l) => l.transferredQty > 0)) return RequestStatus.partiallyTransferred;
+    return RequestStatus.open;
+  }
+
+  TransferRequest copyWith({List<TransferRequestLine>? lines}) => TransferRequest(
+        docEntry: docEntry,
+        docNum: docNum,
+        fromWarehouse: fromWarehouse,
+        toWarehouse: toWarehouse,
+        docDate: docDate,
+        dueDate: dueDate,
+        requester: requester,
+        lines: lines ?? this.lines,
+        remarks: remarks,
+        createdOnDevice: createdOnDevice,
+      );
+}
+
+// ---------------------------------------------------------------------------
+// Inventory counting (OINC).
+// ---------------------------------------------------------------------------
+
+enum CountingStatus { open, inProgress, completed }
+
+@immutable
+class CountLine {
+  const CountLine({
+    required this.lineNum,
+    required this.itemCode,
+    required this.binCode,
+    required this.expectedQty,
+    this.countedQty,
+    this.batch,
+    this.unexpected = false,
+  });
+
+  final int lineNum;
+  final String itemCode;
+  final String binCode;
+  final double expectedQty;
+  final double? countedQty;
+  final String? batch;
+
+  /// Found during counting but not part of the expected bin content.
+  final bool unexpected;
+
+  bool get isCounted => countedQty != null;
+  double get variance => (countedQty ?? expectedQty) - expectedQty;
+
+  CountLine copyWith({double? countedQty, bool clearCount = false}) => CountLine(
+        lineNum: lineNum,
+        itemCode: itemCode,
+        binCode: binCode,
+        expectedQty: expectedQty,
+        countedQty: clearCount ? null : (countedQty ?? this.countedQty),
+        batch: batch,
+        unexpected: unexpected,
+      );
+}
+
+@immutable
+class InventoryCounting {
+  const InventoryCounting({
+    required this.docEntry,
+    required this.docNum,
+    required this.warehouseCode,
+    required this.title,
+    required this.countDate,
+    required this.lines,
+    this.countedBins = const {},
+    this.completed = false,
+  });
+
+  final int docEntry;
+  final int docNum;
+  final String warehouseCode;
+  final String title;
+  final DateTime countDate;
+  final List<CountLine> lines;
+  final Set<String> countedBins;
+  final bool completed;
+
+  List<String> get bins {
+    final set = <String>{for (final l in lines) l.binCode};
+    return set.toList()..sort();
+  }
+
+  double get progress => bins.isEmpty ? 0 : countedBins.length / bins.length;
+
+  CountingStatus get status {
+    if (completed) return CountingStatus.completed;
+    if (countedBins.isNotEmpty) return CountingStatus.inProgress;
+    return CountingStatus.open;
+  }
+
+  InventoryCounting copyWith({List<CountLine>? lines, Set<String>? countedBins, bool? completed}) =>
+      InventoryCounting(
+        docEntry: docEntry,
+        docNum: docNum,
+        warehouseCode: warehouseCode,
+        title: title,
+        countDate: countDate,
+        lines: lines ?? this.lines,
+        countedBins: countedBins ?? this.countedBins,
+        completed: completed ?? this.completed,
+      );
+}
+
+// ---------------------------------------------------------------------------
+// Activity log entry (documents posted on this device).
+// ---------------------------------------------------------------------------
+
+@immutable
+class ActivityEntry {
+  const ActivityEntry({
+    required this.id,
+    required this.object,
+    required this.docNum,
+    required this.timestamp,
+    required this.lineCount,
+    required this.quantity,
+    required this.summary,
+    required this.user,
+  });
+
+  final String id;
+  final SapObject object;
+  final int docNum;
+  final DateTime timestamp;
+  final int lineCount;
+  final double quantity;
+
+  /// Short description, e.g. "Nordwerk Fasteners GmbH" or "01-RECV → 01-A-02-03".
+  final String summary;
+  final String user;
+}

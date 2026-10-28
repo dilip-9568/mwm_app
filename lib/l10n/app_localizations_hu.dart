@@ -1,0 +1,1796 @@
+// ignore: unused_import
+import 'package:intl/intl.dart' as intl;
+
+import 'app_localizations.dart';
+
+// ignore_for_file: type=lint
+
+/// The translations for Hungarian (`hu`).
+class AppLocalizationsHu extends AppLocalizations {
+  AppLocalizationsHu([String locale = 'hu']) : super(locale);
+
+  @override
+  String get demo => 'DEMÓ';
+
+  @override
+  String get demoTooltip =>
+      'Demóadat – helyben szimulálva, nincs SAP-kapcsolat';
+
+  @override
+  String get demoBuild => 'Demó verzió';
+
+  @override
+  String get demoConnection => 'Demó · szimulált';
+
+  @override
+  String get offlineDemoMode => 'Offline demó mód';
+
+  @override
+  String get demoModeTitle => 'Demó mód';
+
+  @override
+  String get demoConnectivityNote =>
+      'A kapcsolat szimulált. Ebben a verzióban nem jön létre kapcsolat CIT_EWS szerverrel vagy SAP Business One rendszerrel.';
+
+  @override
+  String get demoDataFootnote =>
+      'Minden szám ezen az eszközön létrehozott mintaadat. Nem a valós SAP-készletet mutatja.';
+
+  @override
+  String get simulatedShort => 'Szimulált – semmi nem került az SAP-ba';
+
+  @override
+  String get simulatedPostingNote =>
+      'Ez szimulált könyvelés. A bizonylat csak a helyi demóadatokban tárolódik, nem kerül az SAP Business One rendszerbe.';
+
+  @override
+  String get splashTagline => 'Raktári folyamatok SAP Business One-hoz';
+
+  @override
+  String get cancel => 'Mégse';
+
+  @override
+  String get save => 'Mentés';
+
+  @override
+  String get apply => 'Alkalmaz';
+
+  @override
+  String get remove => 'Eltávolítás';
+
+  @override
+  String get retry => 'Újra';
+
+  @override
+  String get back => 'Vissza';
+
+  @override
+  String get clear => 'Törlés';
+
+  @override
+  String get submit => 'Küldés';
+
+  @override
+  String get review => 'Ellenőrzés';
+
+  @override
+  String get post => 'Könyvelés';
+
+  @override
+  String get or => 'vagy';
+
+  @override
+  String get max => 'Max.';
+
+  @override
+  String get menu => 'Menü';
+
+  @override
+  String get moreActions => 'További műveletek';
+
+  @override
+  String get increase => 'Növelés';
+
+  @override
+  String get decrease => 'Csökkentés';
+
+  @override
+  String get sortBy => 'Rendezés';
+
+  @override
+  String get viewAll => 'Összes';
+
+  @override
+  String get fieldRequired => 'Kötelező';
+
+  @override
+  String get invalidUrl => 'Adjon meg érvényes http(s) URL-t';
+
+  @override
+  String get errorTitle => 'Hiba történt';
+
+  @override
+  String get errorMessage => 'A demóadatok nem tölthetők be. Próbálja újra.';
+
+  @override
+  String get noResultsHint => 'Próbáljon más keresőszót vagy szűrőt.';
+
+  @override
+  String get justNow => 'épp most';
+
+  @override
+  String minutesAgo(int minutes) {
+    return '$minutes perce';
+  }
+
+  @override
+  String hoursAgo(int hours) {
+    return '$hours órája';
+  }
+
+  @override
+  String get dueToday => 'ma esedékes';
+
+  @override
+  String get dueTomorrow => 'holnap esedékes';
+
+  @override
+  String dueInDays(int days) {
+    return '$days nap múlva esedékes';
+  }
+
+  @override
+  String overdueDays(int days) {
+    return '$days nap késés';
+  }
+
+  @override
+  String daysCount(int count) {
+    return '$count nap';
+  }
+
+  @override
+  String get sectionGoodsIn => 'Beérkezés';
+
+  @override
+  String get sectionPicking => 'Komissiózás';
+
+  @override
+  String get sectionGoodsOut => 'Kiadás';
+
+  @override
+  String get sectionStockMovement => 'Készletmozgás';
+
+  @override
+  String get sectionInformation => 'Információ';
+
+  @override
+  String get sectionSettings => 'Beállítások';
+
+  @override
+  String get dashboard => 'Áttekintés';
+
+  @override
+  String get moduleGoodsReceipt => 'Áru beérkezés';
+
+  @override
+  String get moduleGoodsReceiptSub => 'Tételek bevételezése tárhelyre';
+
+  @override
+  String get moduleGoodsReceiptPo => 'Beérkezés rendelésből';
+
+  @override
+  String get moduleGoodsReceiptPoSub => 'Bevételezés beszerzési rendelésre';
+
+  @override
+  String get modulePicking => 'Komissiózás';
+
+  @override
+  String get modulePickingSub => 'Kiadott szedési listák';
+
+  @override
+  String get moduleDelivery => 'Szállítás';
+
+  @override
+  String get moduleDeliverySub => 'Szállítás szedési listából';
+
+  @override
+  String get moduleGoodsIssue => 'Árukiadás';
+
+  @override
+  String get moduleGoodsIssueSub => 'Készlet kiadása tárhelyről';
+
+  @override
+  String get moduleStockTransfer => 'Áttárolás';
+
+  @override
+  String get moduleStockTransferSub => 'Készlet tárhelyek között';
+
+  @override
+  String get moduleTransferRequest => 'Áttárolási igény';
+
+  @override
+  String get moduleTransferRequestSub => 'Készlet igénylése raktárak között';
+
+  @override
+  String get moduleTransferFromRequest => 'Áttárolás szedési listából';
+
+  @override
+  String get moduleTransferFromRequestSub => 'Nyitott igények teljesítése';
+
+  @override
+  String get moduleStockTake => 'Leltár';
+
+  @override
+  String get moduleStockTakeSub => 'Leltárszámlálás tárhelyenként';
+
+  @override
+  String get moduleBarcodeInfo => 'Vonalkód-infó';
+
+  @override
+  String get moduleBarcodeInfoSub => 'Bármely vonalkód azonosítása';
+
+  @override
+  String get moduleStockInfo => 'Készletinformáció';
+
+  @override
+  String get moduleStockInfoSub => 'Készlet raktár, tárhely és tétel szerint';
+
+  @override
+  String get docPurchaseOrder => 'Beszerzési rendelés';
+
+  @override
+  String get docGoodsReceiptPo => 'Beérkezés rendelésre';
+
+  @override
+  String get docGoodsReceipt => 'Áru beérkezés';
+
+  @override
+  String get docGoodsIssue => 'Árukiadás';
+
+  @override
+  String get docSalesOrder => 'Vevői rendelés';
+
+  @override
+  String get docReserveInvoice => 'Előlegszámla';
+
+  @override
+  String get docPickList => 'Szedési lista';
+
+  @override
+  String get docDelivery => 'Szállítólevél';
+
+  @override
+  String get docStockTransfer => 'Készletáttárolás';
+
+  @override
+  String get docTransferRequest => 'Áttárolási igény';
+
+  @override
+  String get docInventoryCounting => 'Leltárszámlálás';
+
+  @override
+  String get objectType => 'Objektum';
+
+  @override
+  String get statusOpen => 'Nyitott';
+
+  @override
+  String get statusPartiallyReceived => 'Részben beérkezett';
+
+  @override
+  String get statusReceived => 'Beérkezett';
+
+  @override
+  String get statusReleased => 'Kiadva';
+
+  @override
+  String get statusPartiallyPicked => 'Részben kiszedve';
+
+  @override
+  String get statusPicked => 'Kiszedve';
+
+  @override
+  String get statusDelivered => 'Leszállítva';
+
+  @override
+  String get statusPartiallyTransferred => 'Részben áttárolva';
+
+  @override
+  String get statusClosed => 'Lezárva';
+
+  @override
+  String get statusInProgress => 'Folyamatban';
+
+  @override
+  String get statusCompleted => 'Befejezve';
+
+  @override
+  String get priorityHigh => 'Magas prioritás';
+
+  @override
+  String get priorityNormal => 'Normál';
+
+  @override
+  String get priorityLow => 'Alacsony prioritás';
+
+  @override
+  String get mgmtNone => 'Standard';
+
+  @override
+  String get mgmtBatch => 'Sarzs';
+
+  @override
+  String get mgmtSerial => 'Sorozatszám';
+
+  @override
+  String get filterAll => 'Összes';
+
+  @override
+  String get filterOpen => 'Nyitott';
+
+  @override
+  String get filterClosed => 'Lezárt';
+
+  @override
+  String get filterDue => 'Esedékes / késő';
+
+  @override
+  String get filterCreatedHere => 'Itt létrehozott';
+
+  @override
+  String get sortDueDate => 'Esedékesség';
+
+  @override
+  String get sortVendor => 'Szállító';
+
+  @override
+  String get sortDocNumber => 'Bizonylatszám';
+
+  @override
+  String get sortItemCode => 'Cikkszám';
+
+  @override
+  String get sortDescription => 'Megnevezés';
+
+  @override
+  String get sortQuantity => 'Mennyiség';
+
+  @override
+  String get sortBin => 'Tárhely';
+
+  @override
+  String get setupTitle => 'Szerver beállítása';
+
+  @override
+  String get setupSubtitle => 'CIT_EWS kapcsolat konfigurálása';
+
+  @override
+  String get welcomeTitle => 'Üdvözli a CIT Mobile Warehouse';
+
+  @override
+  String get welcomeSubtitle =>
+      'Az induláshoz ellenőrizze a kapcsolatot és az eszközbeállításokat.';
+
+  @override
+  String get settingsTitle => 'Beállítások';
+
+  @override
+  String get settingsSubtitle => 'Szerver, szkenner és eszköz';
+
+  @override
+  String get settingsConnection => 'EWS kapcsolat';
+
+  @override
+  String get settingsAppearance => 'Nyelv és megjelenés';
+
+  @override
+  String get settingsScanner => 'Szkenner és visszajelzés';
+
+  @override
+  String get settingsBarcode => 'Vonalkód-feldolgozás';
+
+  @override
+  String get settingsAbout => 'Névjegy';
+
+  @override
+  String get settingsSaved => 'Beállítások mentve';
+
+  @override
+  String get saveAndContinue => 'Mentés és tovább';
+
+  @override
+  String get serverHost => 'EWS szerver hosztnév';
+
+  @override
+  String get serviceUrl => 'Szolgáltatás URL';
+
+  @override
+  String get sapServer => 'SAP Business One szerver';
+
+  @override
+  String get testConnection => 'Kapcsolat tesztelése';
+
+  @override
+  String get testingConnection => 'Tesztelés…';
+
+  @override
+  String get simulatedResponseOk => 'Szimulált válasz érkezett';
+
+  @override
+  String get simulatedResponseFail => 'A szimulált szerver nem érhető el';
+
+  @override
+  String get simulatedResponseFailHint =>
+      'A demó hibát szimulál üres hoszt vagy \"offline\" / \"fail\" szót tartalmazó hoszt esetén. Hálózati kérés nem történt.';
+
+  @override
+  String get noRequestMade => 'Csak demó – hálózati kérés nem történt.';
+
+  @override
+  String get latency => 'Késleltetés';
+
+  @override
+  String get language => 'Nyelv';
+
+  @override
+  String get theme => 'Téma';
+
+  @override
+  String get themeSystem => 'Rendszer';
+
+  @override
+  String get themeLight => 'Világos';
+
+  @override
+  String get themeDark => 'Sötét';
+
+  @override
+  String get switchToLight => 'Világos téma';
+
+  @override
+  String get switchToDark => 'Sötét téma';
+
+  @override
+  String get scannerSimulated => 'Szimulált szkenner';
+
+  @override
+  String get scannerSimulatedHint => 'Demó szkennelés gomb és kézi bevitel';
+
+  @override
+  String get scannerWedge => 'Billentyűzet-emuláció';
+
+  @override
+  String get scannerWedgeHint =>
+      'A szkenner a fókuszban lévő mezőbe ír, majd Entert küld';
+
+  @override
+  String get scannerHoneywell => 'Honeywell';
+
+  @override
+  String get scannerZebra => 'Zebra DataWedge';
+
+  @override
+  String get scannerHardwarePendingHint =>
+      'A hardverintegráció egy későbbi fázisban várható. Addig a szimulált bevitel működik.';
+
+  @override
+  String get integrationPending => 'Tervezett';
+
+  @override
+  String get audibleFeedback => 'Hangjelzés';
+
+  @override
+  String get hapticFeedback => 'Rezgés';
+
+  @override
+  String get testSuccessFeedback => 'Siker teszt';
+
+  @override
+  String get testErrorFeedback => 'Hiba teszt';
+
+  @override
+  String get barcodePrefix => 'Előtag';
+
+  @override
+  String get barcodeSuffix => 'Utótag';
+
+  @override
+  String get fnc1Replacement => 'FNC1 helyettesítő';
+
+  @override
+  String get fnc1Hint =>
+      'A szkenner által a GS1 FNC1 elválasztó helyett küldött karakter(ek)';
+
+  @override
+  String get parserPreview => 'Elemző előnézet';
+
+  @override
+  String get parserPreviewHint => 'Írjon be vagy illesszen be egy vonalkódot';
+
+  @override
+  String get checkDigitOk => 'Ellenőrző szám rendben';
+
+  @override
+  String get checkDigitBad => 'Hibás ellenőrző szám';
+
+  @override
+  String get appVersion => 'Alkalmazás verzió';
+
+  @override
+  String get serviceVersion => 'Szolgáltatás verzió';
+
+  @override
+  String get dataSource => 'Adatforrás';
+
+  @override
+  String get dataSourceDemo => 'Helyi demóadatok';
+
+  @override
+  String get signInTitle => 'Bejelentkezés';
+
+  @override
+  String get signInSubtitle => 'SAP Business One felhasználóval';
+
+  @override
+  String get company => 'Vállalat';
+
+  @override
+  String get username => 'Felhasználónév';
+
+  @override
+  String get password => 'Jelszó';
+
+  @override
+  String get showPassword => 'Jelszó megjelenítése';
+
+  @override
+  String get hidePassword => 'Jelszó elrejtése';
+
+  @override
+  String get rememberMe => 'Emlékezzen rám';
+
+  @override
+  String get rememberMeHint =>
+      'Felhasználónevet és vállalatot ment. A jelszót soha nem tárolja.';
+
+  @override
+  String get signIn => 'Bejelentkezés';
+
+  @override
+  String get signingIn => 'Bejelentkezés…';
+
+  @override
+  String get invalidCredentials => 'Hibás felhasználónév vagy jelszó.';
+
+  @override
+  String get demoAccess => 'Demó hozzáférés';
+
+  @override
+  String demoCredentialsHint(String user, String password) {
+    return 'Demó belépés: $user / $password';
+  }
+
+  @override
+  String get signOut => 'Kijelentkezés';
+
+  @override
+  String get signOutTitle => 'Kijelentkezik?';
+
+  @override
+  String get signOutMessage =>
+      'A nyitott folyamatok nem mentett szkennelései elvesznek.';
+
+  @override
+  String greetingMorning(String name) {
+    return 'Jó reggelt, $name';
+  }
+
+  @override
+  String greetingAfternoon(String name) {
+    return 'Jó napot, $name';
+  }
+
+  @override
+  String greetingEvening(String name) {
+    return 'Jó estét, $name';
+  }
+
+  @override
+  String get quickScanHint => 'Vonalkód szkennelése vagy dekódolása';
+
+  @override
+  String get stockLookup => 'Készletlekérdezés';
+
+  @override
+  String get stockLookupHint => 'Cikkek és tárhelyek keresése';
+
+  @override
+  String get kpiOpenReceipts => 'Nyitott beérkezés';
+
+  @override
+  String kpiDueToday(int count) {
+    return '$count ma esedékes';
+  }
+
+  @override
+  String get kpiPickLists => 'Szedési listák';
+
+  @override
+  String kpiHighPriority(int count) {
+    return '$count magas prioritású';
+  }
+
+  @override
+  String get kpiReadyToShip => 'Szállításra kész';
+
+  @override
+  String get kpiFromPickLists => 'szedési listákból';
+
+  @override
+  String get kpiTransferRequests => 'Áttárolási igények';
+
+  @override
+  String get kpiOpen => 'nyitott';
+
+  @override
+  String get kpiLowStock => 'Alacsony készlet';
+
+  @override
+  String kpiOfItems(int count) {
+    return '$count cikkből';
+  }
+
+  @override
+  String get kpiOccupiedBins => 'Foglalt tárhelyek';
+
+  @override
+  String kpiOfBins(int count) {
+    return '$count tárhelyből';
+  }
+
+  @override
+  String get todayActivity => 'Legutóbbi tevékenység';
+
+  @override
+  String postingsLastHours(int hours) {
+    return 'könyvelés az utolsó $hours órában';
+  }
+
+  @override
+  String get activityTitle => 'Tevékenység';
+
+  @override
+  String get activitySubtitle => 'Ezen az eszközön könyvelt bizonylatok';
+
+  @override
+  String get noActivity => 'Még nincs tevékenység';
+
+  @override
+  String get noActivityHint => 'A könyvelt bizonylatok itt jelennek meg.';
+
+  @override
+  String get scan => 'Szkennelés';
+
+  @override
+  String get scanReady => 'Szkennelésre kész';
+
+  @override
+  String get scanReadyInfo => 'Infó mód – nincs könyvelés';
+
+  @override
+  String get scanProcessing => 'Feldolgozás…';
+
+  @override
+  String get scanHint => 'Vonalkód szkennelése vagy beírása';
+
+  @override
+  String get infoMode => 'Infó';
+
+  @override
+  String get showKeyboard => 'Billentyűzet megjelenítése';
+
+  @override
+  String get hideKeyboard => 'Billentyűzet elrejtése';
+
+  @override
+  String get demoScanTooltip =>
+      'Szkennelés szimulálása a következő demó vonalkóddal (F2)';
+
+  @override
+  String get chooseDemoBarcode => 'Demó vonalkód választása';
+
+  @override
+  String get demoBarcodes => 'Demó vonalkódok';
+
+  @override
+  String get demoBarcodesHint =>
+      'A helyi demóadatokban szereplő mintakódok. Válasszon egyet a szkennelés szimulálásához.';
+
+  @override
+  String get demoKindItem => 'Cikk · EAN-13';
+
+  @override
+  String get demoKindGs1 => 'GS1-128';
+
+  @override
+  String get demoKindSerial => 'Sorozatszám';
+
+  @override
+  String get demoKindPallet => 'Raklap · SSCC / NVE';
+
+  @override
+  String get demoKindBin => 'Tárhely';
+
+  @override
+  String get demoKindWarehouse => 'Raktár';
+
+  @override
+  String get demoKindInvalid => 'Érvénytelen';
+
+  @override
+  String get scanInformation => 'Szkennelési információ';
+
+  @override
+  String get scanOrSelect => 'Szkennelés vagy választás';
+
+  @override
+  String get lockLocation => 'Hely zárolása';
+
+  @override
+  String get unlockLocation => 'Hely feloldása';
+
+  @override
+  String get selectSource => 'Forrás választása';
+
+  @override
+  String get selectTarget => 'Cél választása';
+
+  @override
+  String get changeSourceBin => 'Forrás tárhely módosítása';
+
+  @override
+  String get searchBins => 'Tárhelyek keresése';
+
+  @override
+  String get noBinsFound => 'Nincs egyező tárhely';
+
+  @override
+  String get zoneReceiving => 'Beérkezés';
+
+  @override
+  String get zoneShipping => 'Kiszállítás';
+
+  @override
+  String zoneLabel(String zone) {
+    return '$zone zóna';
+  }
+
+  @override
+  String get binEmpty => 'üres';
+
+  @override
+  String binItems(int count) {
+    return '$count cikk';
+  }
+
+  @override
+  String get fnLocation => 'Hely';
+
+  @override
+  String get fnScan => 'Szkennel';
+
+  @override
+  String get fnReview => 'Ellenőriz';
+
+  @override
+  String get fnPreview => 'Előnézet';
+
+  @override
+  String get fnRemove => 'Töröl';
+
+  @override
+  String get fnNext => 'Következő';
+
+  @override
+  String get fnSave => 'Mentés';
+
+  @override
+  String get fnSkip => 'Kihagy';
+
+  @override
+  String get fnClearLine => 'Sor törlése';
+
+  @override
+  String get fnChangeBin => 'Tárhely';
+
+  @override
+  String get fnVerifyAll => 'Mind ellenőriz';
+
+  @override
+  String get noticeReady => 'Kész. Szkenneljen helyet vagy cikket.';
+
+  @override
+  String noticeItemAdded(String item) {
+    return '$item hozzáadva';
+  }
+
+  @override
+  String noticeQtyIncreased(String item, String qty) {
+    return '$item mennyisége most $qty';
+  }
+
+  @override
+  String noticeSourceSet(String location) {
+    return 'Forrás zárolva: $location';
+  }
+
+  @override
+  String noticeTargetSet(String location) {
+    return 'Cél zárolva: $location';
+  }
+
+  @override
+  String noticePalletAdded(String sscc, String lines) {
+    return '$sscc raklap: $lines sor hozzáadva';
+  }
+
+  @override
+  String noticeUnknownBarcode(String code) {
+    return 'Ismeretlen vonalkód: $code';
+  }
+
+  @override
+  String noticeDuplicateSerial(String serial) {
+    return 'A(z) $serial sorozatszám már szkennelve van vagy készleten van';
+  }
+
+  @override
+  String noticeDuplicateBarcode(String code) {
+    return '$code már szkennelve';
+  }
+
+  @override
+  String get noticeScanSourceFirst =>
+      'Először szkennelje vagy válassza ki a forrást';
+
+  @override
+  String get noticeScanTargetFirst =>
+      'Először szkennelje vagy válassza ki a célt';
+
+  @override
+  String noticeSerialNotInSource(String serial, String location) {
+    return 'A(z) $serial sorozatszám nincs a(z) $location helyen';
+  }
+
+  @override
+  String noticeNotInStock(String item, String location) {
+    return '$item nincs készleten itt: $location';
+  }
+
+  @override
+  String noticeInsufficientStock(String item, String available) {
+    return 'Nincs elég $item – csak $available elérhető';
+  }
+
+  @override
+  String noticeBatchSuggested(String batch) {
+    return '$batch sarzs kiválasztva (FEFO)';
+  }
+
+  @override
+  String noticeBatchRequired(String item) {
+    return '$item sarzskezelt – szkennelje vagy adja meg a sarzsot';
+  }
+
+  @override
+  String noticeSerialRequired(String item) {
+    return '$item sorozatszám-kezelt – szkennelje a sorozatszámot';
+  }
+
+  @override
+  String noticeSerialAssigned(String serial) {
+    return '$serial sorozatszám hozzárendelve';
+  }
+
+  @override
+  String get noticeLocationsLocked =>
+      'A helyek zárolva – módosításhoz oldja fel (F1)';
+
+  @override
+  String noticeItemNotOnDocument(String item) {
+    return '$item nem része ennek a bizonylatnak';
+  }
+
+  @override
+  String noticeExceedsOpen(String item, String open) {
+    return '$item: csak $open nyitott';
+  }
+
+  @override
+  String noticeLineComplete(String item) {
+    return '$item kész';
+  }
+
+  @override
+  String get noticeAllComplete => 'Minden sor kész';
+
+  @override
+  String noticeScanBinFirst(String bin) {
+    return 'Először szkennelje a(z) $bin tárhelyet';
+  }
+
+  @override
+  String noticeBinConfirmed(String bin) {
+    return '$bin tárhely megerősítve';
+  }
+
+  @override
+  String noticeWrongBin(String expected) {
+    return 'Hibás hely – várt: $expected';
+  }
+
+  @override
+  String noticeWrongBatch(String expected) {
+    return 'Hibás sarzs – várt: $expected';
+  }
+
+  @override
+  String noticeLineVerified(String item) {
+    return '$item ellenőrizve';
+  }
+
+  @override
+  String noticeAlreadyVerified(String item) {
+    return '$item már ellenőrizve';
+  }
+
+  @override
+  String noticeCounted(String item, String qty) {
+    return '$item megszámolva: $qty';
+  }
+
+  @override
+  String noticeUnexpectedItem(String item) {
+    return '$item nem várt ezen a tárhelyen – hozzáadva';
+  }
+
+  @override
+  String noticeWrongWarehouse(String warehouse) {
+    return 'A helynek a(z) $warehouse raktárban kell lennie';
+  }
+
+  @override
+  String noticeInfoResult(String kind) {
+    String _temp0 = intl.Intl.selectLogic(kind, {
+      'item': 'Cikk',
+      'bin': 'Tárhely',
+      'warehouse': 'Raktár',
+      'pallet': 'Raklap / NVE',
+      'serial': 'Sorozatszám',
+      'other': 'Vonalkód',
+    });
+    return '$_temp0 azonosítva – csak információ';
+  }
+
+  @override
+  String noticeLineRemoved(String item) {
+    return '$item eltávolítva';
+  }
+
+  @override
+  String get noticeListCleared => 'Lista törölve';
+
+  @override
+  String get issuesBlocking => 'Könyvelés előtt javítandó';
+
+  @override
+  String get issuesWarnings => 'Kérjük, ellenőrizze';
+
+  @override
+  String get issueNoLines => 'Nincs könyvelhető sor.';
+
+  @override
+  String get issueMissingSource => 'Válasszon forráshelyet.';
+
+  @override
+  String get issueMissingTarget => 'Válasszon célt.';
+
+  @override
+  String get issueMissingSourceBin => 'Válasszon forrás tárhelyet.';
+
+  @override
+  String get issueMissingTargetBin => 'Válasszon cél tárhelyet.';
+
+  @override
+  String get issueSameLocation => 'A forrás és a cél nem lehet azonos.';
+
+  @override
+  String issueQtyNotPositive(String item) {
+    return '$item: a mennyiségnek nullánál nagyobbnak kell lennie.';
+  }
+
+  @override
+  String issueBatchRequired(String item) {
+    return '$item: sarzs megadása kötelező.';
+  }
+
+  @override
+  String issueSerialRequired(String item) {
+    return '$item: sorozatszám megadása kötelező.';
+  }
+
+  @override
+  String issueSerialQtyOne(String item) {
+    return '$item: sorozatszámos sor mennyisége csak 1 lehet.';
+  }
+
+  @override
+  String issueDuplicateSerial(String serial) {
+    return 'A(z) $serial sorozatszám többször szerepel.';
+  }
+
+  @override
+  String issueInsufficientStock(String item, String available) {
+    return '$item: csak $available érhető el a forráson.';
+  }
+
+  @override
+  String issueExceedsOpen(String item, String open) {
+    return '$item: a mennyiség meghaladja a nyitott mennyiséget ($open).';
+  }
+
+  @override
+  String issueSerialCountMismatch(String item, String count, String qty) {
+    return '$item: $count sorozatszám $qty mennyiséghez.';
+  }
+
+  @override
+  String issueNotVerified(String count) {
+    return '$count sor még nincs ellenőrizve.';
+  }
+
+  @override
+  String get issuePartialDelivery =>
+      'Néhány sor csak részben van kiszedve – részszállítás jön létre.';
+
+  @override
+  String issueIncompleteLines(String count) {
+    return '$count sor nincs teljesen kiszedve – a szedés részlegesként mentődik.';
+  }
+
+  @override
+  String issueBinsNotCounted(String count) {
+    return '$count tárhely még nincs megszámolva.';
+  }
+
+  @override
+  String get lines => 'Sorok';
+
+  @override
+  String linesCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count sor',
+      zero: 'Nincs sor',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String linesDone(int done, int total) {
+    return '$done/$total sor';
+  }
+
+  @override
+  String itemsCount(int count) {
+    return '$count cikk';
+  }
+
+  @override
+  String totalUnits(String qty) {
+    return 'összesen $qty egység';
+  }
+
+  @override
+  String get totalQuantity => 'Teljes mennyiség';
+
+  @override
+  String get quantity => 'Mennyiség';
+
+  @override
+  String get batch => 'Sarzs';
+
+  @override
+  String get batchHint => 'pl. B2410-017';
+
+  @override
+  String get batchMissing => 'Hiányzó sarzs';
+
+  @override
+  String get serial => 'Sorozatszám';
+
+  @override
+  String get serialHint => 'pl. SN-HYD3010-0101';
+
+  @override
+  String get serialMissing => 'Hiányzó sorozatszám';
+
+  @override
+  String serialsCount(int count) {
+    return '$count sorozatszám';
+  }
+
+  @override
+  String get addSerial => 'Sorozatszám hozzáadása';
+
+  @override
+  String get expiry => 'Lejárat';
+
+  @override
+  String get setExpiry => 'Lejárati dátum megadása';
+
+  @override
+  String expiresOn(String date) {
+    return 'Lejár: $date';
+  }
+
+  @override
+  String get from => 'Honnan';
+
+  @override
+  String get to => 'Hová';
+
+  @override
+  String get destination => 'Cél';
+
+  @override
+  String get warehouse => 'Raktár';
+
+  @override
+  String get location => 'Hely';
+
+  @override
+  String get uom => 'Egység';
+
+  @override
+  String get itemGroup => 'Cikkcsoport';
+
+  @override
+  String availableAtSource(String qty) {
+    return 'Elérhető a forráson: $qty';
+  }
+
+  @override
+  String availableShort(String qty) {
+    return 'Elérh. $qty';
+  }
+
+  @override
+  String get noBatchesAtSource => 'Nincs sarzs a forráson';
+
+  @override
+  String get noSerialsAtSource => 'Nincs sorozatszám a forráson';
+
+  @override
+  String get emptyLinesTitle => 'Még nincs sor';
+
+  @override
+  String get emptyHintScanSource =>
+      'Először a forrás tárhelyet szkennelje, majd a cikkeket.';
+
+  @override
+  String get emptyHintScanTarget =>
+      'Először a cél tárhelyet szkennelje, majd a cikkeket.';
+
+  @override
+  String get emptyHintScanItem =>
+      'Sorok hozzáadásához szkenneljen cikk vonalkódot, GS1 címkét vagy raklapot.';
+
+  @override
+  String get clearList => 'Lista törlése';
+
+  @override
+  String get clearListTitle => 'Minden sort töröl?';
+
+  @override
+  String get clearListMessage => 'A folyamat összes szkennelt sora törlődik.';
+
+  @override
+  String get confirmQuantity => 'Mennyiség megerősítése';
+
+  @override
+  String qtyExceedsMax(String max) {
+    return 'Meghaladja a maximumot ($max)';
+  }
+
+  @override
+  String qtyMaxHint(String max) {
+    return 'Maximum $max';
+  }
+
+  @override
+  String get newTransferRequest => 'Új igény';
+
+  @override
+  String get createRequest => 'Igény létrehozása';
+
+  @override
+  String get documentDetails => 'Bizonylat adatai';
+
+  @override
+  String get referenceDeliveryNote => 'Szállítói szállítólevél';
+
+  @override
+  String get issueReason => 'Ok';
+
+  @override
+  String get reasonProduction => 'Gyártási felhasználás';
+
+  @override
+  String get reasonScrap => 'Selejt / sérülés';
+
+  @override
+  String get reasonSample => 'Minta';
+
+  @override
+  String get reasonInternal => 'Belső felhasználás';
+
+  @override
+  String get reasonCorrection => 'Készletkorrekció';
+
+  @override
+  String dueDateValue(String date) {
+    return 'Esedékes: $date';
+  }
+
+  @override
+  String get remarks => 'Megjegyzés';
+
+  @override
+  String get reviewTitle => 'Ellenőrzés';
+
+  @override
+  String get confirmPostTitle => 'Könyveli a bizonylatot?';
+
+  @override
+  String confirmPostMessage(String document) {
+    return 'A(z) $document a megjelenített sorokkal kerül könyvelésre.';
+  }
+
+  @override
+  String get postDocument => 'Bizonylat könyvelése';
+
+  @override
+  String get resolveIssuesFirst => 'Előbb javítsa a hibákat';
+
+  @override
+  String get postingInProgress => 'Bizonylat könyvelése…';
+
+  @override
+  String get postingFailed => 'A könyvelés sikertelen. Próbálja újra.';
+
+  @override
+  String get postedTitle => 'Sikeres könyvelés';
+
+  @override
+  String postedSubtitle(String document) {
+    return '$document létrejött a helyi demóadatokban.';
+  }
+
+  @override
+  String get postedAt => 'Könyvelve';
+
+  @override
+  String get postedBy => 'Felhasználó';
+
+  @override
+  String get postingDate => 'Könyvelési dátum';
+
+  @override
+  String get reference => 'Hivatkozás';
+
+  @override
+  String get toDashboard => 'Áttekintés';
+
+  @override
+  String get continueWorking => 'Tovább';
+
+  @override
+  String get baseDocument => 'Alapbizonylat';
+
+  @override
+  String get vendor => 'Szállító';
+
+  @override
+  String get vendorRef => 'Szállítói hiv.';
+
+  @override
+  String get customer => 'Vevő';
+
+  @override
+  String get shipTo => 'Szállítási cím';
+
+  @override
+  String get salesOrder => 'Vevői rendelés';
+
+  @override
+  String salesOrderRef(int number) {
+    return 'VR $number';
+  }
+
+  @override
+  String get requester => 'Igénylő';
+
+  @override
+  String get documentDate => 'Bizonylat dátuma';
+
+  @override
+  String get dueDate => 'Esedékesség';
+
+  @override
+  String get progress => 'Haladás';
+
+  @override
+  String get picker => 'Komissiózó';
+
+  @override
+  String get counter => 'Számláló';
+
+  @override
+  String get selectPurchaseOrder => 'Beszerzési rendelés választása';
+
+  @override
+  String get searchPurchaseOrders =>
+      'Szállító, rendelésszám vagy cikk keresése';
+
+  @override
+  String get noPurchaseOrders => 'Nincs nyitott beszerzési rendelés';
+
+  @override
+  String get orderLines => 'Rendelési sorok';
+
+  @override
+  String receivingNow(String qty) {
+    return 'Bevételezés: $qty';
+  }
+
+  @override
+  String get previewPosting => 'Könyvelési előnézet';
+
+  @override
+  String openQty(String qty) {
+    return 'Nyitott $qty';
+  }
+
+  @override
+  String get ordered => 'Rendelt';
+
+  @override
+  String get previouslyReceived => 'Beérkezett';
+
+  @override
+  String get open => 'Nyitott';
+
+  @override
+  String get receiveNow => 'Bevételezés most';
+
+  @override
+  String get receiveFullOpen => 'Teljes nyitott mennyiség bevételezése';
+
+  @override
+  String get resetLine => 'Sor visszaállítása';
+
+  @override
+  String get selectPickList => 'Szedési lista választása';
+
+  @override
+  String get searchPickLists => 'Vevő, rendelés vagy cikk keresése';
+
+  @override
+  String get noPickLists => 'Nincs nyitott szedési lista';
+
+  @override
+  String get noPickListsHint =>
+      'Minden lista kiszedve. Új listák a vevői rendelések kiadásával jelennek meg.';
+
+  @override
+  String get nextPick => 'Következő szedés';
+
+  @override
+  String get binConfirmedLabel => 'Tárhely megerősítve';
+
+  @override
+  String get scanBinToConfirm => 'Szkennelje a tárhelyet';
+
+  @override
+  String get changeBin => 'Módosít';
+
+  @override
+  String get skipLine => 'Kihagy';
+
+  @override
+  String get pickLines => 'Szedési sorok';
+
+  @override
+  String requiredQty(String qty) {
+    return 'Igény $qty';
+  }
+
+  @override
+  String get savePick => 'Szedés mentése';
+
+  @override
+  String get confirmSavePick =>
+      'A kiszedett mennyiségek a szedési listába mentődnek.';
+
+  @override
+  String get scanItemHint => 'Szkennelje a cikk vonalkódját';
+
+  @override
+  String scanBinHint(String bin) {
+    return 'Szkennelje: $bin';
+  }
+
+  @override
+  String get allPickedTitle => 'Minden kiszedve';
+
+  @override
+  String get allPickedMessage =>
+      'Minden sor kész. A befejezéshez mentse a szedést.';
+
+  @override
+  String get searchDeliveries => 'Vevő, rendelés vagy számla keresése';
+
+  @override
+  String get noDeliveries => 'Nincs szállításra kész tétel';
+
+  @override
+  String get noDeliveriesHint =>
+      'A szedési listák a kiszedés után jelennek meg itt.';
+
+  @override
+  String get deliveryLines => 'Szállítási sorok';
+
+  @override
+  String get verifyAll => 'Mind ellenőrzése';
+
+  @override
+  String get scanToVerify => 'Szkennelje a cikkeket az ellenőrzéshez';
+
+  @override
+  String verifiedCount(int done, int total) {
+    return '$done/$total ellenőrizve';
+  }
+
+  @override
+  String get reviewDelivery => 'Szállítás ellenőrzése';
+
+  @override
+  String get postDelivery => 'Szállítás könyvelése';
+
+  @override
+  String get verifyBeforePosting =>
+      'Könyvelés előtt ellenőrizze az összes sort';
+
+  @override
+  String get partialDeliveryHint =>
+      'Ez a szedési lista csak részben van kiszedve. Csak a kiszedett mennyiségek kerülnek szállításra.';
+
+  @override
+  String shortQty(String qty) {
+    return '$qty hiány';
+  }
+
+  @override
+  String get deliveredTitle => 'Leszállítva';
+
+  @override
+  String deliveredMessage(String doc) {
+    return 'A(z) $doc szállítólevél könyvelve a demóadatokban.';
+  }
+
+  @override
+  String get searchRequests => 'Igények keresése';
+
+  @override
+  String get noRequests => 'Nincs áttárolási igény';
+
+  @override
+  String get noRequestsHint =>
+      'Hozzon létre igényt a raktárak közötti készletmozgatáshoz.';
+
+  @override
+  String get createdHere => 'Ez az eszköz';
+
+  @override
+  String get transferNow => 'Áttárolás most';
+
+  @override
+  String get selectTransferRequest => 'Áttárolási igény választása';
+
+  @override
+  String get requestLines => 'Igénysorok';
+
+  @override
+  String get fillAvailable => 'Elérhető kitöltése';
+
+  @override
+  String transferringNow(String qty) {
+    return 'Áttárolás: $qty';
+  }
+
+  @override
+  String get previewTransfer => 'Áttárolás előnézet';
+
+  @override
+  String get noStock => 'Nincs készlet';
+
+  @override
+  String get noStockHint => 'Ebből a cikkből egyik raktárban sincs készlet.';
+
+  @override
+  String get selectCounting => 'Leltárszámlálás választása';
+
+  @override
+  String get noCountings => 'Nincs leltárszámlálás';
+
+  @override
+  String get binsLabel => 'Tárhelyek';
+
+  @override
+  String binsCount(int count) {
+    return '$count tárhely';
+  }
+
+  @override
+  String binsCounted(int counted, int total) {
+    return '$counted/$total tárhely megszámolva';
+  }
+
+  @override
+  String get counted => 'Számolt';
+
+  @override
+  String get notCounted => 'Nem számolt';
+
+  @override
+  String get expected => 'Várt';
+
+  @override
+  String expectedQty(String qty) {
+    return 'Várt $qty';
+  }
+
+  @override
+  String varianceCount(int count) {
+    return '$count eltérés';
+  }
+
+  @override
+  String get varianceLines => 'Eltéréses sorok';
+
+  @override
+  String get completeCounting => 'Számlálás lezárása';
+
+  @override
+  String get confirmCompleteCounting =>
+      'A számolt mennyiségek felülírják a könyv szerinti készletet a demóadatokban.';
+
+  @override
+  String get countingCompletedHint => 'Ez a leltárszámlálás lezárva.';
+
+  @override
+  String get scanBinToCount => 'A számláláshoz szkenneljen egy tárhelyet';
+
+  @override
+  String get binContents => 'Tárhely tartalma';
+
+  @override
+  String get blindCount => 'Vak számlálás';
+
+  @override
+  String get showExpected => 'Várt mutatása';
+
+  @override
+  String get blindCountActive => 'Vak számlálás – a várt mennyiségek rejtve';
+
+  @override
+  String get expectedVisible => 'Várt mennyiségek láthatók';
+
+  @override
+  String itemsCountedOf(int counted, int total) {
+    return '$total cikkből $counted megszámolva';
+  }
+
+  @override
+  String get unexpected => 'Nem várt';
+
+  @override
+  String unexpectedCount(int count) {
+    return '$count nem várt';
+  }
+
+  @override
+  String get saveCount => 'Számlálás mentése';
+
+  @override
+  String get saveCountTitle => 'Menti a tárhely számlálását?';
+
+  @override
+  String saveCountMessage(String bin) {
+    return 'A(z) $bin összes cikke megszámolva.';
+  }
+
+  @override
+  String saveCountUncounted(int count) {
+    return '$count cikk nincs megszámolva, ezek 0-val mentődnek.';
+  }
+
+  @override
+  String binSaved(String bin) {
+    return '$bin tárhely mentve';
+  }
+
+  @override
+  String get barcodeInfoHint =>
+      'Szkenneljen bármilyen vonalkódot az azonosításhoz';
+
+  @override
+  String get barcodeInfoEmptyTitle => 'Még nincs szkennelés';
+
+  @override
+  String get barcodeInfoEmptyMessage =>
+      'Szkenneljen cikket, GS1 címkét, raklapot (SSCC/NVE), tárhelyet vagy sorozatszámot a tartalom megtekintéséhez.';
+
+  @override
+  String get identifiedAs => 'Azonosítva mint';
+
+  @override
+  String get targetItem => 'Cikk';
+
+  @override
+  String get targetBin => 'Tárhely';
+
+  @override
+  String get targetWarehouse => 'Raktár';
+
+  @override
+  String get targetPallet => 'Raklap (SSCC / NVE)';
+
+  @override
+  String get targetSerial => 'Sorozatszám';
+
+  @override
+  String get targetUnknown => 'Ismeretlen';
+
+  @override
+  String get notInMasterData => 'Nincs a törzsadatokban';
+
+  @override
+  String get decodedGs1 => 'Dekódolt GS1 adatok';
+
+  @override
+  String aiElementCount(int count) {
+    return '$count alkalmazásazonosító';
+  }
+
+  @override
+  String get aiSscc => 'SSCC / NVE';
+
+  @override
+  String get aiGtin => 'GTIN';
+
+  @override
+  String get aiContentGtin => 'Tartalom GTIN';
+
+  @override
+  String get aiBatch => 'Sarzs / tétel';
+
+  @override
+  String get aiProductionDate => 'Gyártási dátum';
+
+  @override
+  String get aiBestBefore => 'Minőségmegőrzés';
+
+  @override
+  String get aiExpiry => 'Lejárati dátum';
+
+  @override
+  String get aiSerial => 'Sorozatszám';
+
+  @override
+  String get aiCount => 'Darabszám';
+
+  @override
+  String get aiNetWeight => 'Nettó tömeg (kg)';
+
+  @override
+  String get aiAdditionalId => 'További cikkazonosító';
+
+  @override
+  String get aiCustomerPo => 'Vevői rendelésszám';
+
+  @override
+  String get currentLocation => 'Jelenlegi hely';
+
+  @override
+  String get viewStockDetails => 'Készlet részletei';
+
+  @override
+  String get palletNve => 'Raklap NVE / SSCC';
+
+  @override
+  String get origin => 'Származás';
+
+  @override
+  String get packedOn => 'Csomagolva';
+
+  @override
+  String get grossWeight => 'Bruttó tömeg';
+
+  @override
+  String palletContents(int count) {
+    return 'Tartalom · $count sor';
+  }
+
+  @override
+  String get locationEmpty => 'Ez a hely üres.';
+
+  @override
+  String locationContents(int count) {
+    return '$count cikk tárolva';
+  }
+
+  @override
+  String get stockOverview => 'Készletáttekintés';
+
+  @override
+  String get onHand => 'Készleten';
+
+  @override
+  String get committed => 'Lekötött';
+
+  @override
+  String get available => 'Elérhető';
+
+  @override
+  String moreLocations(int count) {
+    return '+$count további hely';
+  }
+
+  @override
+  String get searchItems => 'Cikkszám, megnevezés vagy GTIN keresése';
+
+  @override
+  String get allWarehouses => 'Minden raktár';
+
+  @override
+  String get noItemsFound => 'Nincs találat';
+
+  @override
+  String lowStockCount(int count) {
+    return '$count alacsony készlet';
+  }
+
+  @override
+  String get locations => 'Helyek';
+
+  @override
+  String get byWarehouse => 'Raktáranként';
+
+  @override
+  String get reorderLevel => 'Újrarendelési szint';
+
+  @override
+  String get unitPrice => 'Egységár';
+
+  @override
+  String get shelfLife => 'Eltarthatóság';
+
+  @override
+  String belowReorder(String qty) {
+    return 'A készlet az újrarendelési szint ($qty) alatt van.';
+  }
+}

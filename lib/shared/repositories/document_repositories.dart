@@ -1,0 +1,93 @@
+import 'package:flutter/foundation.dart';
+
+import '../models/documents.dart';
+import '../models/location.dart';
+import '../models/transaction.dart';
+
+// Repository contracts for SAP document workflows. Every method maps to an
+// endpoint proposed in MWM_API_Requirements.pdf. Mock implementations live
+// in `mock/`; real implementations replace them in `providers.dart`.
+
+@immutable
+class ReceiptLineInput {
+  const ReceiptLineInput({
+    required this.lineNum,
+    required this.quantity,
+    this.batch,
+    this.serials = const [],
+    this.expiry,
+  });
+
+  final int lineNum;
+  final double quantity;
+  final String? batch;
+  final List<String> serials;
+  final DateTime? expiry;
+}
+
+/// Goods Receipt PO (OPDN) against purchase orders (OPOR).
+abstract interface class PurchaseOrderRepository {
+  Future<List<PurchaseOrder>> openOrders();
+  Future<PurchaseOrder> order(int docEntry);
+  Future<PostingResult> postReceipt(int docEntry, LocationRef destination, List<ReceiptLineInput> lines,
+      {required String user});
+}
+
+@immutable
+class PickInput {
+  const PickInput({required this.lineNum, required this.pickedQty, required this.binCode, this.serials = const []});
+  final int lineNum;
+  final double pickedQty;
+  final String binCode;
+  final List<String> serials;
+}
+
+/// Pick lists (OPKL).
+abstract interface class PickListRepository {
+  /// Pick lists that are not yet fully picked.
+  Future<List<PickList>> openPickLists();
+  Future<PickList> pickList(int absEntry);
+  Future<PostingResult> savePick(int absEntry, List<PickInput> picks, {required String user});
+}
+
+/// Delivery (ODLN) created from picked pick lists.
+abstract interface class DeliveryRepository {
+  /// Picked or partially picked pick lists that have not been delivered.
+  Future<List<PickList>> deliverable();
+  Future<PostingResult> postDelivery(int absEntry, {required String user});
+}
+
+@immutable
+class RequestTransferInput {
+  const RequestTransferInput({required this.lineNum, required this.quantity, required this.fromBin});
+  final int lineNum;
+  final double quantity;
+  final String fromBin;
+}
+
+/// Inventory transfer requests (OWTQ) and transfers based on them (OWTR).
+abstract interface class TransferRequestRepository {
+  Future<List<TransferRequest>> requests();
+  Future<TransferRequest> request(int docEntry);
+  Future<PostingResult> create(TxDraft draft, {required String user});
+  Future<PostingResult> transferFromRequest(int docEntry, String destinationBin, List<RequestTransferInput> lines,
+      {required String user});
+}
+
+/// Inventory counting (OINC).
+abstract interface class CountingRepository {
+  Future<List<InventoryCounting>> countings();
+  Future<InventoryCounting> counting(int docEntry);
+  Future<void> saveBinCount(int docEntry, String binCode, Map<int, double> counts, List<CountLine> unexpected);
+  Future<PostingResult> complete(int docEntry, {required String user});
+}
+
+/// Free-entry postings: Goods Receipt (OIGN), Goods Issue (OIGE),
+/// Stock Transfer (OWTR).
+abstract interface class TransactionRepository {
+  Future<PostingResult> post(TxDraft draft, {required String user});
+}
+
+abstract interface class ActivityRepository {
+  Future<List<ActivityEntry>> recent({int limit = 50});
+}

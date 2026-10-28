@@ -1,0 +1,241 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/scanner/scan_notice.dart';
+import '../../../core/utilities/formatters.dart';
+import '../../../shared/models/documents.dart';
+import '../../../shared/models/item.dart';
+import '../../../shared/models/scan_resolution.dart';
+import '../../../shared/models/transaction.dart';
+import '../../../shared/repositories/document_repositories.dart';
+import '../../../shared/repositories/providers.dart';
+import '../../../shared/state/data_providers.dart';
+import '../../../shared/state/session_controller.dart';
+import '../../../shared/state/settings_controller.dart';
+import '../../../shared/validation/validators.dart';
+
+final openPickListsProvider = FutureProvider.autoDispose<List<PickList>>((ref) {
+  ref.watch(dataRevisionProvider);
+  return ref.watch(pickListRepositoryProvider).openPickLists();
+});
+
+@immutable
+class PickingState {
+  const PickingState({
+    required this.pickList,
+    required this.items,
+    required this.picked,
+    required this.serials,
+    required this.bins,
+    required this.current,
+    this.binConfirmed = false,
+    this.notice,
+  });
+
+  final PickList pickList;
+  final Map<String, Item> items;
+  final Map<int, double> picked;
+  final Map<int, List<String>> serials;
+
+  /// Source bin per line (may be changed by the picker).
+  final Map<int, String> bins;
+  final int? current;
+  final bool binConfirmed;
+  final ScanNotice? notice;
+
+  PickLine line(int lineNum) => pickList.lines.firstWhere((l) => l.lineNum == lineNum);
+  PickLine? get currentLine => current == null ? null : line(current!);
+  double pickedOf(int lineNum) => picked[lineNum] ?? 0;
+  bool isDone(PickLine l) => pickedOf(l.lineNum) >= l.requiredQty;
+  int get doneLines => pickList.lines.where(isDone).length;
+  double get progress => pickList.lines.isEmpty ? 0 : doneLines / pickList.lines.length;
+  double get pickedTotal => picked.values.fold(0, (s, q) => s + q);
+  bool get changed => pickList.lines.any((l) => pickedOf(l.lineNum) != l.pickedQty || bins[l.lineNum] != l.binCode);
+
+  PickingState copyWith({
+    Map<int, double>? picked,
+    Map<int, List<String>>? serials,
+    Map<int, String>? bins,
+    int? current,
+    bool clearCurrent = false,
+    bool? binConfirmed,
+    ScanNotice? notice,
+  }) =>
+      PickingState(
+        pickList: pickList,
+        items: items,
+        picked: picked ?? this.picked,
+        serials: serials ?? this.serials,
+        bins: bins ?? this.bins,
+        current: clearCurrent ? null : (current ?? this.current),
+        binConfirmed: binConfirmed ?? this.binConfirmed,
+        notice: notice ?? this.notice,
+      );
+}
+
+class PickingController extends AsyncNotifier<PickingState> {
+  PickingController(this.absEntry);
+  final int absEntry;
+
+  @override
+  Future<PickingState> build() async {
+    final pl = await ref.read(pickListRepositoryProvider).pickList(absEntry);
+    final items = await ref.read(itemCatalogProvider.future);
+    return PickingState(
+      pickList: pl,
+      items: items,
+      picked: {for (final l in pl.lines) l.lineNum: l.pickedQty},
+      serials: {for (final l in pl.lines) l.lineNum: l.serials},
+      bins: {for (final l in pl.lines) l.lineNum: l.binCode},
+      current: pl.lines.where((l) => !l.isComplete).firstOrNull?.lineNum,
+      notice: ScanNotice(ScanTone.info, NoticeCode.ready),
+    );
+  }
+
+  PickingState get _s => state.requireValue;
+  void _emit(PickingState s) => state = AsyncData(s);
+
+  ScanTone _say(ScanTone tone, NoticeCode code, [Map<String, String> args = const {}]) {
+    _emit(_s.copyWith(notice: ScanNotice(tone, code, args)));
+    return tone;
+  }
+
+  String binOf(int lineNum) => _s.bins[lineNum]!;
+
+  Future<ScanTone> handleScan(String raw) async {
+    final res = await ref.read(inventoryRepositoryProvider).resolve(raw, ref.read(barcodeParserProvider));
+    if (!ref.mounted) return ScanTone.error;
+    final current = _s.currentLine;
+    switch (res.target) {
+      case ScanTarget.bin:
+        final code = res.bin!.code;
+        if (current != null && binOf(current.lineNum) == code) {
+          _emit(_s.copyWith(binConfirmed: true));
+          return _say(ScanTone.success, NoticeCode.binConfirmed, {'bin': code});
+        }
+        final other = _s.pickList.lines.where((l) => !_s.isDone(l) && binOf(l.lineNum) == code).firstOrNull;
+        if (other != null) {
+          _emit(_s.copyWith(current: other.lineNum, binConfirmed: true));
+          return _say(ScanTone.success, NoticeCode.binConfirmed, {'bin': code});
+        }
+        return _say(ScanTone.error, NoticeCode.wrongBin, {'expected': current == null ? '-' : binOf(current.lineNum)});
+      case ScanTarget.item:
+      case ScanTarget.serial:
+        return _pickItem(res);
+      case ScanTarget.warehouse:
+      case ScanTarget.pallet:
+        return _say(ScanTone.error, NoticeCode.wrongBin, {'expected': current == null ? '-' : binOf(current.lineNum)});
+      case ScanTarget.unknown:
+        return _say(ScanTone.error, NoticeCode.unknownBarcode, {'code': res.code});
+    }
+  }
+
+  ScanTone _pickItem(ScanResolution res) {
+    final item = res.item!;
+    var line = _s.currentLine;
+    if (line == null || line.itemCode != item.code || _s.isDone(line)) {
+      final match = _s.pickList.lines.where((l) => l.itemCode == item.code && !_s.isDone(l)).firstOrNull;
+      if (match == null) {
+        final any = _s.pickList.lines.any((l) => l.itemCode == item.code);
+        return any
+            ? _say(ScanTone.warning, NoticeCode.lineComplete, {'item': item.code})
+            : _say(ScanTone.error, NoticeCode.itemNotOnDocument, {'item': item.code});
+      }
+      _emit(_s.copyWith(current: match.lineNum, binConfirmed: false));
+      line = match;
+    }
+    final bin = binOf(line.lineNum);
+    if (!_s.binConfirmed) return _say(ScanTone.warning, NoticeCode.scanBinFirst, {'bin': bin});
+    if (line.batch != null && res.batch != null && res.batch != line.batch) {
+      return _say(ScanTone.error, NoticeCode.wrongBatch, {'expected': line.batch!});
+    }
+
+    final open = line.requiredQty - _s.pickedOf(line.lineNum);
+    if (item.isSerial) {
+      final serial = res.serial;
+      if (serial == null) return _say(ScanTone.warning, NoticeCode.serialRequired, {'item': item.code});
+      final all = _s.serials.values.expand((s) => s);
+      if (all.contains(serial)) return _say(ScanTone.error, NoticeCode.duplicateSerial, {'serial': serial});
+      if (res.serialRecord == null || res.serialRecord!.binCode != bin) {
+        return _say(ScanTone.error, NoticeCode.serialNotInSource, {'serial': serial, 'location': bin});
+      }
+      _emit(_s.copyWith(serials: {..._s.serials, line.lineNum: [...?_s.serials[line.lineNum], serial]}));
+    }
+    final qty = item.isSerial ? 1.0 : (res.quantity ?? 1);
+    if (qty > open) return _say(ScanTone.error, NoticeCode.exceedsOpen, {'item': item.code, 'open': Fmt.qty(open)});
+    return _addPicked(line, qty);
+  }
+
+  ScanTone _addPicked(PickLine line, double qty) {
+    final next = _s.pickedOf(line.lineNum) + qty;
+    _emit(_s.copyWith(picked: {..._s.picked, line.lineNum: next}));
+    if (next >= line.requiredQty) {
+      final upcoming = _s.pickList.lines.where((l) => !_s.isDone(l)).firstOrNull;
+      if (upcoming == null) {
+        _emit(_s.copyWith(clearCurrent: true, binConfirmed: false));
+        return _say(ScanTone.success, NoticeCode.allComplete);
+      }
+      final sameBin = binOf(upcoming.lineNum) == binOf(line.lineNum);
+      _emit(_s.copyWith(current: upcoming.lineNum, binConfirmed: sameBin));
+      return _say(ScanTone.success, NoticeCode.lineComplete, {'item': line.itemCode});
+    }
+    return _say(ScanTone.success, NoticeCode.qtyIncreased, {'item': line.itemCode, 'qty': Fmt.qty(next)});
+  }
+
+  void select(int lineNum) => _emit(_s.copyWith(current: lineNum, binConfirmed: false));
+
+  void skip() {
+    final lines = _s.pickList.lines;
+    final idx = lines.indexWhere((l) => l.lineNum == _s.current);
+    for (var i = 1; i <= lines.length; i++) {
+      final l = lines[(idx + i) % lines.length];
+      if (!_s.isDone(l)) {
+        select(l.lineNum);
+        return;
+      }
+    }
+  }
+
+  void setPicked(int lineNum, double qty) {
+    final line = _s.line(lineNum);
+    final clamped = qty.clamp(0, line.requiredQty).toDouble();
+    _emit(_s.copyWith(picked: {..._s.picked, lineNum: clamped}));
+  }
+
+  void changeBin(int lineNum, String bin) {
+    _emit(_s.copyWith(
+      bins: {..._s.bins, lineNum: bin},
+      current: lineNum,
+      binConfirmed: true,
+      notice: ScanNotice(ScanTone.success, NoticeCode.binConfirmed, {'bin': bin}),
+    ));
+  }
+
+  void resetLine(int lineNum) => _emit(_s.copyWith(
+        picked: {..._s.picked, lineNum: 0},
+        serials: {..._s.serials, lineNum: const []},
+        notice: ScanNotice(ScanTone.info, NoticeCode.lineRemoved, {'item': _s.line(lineNum).itemCode}),
+      ));
+
+  List<ValidationIssue> validate() => DocumentValidators.picking(_s.pickList, _s.picked, _s.serials, _s.items);
+
+  Future<PostingResult> save() async {
+    final s = _s;
+    final picks = [
+      for (final l in s.pickList.lines)
+        PickInput(
+          lineNum: l.lineNum,
+          pickedQty: s.pickedOf(l.lineNum),
+          binCode: s.bins[l.lineNum]!,
+          serials: s.serials[l.lineNum] ?? const [],
+        ),
+    ];
+    final result = await ref.read(pickListRepositoryProvider).savePick(absEntry, picks, user: ref.read(currentUserNameProvider));
+    ref.read(dataRevisionProvider.notifier).bump();
+    if (ref.mounted) ref.invalidateSelf();
+    return result;
+  }
+}
+
+final pickingControllerProvider =
+    AsyncNotifierProvider.autoDispose.family<PickingController, PickingState, int>(PickingController.new);

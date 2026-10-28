@@ -1,0 +1,103 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/scanner/scan_notice.dart';
+import '../../../shared/models/documents.dart';
+import '../../../shared/models/item.dart';
+import '../../../shared/models/scan_resolution.dart';
+import '../../../shared/models/transaction.dart';
+import '../../../shared/repositories/providers.dart';
+import '../../../shared/state/data_providers.dart';
+import '../../../shared/state/session_controller.dart';
+import '../../../shared/state/settings_controller.dart';
+import '../../../shared/validation/validators.dart';
+
+final deliverablePickListsProvider = FutureProvider.autoDispose<List<PickList>>((ref) {
+  ref.watch(dataRevisionProvider);
+  return ref.watch(deliveryRepositoryProvider).deliverable();
+});
+
+@immutable
+class DeliveryState {
+  const DeliveryState({required this.pickList, required this.items, this.verified = const {}, this.notice});
+
+  final PickList pickList;
+  final Map<String, Item> items;
+
+  /// Line numbers checked by the user (tap or scan).
+  final Set<int> verified;
+  final ScanNotice? notice;
+
+  List<PickLine> get deliverLines => pickList.lines.where((l) => l.pickedQty > 0).toList();
+  bool get allVerified => deliverLines.every((l) => verified.contains(l.lineNum));
+  double get quantity => deliverLines.fold(0, (s, l) => s + l.pickedQty);
+
+  DeliveryState copyWith({Set<int>? verified, ScanNotice? notice}) => DeliveryState(
+        pickList: pickList,
+        items: items,
+        verified: verified ?? this.verified,
+        notice: notice ?? this.notice,
+      );
+}
+
+class DeliveryController extends AsyncNotifier<DeliveryState> {
+  DeliveryController(this.absEntry);
+  final int absEntry;
+
+  @override
+  Future<DeliveryState> build() async {
+    final pl = await ref.read(pickListRepositoryProvider).pickList(absEntry);
+    final items = await ref.read(itemCatalogProvider.future);
+    return DeliveryState(pickList: pl, items: items, notice: ScanNotice(ScanTone.info, NoticeCode.ready));
+  }
+
+  DeliveryState get _s => state.requireValue;
+  void _emit(DeliveryState s) => state = AsyncData(s);
+
+  ScanTone _say(ScanTone tone, NoticeCode code, [Map<String, String> args = const {}]) {
+    _emit(_s.copyWith(notice: ScanNotice(tone, code, args)));
+    return tone;
+  }
+
+  Future<ScanTone> handleScan(String raw) async {
+    final res = await ref.read(inventoryRepositoryProvider).resolve(raw, ref.read(barcodeParserProvider));
+    if (!ref.mounted) return ScanTone.error;
+    if (res.target == ScanTarget.unknown) return _say(ScanTone.error, NoticeCode.unknownBarcode, {'code': res.code});
+    if (res.item == null) return _say(ScanTone.error, NoticeCode.itemNotOnDocument, {'item': res.code});
+
+    final item = res.item!;
+    final lines = _s.deliverLines.where((l) => l.itemCode == item.code).toList();
+    if (lines.isEmpty) return _say(ScanTone.error, NoticeCode.itemNotOnDocument, {'item': item.code});
+    if (res.serial != null && !lines.any((l) => l.serials.contains(res.serial))) {
+      return _say(ScanTone.error, NoticeCode.serialNotInSource, {'serial': res.serial!, 'location': 'OPKL $absEntry'});
+    }
+    if (res.batch != null && lines.every((l) => l.batch != null && l.batch != res.batch)) {
+      return _say(ScanTone.error, NoticeCode.wrongBatch, {'expected': lines.first.batch!});
+    }
+    final pending = lines.where((l) => !_s.verified.contains(l.lineNum)).firstOrNull;
+    if (pending == null) return _say(ScanTone.info, NoticeCode.alreadyVerified, {'item': item.code});
+    _emit(_s.copyWith(verified: {..._s.verified, pending.lineNum}));
+    if (_s.allVerified) return _say(ScanTone.success, NoticeCode.allComplete);
+    return _say(ScanTone.success, NoticeCode.lineVerified, {'item': item.code});
+  }
+
+  void toggle(int lineNum) {
+    final v = {..._s.verified};
+    v.contains(lineNum) ? v.remove(lineNum) : v.add(lineNum);
+    _emit(_s.copyWith(verified: v));
+  }
+
+  void verifyAll() => _emit(_s.copyWith(verified: {for (final l in _s.deliverLines) l.lineNum}));
+
+  List<ValidationIssue> validate() => DocumentValidators.delivery(_s.pickList, _s.verified);
+
+  Future<PostingResult> post() async {
+    final result = await ref.read(deliveryRepositoryProvider).postDelivery(absEntry, user: ref.read(currentUserNameProvider));
+    ref.read(dataRevisionProvider.notifier).bump();
+    if (ref.mounted) ref.invalidateSelf();
+    return result;
+  }
+}
+
+final deliveryControllerProvider =
+    AsyncNotifierProvider.autoDispose.family<DeliveryController, DeliveryState, int>(DeliveryController.new);

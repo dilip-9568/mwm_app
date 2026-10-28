@@ -1,0 +1,1864 @@
+// ignore: unused_import
+import 'package:intl/intl.dart' as intl;
+
+import 'app_localizations.dart';
+
+// ignore_for_file: type=lint
+
+/// The translations for German (`de`).
+class AppLocalizationsDe extends AppLocalizations {
+  AppLocalizationsDe([String locale = 'de']) : super(locale);
+
+  @override
+  String get demo => 'DEMO';
+
+  @override
+  String get demoTooltip =>
+      'Demodaten – lokal simuliert, nicht mit SAP verbunden';
+
+  @override
+  String get demoBuild => 'Demo-Version';
+
+  @override
+  String get demoConnection => 'Demo · simuliert';
+
+  @override
+  String get offlineDemoMode => 'Offline-Demomodus';
+
+  @override
+  String get demoModeTitle => 'Demomodus';
+
+  @override
+  String get demoConnectivityNote =>
+      'Die Verbindung wird simuliert. In dieser Version wird keine Verbindung zu einem CIT_EWS-Server oder zu SAP Business One aufgebaut.';
+
+  @override
+  String get demoDataFootnote =>
+      'Alle Zahlen sind Beispieldaten, die auf diesem Gerät erzeugt wurden. Sie stellen keinen aktuellen SAP-Bestand dar.';
+
+  @override
+  String get simulatedShort => 'Simuliert – nichts wurde an SAP gesendet';
+
+  @override
+  String get simulatedPostingNote =>
+      'Dies ist eine simulierte Buchung. Der Beleg wird nur in den lokalen Demodaten gespeichert und nicht an SAP Business One gesendet.';
+
+  @override
+  String get splashTagline => 'Lagerprozesse für SAP Business One';
+
+  @override
+  String get cancel => 'Abbrechen';
+
+  @override
+  String get save => 'Speichern';
+
+  @override
+  String get apply => 'Übernehmen';
+
+  @override
+  String get remove => 'Entfernen';
+
+  @override
+  String get retry => 'Erneut versuchen';
+
+  @override
+  String get back => 'Zurück';
+
+  @override
+  String get clear => 'Leeren';
+
+  @override
+  String get submit => 'Senden';
+
+  @override
+  String get review => 'Prüfen';
+
+  @override
+  String get post => 'Buchen';
+
+  @override
+  String get or => 'oder';
+
+  @override
+  String get max => 'Max.';
+
+  @override
+  String get menu => 'Menü';
+
+  @override
+  String get moreActions => 'Weitere Aktionen';
+
+  @override
+  String get increase => 'Erhöhen';
+
+  @override
+  String get decrease => 'Verringern';
+
+  @override
+  String get sortBy => 'Sortieren nach';
+
+  @override
+  String get viewAll => 'Alle anzeigen';
+
+  @override
+  String get fieldRequired => 'Pflichtfeld';
+
+  @override
+  String get invalidUrl => 'Gültige http(s)-URL eingeben';
+
+  @override
+  String get errorTitle => 'Etwas ist schiefgelaufen';
+
+  @override
+  String get errorMessage =>
+      'Die Demodaten konnten nicht geladen werden. Bitte erneut versuchen.';
+
+  @override
+  String get noResultsHint => 'Anderen Suchbegriff oder Filter versuchen.';
+
+  @override
+  String get justNow => 'gerade eben';
+
+  @override
+  String minutesAgo(int minutes) {
+    return 'vor $minutes Min.';
+  }
+
+  @override
+  String hoursAgo(int hours) {
+    return 'vor $hours Std.';
+  }
+
+  @override
+  String get dueToday => 'heute fällig';
+
+  @override
+  String get dueTomorrow => 'morgen fällig';
+
+  @override
+  String dueInDays(int days) {
+    return 'fällig in $days Tagen';
+  }
+
+  @override
+  String overdueDays(int days) {
+    String _temp0 = intl.Intl.pluralLogic(
+      days,
+      locale: localeName,
+      other: '$days Tage überfällig',
+      one: '1 Tag überfällig',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String daysCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count Tage',
+      one: '1 Tag',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get sectionGoodsIn => 'Wareneingang';
+
+  @override
+  String get sectionPicking => 'Kommissionierung';
+
+  @override
+  String get sectionGoodsOut => 'Warenausgang';
+
+  @override
+  String get sectionStockMovement => 'Bestandsbewegung';
+
+  @override
+  String get sectionInformation => 'Information';
+
+  @override
+  String get sectionSettings => 'Einstellungen';
+
+  @override
+  String get dashboard => 'Übersicht';
+
+  @override
+  String get moduleGoodsReceipt => 'Wareneingang';
+
+  @override
+  String get moduleGoodsReceiptSub => 'Artikel auf einen Lagerplatz buchen';
+
+  @override
+  String get moduleGoodsReceiptPo => 'WE zur Bestellung';
+
+  @override
+  String get moduleGoodsReceiptPoSub => 'Wareneingang zu Bestellungen';
+
+  @override
+  String get modulePicking => 'Kommissionierung';
+
+  @override
+  String get modulePickingSub => 'Freigegebene Picklisten';
+
+  @override
+  String get moduleDelivery => 'Lieferung';
+
+  @override
+  String get moduleDeliverySub => 'Lieferung aus Pickliste';
+
+  @override
+  String get moduleGoodsIssue => 'Warenausgang';
+
+  @override
+  String get moduleGoodsIssueSub => 'Bestand von einem Platz ausbuchen';
+
+  @override
+  String get moduleStockTransfer => 'Umlagerung';
+
+  @override
+  String get moduleStockTransferSub => 'Bestand von Platz zu Platz';
+
+  @override
+  String get moduleTransferRequest => 'Umlagerungsanforderung';
+
+  @override
+  String get moduleTransferRequestSub => 'Bestand zwischen Lagern anfordern';
+
+  @override
+  String get moduleTransferFromRequest => 'Umlagerung aus Pickliste';
+
+  @override
+  String get moduleTransferFromRequestSub => 'Offene Anforderungen erfüllen';
+
+  @override
+  String get moduleStockTake => 'Inventur';
+
+  @override
+  String get moduleStockTakeSub => 'Lagerplätze von Inventurzählungen zählen';
+
+  @override
+  String get moduleBarcodeInfo => 'Barcode-Info';
+
+  @override
+  String get moduleBarcodeInfoSub => 'Jeden Barcode erkennen und entschlüsseln';
+
+  @override
+  String get moduleStockInfo => 'Bestandsinfo';
+
+  @override
+  String get moduleStockInfoSub => 'Bestand nach Lager, Platz und Charge';
+
+  @override
+  String get docPurchaseOrder => 'Bestellung';
+
+  @override
+  String get docGoodsReceiptPo => 'Wareneingang zur Bestellung';
+
+  @override
+  String get docGoodsReceipt => 'Wareneingang';
+
+  @override
+  String get docGoodsIssue => 'Warenausgang';
+
+  @override
+  String get docSalesOrder => 'Kundenauftrag';
+
+  @override
+  String get docReserveInvoice => 'Reserverechnung';
+
+  @override
+  String get docPickList => 'Pickliste';
+
+  @override
+  String get docDelivery => 'Lieferung';
+
+  @override
+  String get docStockTransfer => 'Bestandsumlagerung';
+
+  @override
+  String get docTransferRequest => 'Umlagerungsanforderung';
+
+  @override
+  String get docInventoryCounting => 'Inventurzählung';
+
+  @override
+  String get objectType => 'Objekt';
+
+  @override
+  String get statusOpen => 'Offen';
+
+  @override
+  String get statusPartiallyReceived => 'Teilweise erhalten';
+
+  @override
+  String get statusReceived => 'Erhalten';
+
+  @override
+  String get statusReleased => 'Freigegeben';
+
+  @override
+  String get statusPartiallyPicked => 'Teilweise gepickt';
+
+  @override
+  String get statusPicked => 'Gepickt';
+
+  @override
+  String get statusDelivered => 'Geliefert';
+
+  @override
+  String get statusPartiallyTransferred => 'Teilweise umgelagert';
+
+  @override
+  String get statusClosed => 'Geschlossen';
+
+  @override
+  String get statusInProgress => 'In Bearbeitung';
+
+  @override
+  String get statusCompleted => 'Abgeschlossen';
+
+  @override
+  String get priorityHigh => 'Hohe Priorität';
+
+  @override
+  String get priorityNormal => 'Normal';
+
+  @override
+  String get priorityLow => 'Niedrige Priorität';
+
+  @override
+  String get mgmtNone => 'Standard';
+
+  @override
+  String get mgmtBatch => 'Charge';
+
+  @override
+  String get mgmtSerial => 'Serie';
+
+  @override
+  String get filterAll => 'Alle';
+
+  @override
+  String get filterOpen => 'Offen';
+
+  @override
+  String get filterClosed => 'Geschlossen';
+
+  @override
+  String get filterDue => 'Fällig / überfällig';
+
+  @override
+  String get filterCreatedHere => 'Hier erstellt';
+
+  @override
+  String get sortDueDate => 'Fälligkeitsdatum';
+
+  @override
+  String get sortVendor => 'Lieferant';
+
+  @override
+  String get sortDocNumber => 'Belegnummer';
+
+  @override
+  String get sortItemCode => 'Artikelnummer';
+
+  @override
+  String get sortDescription => 'Bezeichnung';
+
+  @override
+  String get sortQuantity => 'Menge';
+
+  @override
+  String get sortBin => 'Lagerplatz';
+
+  @override
+  String get setupTitle => 'Server-Einrichtung';
+
+  @override
+  String get setupSubtitle => 'CIT_EWS-Verbindung konfigurieren';
+
+  @override
+  String get welcomeTitle => 'Willkommen bei CIT Mobile Warehouse';
+
+  @override
+  String get welcomeSubtitle =>
+      'Prüfen Sie Verbindung und Geräteeinstellungen, um zu starten.';
+
+  @override
+  String get settingsTitle => 'Einstellungen';
+
+  @override
+  String get settingsSubtitle => 'Server, Scanner und Gerät';
+
+  @override
+  String get settingsConnection => 'EWS-Verbindung';
+
+  @override
+  String get settingsAppearance => 'Sprache & Darstellung';
+
+  @override
+  String get settingsScanner => 'Scanner & Rückmeldung';
+
+  @override
+  String get settingsBarcode => 'Barcode-Verarbeitung';
+
+  @override
+  String get settingsAbout => 'Info';
+
+  @override
+  String get settingsSaved => 'Einstellungen gespeichert';
+
+  @override
+  String get saveAndContinue => 'Speichern und weiter';
+
+  @override
+  String get serverHost => 'EWS-Server-Hostname';
+
+  @override
+  String get serviceUrl => 'Service-URL';
+
+  @override
+  String get sapServer => 'SAP-Business-One-Server';
+
+  @override
+  String get testConnection => 'Verbindung testen';
+
+  @override
+  String get testingConnection => 'Wird getestet…';
+
+  @override
+  String get simulatedResponseOk => 'Simulierte Antwort erhalten';
+
+  @override
+  String get simulatedResponseFail => 'Simulierter Server nicht erreichbar';
+
+  @override
+  String get simulatedResponseFailHint =>
+      'Die Demo simuliert einen Fehler bei leerem Host oder Hosts mit \"offline\" oder \"fail\". Es wurde keine Netzwerkanfrage gesendet.';
+
+  @override
+  String get noRequestMade =>
+      'Nur Demo – es wurde keine Netzwerkanfrage gesendet.';
+
+  @override
+  String get latency => 'Latenz';
+
+  @override
+  String get language => 'Sprache';
+
+  @override
+  String get theme => 'Design';
+
+  @override
+  String get themeSystem => 'System';
+
+  @override
+  String get themeLight => 'Hell';
+
+  @override
+  String get themeDark => 'Dunkel';
+
+  @override
+  String get switchToLight => 'Helles Design';
+
+  @override
+  String get switchToDark => 'Dunkles Design';
+
+  @override
+  String get scannerSimulated => 'Simulierter Scanner';
+
+  @override
+  String get scannerSimulatedHint => 'Demo-Scan-Taste und manuelle Eingabe';
+
+  @override
+  String get scannerWedge => 'Tastatur-Wedge';
+
+  @override
+  String get scannerWedgeHint =>
+      'Der Scanner tippt in das fokussierte Scanfeld, gefolgt von Enter';
+
+  @override
+  String get scannerHoneywell => 'Honeywell';
+
+  @override
+  String get scannerZebra => 'Zebra DataWedge';
+
+  @override
+  String get scannerHardwarePendingHint =>
+      'Hardware-Integration ist für eine spätere Phase geplant. Scans nutzen vorerst die simulierte Eingabe.';
+
+  @override
+  String get integrationPending => 'Geplant';
+
+  @override
+  String get audibleFeedback => 'Akustische Rückmeldung';
+
+  @override
+  String get hapticFeedback => 'Haptische Rückmeldung';
+
+  @override
+  String get testSuccessFeedback => 'Erfolg testen';
+
+  @override
+  String get testErrorFeedback => 'Fehler testen';
+
+  @override
+  String get barcodePrefix => 'Präfix';
+
+  @override
+  String get barcodeSuffix => 'Suffix';
+
+  @override
+  String get fnc1Replacement => 'FNC1-Ersatz';
+
+  @override
+  String get fnc1Hint =>
+      'Zeichen, die Ihr Scanner für das GS1-FNC1-Trennzeichen sendet';
+
+  @override
+  String get parserPreview => 'Parser-Vorschau';
+
+  @override
+  String get parserPreviewHint => 'Barcode eingeben oder einfügen';
+
+  @override
+  String get checkDigitOk => 'Prüfziffer OK';
+
+  @override
+  String get checkDigitBad => 'Prüfziffer ungültig';
+
+  @override
+  String get appVersion => 'App-Version';
+
+  @override
+  String get serviceVersion => 'Service-Version';
+
+  @override
+  String get dataSource => 'Datenquelle';
+
+  @override
+  String get dataSourceDemo => 'Lokale Demodaten';
+
+  @override
+  String get signInTitle => 'Anmelden';
+
+  @override
+  String get signInSubtitle => 'Mit Ihrem SAP-Business-One-Benutzer';
+
+  @override
+  String get company => 'Firma';
+
+  @override
+  String get username => 'Benutzername';
+
+  @override
+  String get password => 'Passwort';
+
+  @override
+  String get showPassword => 'Passwort anzeigen';
+
+  @override
+  String get hidePassword => 'Passwort verbergen';
+
+  @override
+  String get rememberMe => 'Angemeldet bleiben';
+
+  @override
+  String get rememberMeHint =>
+      'Speichert Benutzername und Firma. Das Passwort wird nie gespeichert.';
+
+  @override
+  String get signIn => 'Anmelden';
+
+  @override
+  String get signingIn => 'Anmeldung läuft…';
+
+  @override
+  String get invalidCredentials => 'Benutzername oder Passwort ist falsch.';
+
+  @override
+  String get demoAccess => 'Demozugang nutzen';
+
+  @override
+  String demoCredentialsHint(String user, String password) {
+    return 'Demo-Zugangsdaten: $user / $password';
+  }
+
+  @override
+  String get signOut => 'Abmelden';
+
+  @override
+  String get signOutTitle => 'Abmelden?';
+
+  @override
+  String get signOutMessage =>
+      'Nicht gespeicherte Scans in offenen Vorgängen gehen verloren.';
+
+  @override
+  String greetingMorning(String name) {
+    return 'Guten Morgen, $name';
+  }
+
+  @override
+  String greetingAfternoon(String name) {
+    return 'Guten Tag, $name';
+  }
+
+  @override
+  String greetingEvening(String name) {
+    return 'Guten Abend, $name';
+  }
+
+  @override
+  String get quickScanHint => 'Barcode scannen oder entschlüsseln';
+
+  @override
+  String get stockLookup => 'Bestandsabfrage';
+
+  @override
+  String get stockLookupHint => 'Artikel und Plätze suchen';
+
+  @override
+  String get kpiOpenReceipts => 'Offene Eingänge';
+
+  @override
+  String kpiDueToday(int count) {
+    return '$count heute fällig';
+  }
+
+  @override
+  String get kpiPickLists => 'Picklisten';
+
+  @override
+  String kpiHighPriority(int count) {
+    return '$count hohe Priorität';
+  }
+
+  @override
+  String get kpiReadyToShip => 'Versandbereit';
+
+  @override
+  String get kpiFromPickLists => 'aus Picklisten';
+
+  @override
+  String get kpiTransferRequests => 'Umlagerungsanf.';
+
+  @override
+  String get kpiOpen => 'offen';
+
+  @override
+  String get kpiLowStock => 'Niedriger Bestand';
+
+  @override
+  String kpiOfItems(int count) {
+    return 'von $count Artikeln';
+  }
+
+  @override
+  String get kpiOccupiedBins => 'Belegte Plätze';
+
+  @override
+  String kpiOfBins(int count) {
+    return 'von $count Plätzen';
+  }
+
+  @override
+  String get todayActivity => 'Letzte Aktivitäten';
+
+  @override
+  String postingsLastHours(int hours) {
+    return 'Buchungen in den letzten $hours Stunden';
+  }
+
+  @override
+  String get activityTitle => 'Aktivitäten';
+
+  @override
+  String get activitySubtitle => 'Auf diesem Gerät gebuchte Belege';
+
+  @override
+  String get noActivity => 'Noch keine Aktivitäten';
+
+  @override
+  String get noActivityHint => 'Gebuchte Belege erscheinen hier.';
+
+  @override
+  String get scan => 'Scannen';
+
+  @override
+  String get scanReady => 'Scanbereit';
+
+  @override
+  String get scanReadyInfo => 'Infomodus – es wird nichts gebucht';
+
+  @override
+  String get scanProcessing => 'Wird verarbeitet…';
+
+  @override
+  String get scanHint => 'Barcode scannen oder eingeben';
+
+  @override
+  String get infoMode => 'Info';
+
+  @override
+  String get showKeyboard => 'Tastatur anzeigen';
+
+  @override
+  String get hideKeyboard => 'Tastatur ausblenden';
+
+  @override
+  String get demoScanTooltip =>
+      'Scan mit dem nächsten Demo-Barcode simulieren (F2)';
+
+  @override
+  String get chooseDemoBarcode => 'Demo-Barcode wählen';
+
+  @override
+  String get demoBarcodes => 'Demo-Barcodes';
+
+  @override
+  String get demoBarcodesHint =>
+      'Beispielcodes, die in den lokalen Demodaten gefunden werden. Wählen Sie einen, um einen Scan zu simulieren.';
+
+  @override
+  String get demoKindItem => 'Artikel · EAN-13';
+
+  @override
+  String get demoKindGs1 => 'GS1-128';
+
+  @override
+  String get demoKindSerial => 'Seriennummer';
+
+  @override
+  String get demoKindPallet => 'Palette · SSCC / NVE';
+
+  @override
+  String get demoKindBin => 'Lagerplatz';
+
+  @override
+  String get demoKindWarehouse => 'Lager';
+
+  @override
+  String get demoKindInvalid => 'Ungültig';
+
+  @override
+  String get scanInformation => 'Scan-Information';
+
+  @override
+  String get scanOrSelect => 'Scannen oder wählen';
+
+  @override
+  String get lockLocation => 'Platz sperren';
+
+  @override
+  String get unlockLocation => 'Platz entsperren';
+
+  @override
+  String get selectSource => 'Quelle wählen';
+
+  @override
+  String get selectTarget => 'Ziel wählen';
+
+  @override
+  String get changeSourceBin => 'Quellplatz ändern';
+
+  @override
+  String get searchBins => 'Lagerplätze suchen';
+
+  @override
+  String get noBinsFound => 'Keine passenden Plätze';
+
+  @override
+  String get zoneReceiving => 'Wareneingang';
+
+  @override
+  String get zoneShipping => 'Versand';
+
+  @override
+  String zoneLabel(String zone) {
+    return 'Zone $zone';
+  }
+
+  @override
+  String get binEmpty => 'leer';
+
+  @override
+  String binItems(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count Artikel',
+      one: '1 Artikel',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get fnLocation => 'Platz';
+
+  @override
+  String get fnScan => 'Scan';
+
+  @override
+  String get fnReview => 'Prüfen';
+
+  @override
+  String get fnPreview => 'Vorschau';
+
+  @override
+  String get fnRemove => 'Entfernen';
+
+  @override
+  String get fnNext => 'Weiter';
+
+  @override
+  String get fnSave => 'Speichern';
+
+  @override
+  String get fnSkip => 'Überspringen';
+
+  @override
+  String get fnClearLine => 'Zeile leeren';
+
+  @override
+  String get fnChangeBin => 'Platz';
+
+  @override
+  String get fnVerifyAll => 'Alle prüfen';
+
+  @override
+  String get noticeReady => 'Bereit. Platz oder Artikel scannen.';
+
+  @override
+  String noticeItemAdded(String item) {
+    return '$item hinzugefügt';
+  }
+
+  @override
+  String noticeQtyIncreased(String item, String qty) {
+    return '$item Menge jetzt $qty';
+  }
+
+  @override
+  String noticeSourceSet(String location) {
+    return 'Quelle gesperrt: $location';
+  }
+
+  @override
+  String noticeTargetSet(String location) {
+    return 'Ziel gesperrt: $location';
+  }
+
+  @override
+  String noticePalletAdded(String sscc, String lines) {
+    return 'Palette $sscc: $lines Zeilen hinzugefügt';
+  }
+
+  @override
+  String noticeUnknownBarcode(String code) {
+    return 'Unbekannter Barcode: $code';
+  }
+
+  @override
+  String noticeDuplicateSerial(String serial) {
+    return 'Seriennummer $serial wurde bereits gescannt oder ist im Bestand';
+  }
+
+  @override
+  String noticeDuplicateBarcode(String code) {
+    return '$code wurde bereits gescannt';
+  }
+
+  @override
+  String get noticeScanSourceFirst =>
+      'Zuerst den Quellplatz scannen oder wählen';
+
+  @override
+  String get noticeScanTargetFirst => 'Zuerst das Ziel scannen oder wählen';
+
+  @override
+  String noticeSerialNotInSource(String serial, String location) {
+    return 'Seriennummer $serial liegt nicht auf $location';
+  }
+
+  @override
+  String noticeNotInStock(String item, String location) {
+    return '$item ist auf $location nicht vorrätig';
+  }
+
+  @override
+  String noticeInsufficientStock(String item, String available) {
+    return 'Nicht genug $item – nur $available verfügbar';
+  }
+
+  @override
+  String noticeBatchSuggested(String batch) {
+    return 'Charge $batch gewählt (FEFO)';
+  }
+
+  @override
+  String noticeBatchRequired(String item) {
+    return '$item ist chargengeführt – Charge scannen oder eingeben';
+  }
+
+  @override
+  String noticeSerialRequired(String item) {
+    return '$item ist seriennummerngeführt – Seriennummer scannen';
+  }
+
+  @override
+  String noticeSerialAssigned(String serial) {
+    return 'Seriennummer $serial zugeordnet';
+  }
+
+  @override
+  String get noticeLocationsLocked =>
+      'Plätze sind gesperrt – zum Ändern entsperren (F1)';
+
+  @override
+  String noticeItemNotOnDocument(String item) {
+    return '$item gehört nicht zu diesem Beleg';
+  }
+
+  @override
+  String noticeExceedsOpen(String item, String open) {
+    return '$item: nur $open offen';
+  }
+
+  @override
+  String noticeLineComplete(String item) {
+    return '$item vollständig';
+  }
+
+  @override
+  String get noticeAllComplete => 'Alle Zeilen vollständig';
+
+  @override
+  String noticeScanBinFirst(String bin) {
+    return 'Zuerst Platz $bin scannen';
+  }
+
+  @override
+  String noticeBinConfirmed(String bin) {
+    return 'Platz $bin bestätigt';
+  }
+
+  @override
+  String noticeWrongBin(String expected) {
+    return 'Falscher Platz – erwartet $expected';
+  }
+
+  @override
+  String noticeWrongBatch(String expected) {
+    return 'Falsche Charge – erwartet $expected';
+  }
+
+  @override
+  String noticeLineVerified(String item) {
+    return '$item geprüft';
+  }
+
+  @override
+  String noticeAlreadyVerified(String item) {
+    return '$item ist bereits geprüft';
+  }
+
+  @override
+  String noticeCounted(String item, String qty) {
+    return '$item gezählt: $qty';
+  }
+
+  @override
+  String noticeUnexpectedItem(String item) {
+    return '$item war auf diesem Platz nicht erwartet – hinzugefügt';
+  }
+
+  @override
+  String noticeWrongWarehouse(String warehouse) {
+    return 'Platz muss in Lager $warehouse liegen';
+  }
+
+  @override
+  String noticeInfoResult(String kind) {
+    String _temp0 = intl.Intl.selectLogic(kind, {
+      'item': 'Artikel',
+      'bin': 'Lagerplatz',
+      'warehouse': 'Lager',
+      'pallet': 'Palette / NVE',
+      'serial': 'Seriennummer',
+      'other': 'Barcode',
+    });
+    return '$_temp0 erkannt – nur Information';
+  }
+
+  @override
+  String noticeLineRemoved(String item) {
+    return '$item entfernt';
+  }
+
+  @override
+  String get noticeListCleared => 'Liste geleert';
+
+  @override
+  String get issuesBlocking => 'Vor dem Buchen beheben';
+
+  @override
+  String get issuesWarnings => 'Bitte prüfen';
+
+  @override
+  String get issueNoLines => 'Es gibt keine Zeilen zum Buchen.';
+
+  @override
+  String get issueMissingSource => 'Quellplatz wählen.';
+
+  @override
+  String get issueMissingTarget => 'Ziel wählen.';
+
+  @override
+  String get issueMissingSourceBin => 'Quell-Lagerplatz wählen.';
+
+  @override
+  String get issueMissingTargetBin => 'Ziel-Lagerplatz wählen.';
+
+  @override
+  String get issueSameLocation => 'Quelle und Ziel müssen sich unterscheiden.';
+
+  @override
+  String issueQtyNotPositive(String item) {
+    return '$item: Menge muss größer als null sein.';
+  }
+
+  @override
+  String issueBatchRequired(String item) {
+    return '$item: Charge erforderlich.';
+  }
+
+  @override
+  String issueSerialRequired(String item) {
+    return '$item: Seriennummer erforderlich.';
+  }
+
+  @override
+  String issueSerialQtyOne(String item) {
+    return '$item: Seriennummernzeilen müssen Menge 1 haben.';
+  }
+
+  @override
+  String issueDuplicateSerial(String serial) {
+    return 'Seriennummer $serial kommt mehrfach vor.';
+  }
+
+  @override
+  String issueInsufficientStock(String item, String available) {
+    return '$item: nur $available am Quellplatz verfügbar.';
+  }
+
+  @override
+  String issueExceedsOpen(String item, String open) {
+    return '$item: Menge übersteigt die offene Menge ($open).';
+  }
+
+  @override
+  String issueSerialCountMismatch(String item, String count, String qty) {
+    return '$item: $count Seriennummern für Menge $qty.';
+  }
+
+  @override
+  String issueNotVerified(String count) {
+    return '$count Zeilen sind noch nicht geprüft.';
+  }
+
+  @override
+  String get issuePartialDelivery =>
+      'Einige Zeilen sind nur teilweise gepickt – es wird eine Teillieferung erstellt.';
+
+  @override
+  String issueIncompleteLines(String count) {
+    return '$count Zeilen sind nicht vollständig gepickt – der Pick wird als Teilpick gespeichert.';
+  }
+
+  @override
+  String issueBinsNotCounted(String count) {
+    return '$count Plätze sind noch nicht gezählt.';
+  }
+
+  @override
+  String get lines => 'Zeilen';
+
+  @override
+  String linesCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count Zeilen',
+      one: '1 Zeile',
+      zero: 'Keine Zeilen',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String linesDone(int done, int total) {
+    return '$done/$total Zeilen';
+  }
+
+  @override
+  String itemsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count Artikel',
+      one: '1 Artikel',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String totalUnits(String qty) {
+    return '$qty Einheiten gesamt';
+  }
+
+  @override
+  String get totalQuantity => 'Gesamtmenge';
+
+  @override
+  String get quantity => 'Menge';
+
+  @override
+  String get batch => 'Charge';
+
+  @override
+  String get batchHint => 'z. B. B2410-017';
+
+  @override
+  String get batchMissing => 'Charge fehlt';
+
+  @override
+  String get serial => 'Seriennummer';
+
+  @override
+  String get serialHint => 'z. B. SN-HYD3010-0101';
+
+  @override
+  String get serialMissing => 'Seriennr. fehlt';
+
+  @override
+  String serialsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count Seriennr.',
+      one: '1 Seriennr.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get addSerial => 'Seriennummer hinzufügen';
+
+  @override
+  String get expiry => 'Verfall';
+
+  @override
+  String get setExpiry => 'Verfallsdatum setzen';
+
+  @override
+  String expiresOn(String date) {
+    return 'Verfällt $date';
+  }
+
+  @override
+  String get from => 'Von';
+
+  @override
+  String get to => 'Nach';
+
+  @override
+  String get destination => 'Ziel';
+
+  @override
+  String get warehouse => 'Lager';
+
+  @override
+  String get location => 'Lagerort';
+
+  @override
+  String get uom => 'Einheit';
+
+  @override
+  String get itemGroup => 'Artikelgruppe';
+
+  @override
+  String availableAtSource(String qty) {
+    return 'Verfügbar am Quellplatz: $qty';
+  }
+
+  @override
+  String availableShort(String qty) {
+    return 'Verf. $qty';
+  }
+
+  @override
+  String get noBatchesAtSource => 'Keine Chargen am Quellplatz';
+
+  @override
+  String get noSerialsAtSource => 'Keine Seriennummern am Quellplatz';
+
+  @override
+  String get emptyLinesTitle => 'Noch keine Zeilen';
+
+  @override
+  String get emptyHintScanSource =>
+      'Zuerst den Quellplatz scannen, dann die Artikel.';
+
+  @override
+  String get emptyHintScanTarget =>
+      'Zuerst den Zielplatz scannen, dann die Artikel.';
+
+  @override
+  String get emptyHintScanItem =>
+      'Artikel-Barcode, GS1-Etikett oder Palette scannen, um Zeilen hinzuzufügen.';
+
+  @override
+  String get clearList => 'Liste leeren';
+
+  @override
+  String get clearListTitle => 'Alle Zeilen löschen?';
+
+  @override
+  String get clearListMessage =>
+      'Alle gescannten Zeilen dieses Vorgangs werden entfernt.';
+
+  @override
+  String get confirmQuantity => 'Menge bestätigen';
+
+  @override
+  String qtyExceedsMax(String max) {
+    return 'Überschreitet das Maximum von $max';
+  }
+
+  @override
+  String qtyMaxHint(String max) {
+    return 'Maximal $max';
+  }
+
+  @override
+  String get newTransferRequest => 'Neue Anforderung';
+
+  @override
+  String get createRequest => 'Anforderung erstellen';
+
+  @override
+  String get documentDetails => 'Belegdetails';
+
+  @override
+  String get referenceDeliveryNote => 'Lieferschein des Lieferanten';
+
+  @override
+  String get issueReason => 'Grund';
+
+  @override
+  String get reasonProduction => 'Produktionsverbrauch';
+
+  @override
+  String get reasonScrap => 'Ausschuss / Schaden';
+
+  @override
+  String get reasonSample => 'Muster';
+
+  @override
+  String get reasonInternal => 'Eigenverbrauch';
+
+  @override
+  String get reasonCorrection => 'Bestandskorrektur';
+
+  @override
+  String dueDateValue(String date) {
+    return 'Fällig $date';
+  }
+
+  @override
+  String get remarks => 'Bemerkungen';
+
+  @override
+  String get reviewTitle => 'Prüfen';
+
+  @override
+  String get confirmPostTitle => 'Beleg buchen?';
+
+  @override
+  String confirmPostMessage(String document) {
+    return '$document wird mit den angezeigten Zeilen gebucht.';
+  }
+
+  @override
+  String get postDocument => 'Beleg buchen';
+
+  @override
+  String get resolveIssuesFirst => 'Zuerst Probleme beheben';
+
+  @override
+  String get postingInProgress => 'Beleg wird gebucht…';
+
+  @override
+  String get postingFailed => 'Buchung fehlgeschlagen. Bitte erneut versuchen.';
+
+  @override
+  String get postedTitle => 'Erfolgreich gebucht';
+
+  @override
+  String postedSubtitle(String document) {
+    return '$document in den lokalen Demodaten erstellt.';
+  }
+
+  @override
+  String get postedAt => 'Gebucht am';
+
+  @override
+  String get postedBy => 'Benutzer';
+
+  @override
+  String get postingDate => 'Buchungsdatum';
+
+  @override
+  String get reference => 'Referenz';
+
+  @override
+  String get toDashboard => 'Übersicht';
+
+  @override
+  String get continueWorking => 'Weiter';
+
+  @override
+  String get baseDocument => 'Basisbeleg';
+
+  @override
+  String get vendor => 'Lieferant';
+
+  @override
+  String get vendorRef => 'Lief.-Ref.';
+
+  @override
+  String get customer => 'Kunde';
+
+  @override
+  String get shipTo => 'Lieferadresse';
+
+  @override
+  String get salesOrder => 'Kundenauftrag';
+
+  @override
+  String salesOrderRef(int number) {
+    return 'KA $number';
+  }
+
+  @override
+  String get requester => 'Anforderer';
+
+  @override
+  String get documentDate => 'Belegdatum';
+
+  @override
+  String get dueDate => 'Fälligkeit';
+
+  @override
+  String get progress => 'Fortschritt';
+
+  @override
+  String get picker => 'Kommissionierer';
+
+  @override
+  String get counter => 'Zähler';
+
+  @override
+  String get selectPurchaseOrder => 'Bestellung wählen';
+
+  @override
+  String get searchPurchaseOrders =>
+      'Lieferant, Bestellnummer oder Artikel suchen';
+
+  @override
+  String get noPurchaseOrders => 'Keine offenen Bestellungen';
+
+  @override
+  String get orderLines => 'Bestellzeilen';
+
+  @override
+  String receivingNow(String qty) {
+    return 'Eingang $qty';
+  }
+
+  @override
+  String get previewPosting => 'Buchungsvorschau';
+
+  @override
+  String openQty(String qty) {
+    return 'Offen $qty';
+  }
+
+  @override
+  String get ordered => 'Bestellt';
+
+  @override
+  String get previouslyReceived => 'Erhalten';
+
+  @override
+  String get open => 'Offen';
+
+  @override
+  String get receiveNow => 'Jetzt erfassen';
+
+  @override
+  String get receiveFullOpen => 'Gesamte offene Menge erfassen';
+
+  @override
+  String get resetLine => 'Zeile zurücksetzen';
+
+  @override
+  String get selectPickList => 'Pickliste wählen';
+
+  @override
+  String get searchPickLists => 'Kunde, Auftrag oder Artikel suchen';
+
+  @override
+  String get noPickLists => 'Keine offenen Picklisten';
+
+  @override
+  String get noPickListsHint =>
+      'Alle Picklisten sind gepickt. Neue Listen erscheinen, sobald Aufträge freigegeben werden.';
+
+  @override
+  String get nextPick => 'Nächster Pick';
+
+  @override
+  String get binConfirmedLabel => 'Platz bestätigt';
+
+  @override
+  String get scanBinToConfirm => 'Platz zur Bestätigung scannen';
+
+  @override
+  String get changeBin => 'Ändern';
+
+  @override
+  String get skipLine => 'Überspringen';
+
+  @override
+  String get pickLines => 'Pickzeilen';
+
+  @override
+  String requiredQty(String qty) {
+    return 'Soll $qty';
+  }
+
+  @override
+  String get savePick => 'Pick speichern';
+
+  @override
+  String get confirmSavePick =>
+      'Gepickte Mengen werden in der Pickliste gespeichert.';
+
+  @override
+  String get scanItemHint => 'Artikel-Barcode scannen';
+
+  @override
+  String scanBinHint(String bin) {
+    return 'Platz $bin scannen';
+  }
+
+  @override
+  String get allPickedTitle => 'Alles gepickt';
+
+  @override
+  String get allPickedMessage =>
+      'Alle Zeilen sind vollständig. Pick speichern, um abzuschließen.';
+
+  @override
+  String get searchDeliveries => 'Kunde, Auftrag oder Rechnung suchen';
+
+  @override
+  String get noDeliveries => 'Nichts lieferbereit';
+
+  @override
+  String get noDeliveriesHint =>
+      'Picklisten erscheinen hier, sobald Artikel gepickt wurden.';
+
+  @override
+  String get deliveryLines => 'Lieferzeilen';
+
+  @override
+  String get verifyAll => 'Alle prüfen';
+
+  @override
+  String get scanToVerify => 'Artikel zum Prüfen scannen';
+
+  @override
+  String verifiedCount(int done, int total) {
+    return '$done/$total geprüft';
+  }
+
+  @override
+  String get reviewDelivery => 'Lieferung prüfen';
+
+  @override
+  String get postDelivery => 'Lieferung buchen';
+
+  @override
+  String get verifyBeforePosting => 'Vor dem Buchen alle Zeilen prüfen';
+
+  @override
+  String get partialDeliveryHint =>
+      'Diese Pickliste ist nur teilweise gepickt. Es werden nur die gepickten Mengen geliefert.';
+
+  @override
+  String shortQty(String qty) {
+    return '$qty fehlen';
+  }
+
+  @override
+  String get deliveredTitle => 'Geliefert';
+
+  @override
+  String deliveredMessage(String doc) {
+    return 'Lieferung $doc wurde in den Demodaten gebucht.';
+  }
+
+  @override
+  String get searchRequests => 'Anforderungen suchen';
+
+  @override
+  String get noRequests => 'Keine Umlagerungsanforderungen';
+
+  @override
+  String get noRequestsHint =>
+      'Erstellen Sie eine Anforderung, um Bestand zwischen Lagern zu bewegen.';
+
+  @override
+  String get createdHere => 'Dieses Gerät';
+
+  @override
+  String get transferNow => 'Jetzt umlagern';
+
+  @override
+  String get selectTransferRequest => 'Umlagerungsanforderung wählen';
+
+  @override
+  String get requestLines => 'Anforderungszeilen';
+
+  @override
+  String get fillAvailable => 'Verfügbare übernehmen';
+
+  @override
+  String transferringNow(String qty) {
+    return 'Umlagerung $qty';
+  }
+
+  @override
+  String get previewTransfer => 'Umlagerungsvorschau';
+
+  @override
+  String get noStock => 'Kein Bestand';
+
+  @override
+  String get noStockHint => 'Dieser Artikel hat in keinem Lager Bestand.';
+
+  @override
+  String get selectCounting => 'Inventurzählung wählen';
+
+  @override
+  String get noCountings => 'Keine Inventurzählungen';
+
+  @override
+  String get binsLabel => 'Lagerplätze';
+
+  @override
+  String binsCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count Plätze',
+      one: '1 Platz',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String binsCounted(int counted, int total) {
+    return '$counted/$total Plätze gezählt';
+  }
+
+  @override
+  String get counted => 'Gezählt';
+
+  @override
+  String get notCounted => 'Nicht gezählt';
+
+  @override
+  String get expected => 'Soll';
+
+  @override
+  String expectedQty(String qty) {
+    return 'Soll $qty';
+  }
+
+  @override
+  String varianceCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count Differenzen',
+      one: '1 Differenz',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get varianceLines => 'Zeilen mit Differenz';
+
+  @override
+  String get completeCounting => 'Zählung abschließen';
+
+  @override
+  String get confirmCompleteCounting =>
+      'Gezählte Mengen ersetzen den Buchbestand in den Demodaten.';
+
+  @override
+  String get countingCompletedHint =>
+      'Diese Inventurzählung ist abgeschlossen.';
+
+  @override
+  String get scanBinToCount => 'Platz scannen, um mit dem Zählen zu beginnen';
+
+  @override
+  String get binContents => 'Platzinhalt';
+
+  @override
+  String get blindCount => 'Blindzählung';
+
+  @override
+  String get showExpected => 'Soll anzeigen';
+
+  @override
+  String get blindCountActive => 'Blindzählung – Sollmengen ausgeblendet';
+
+  @override
+  String get expectedVisible => 'Sollmengen sichtbar';
+
+  @override
+  String itemsCountedOf(int counted, int total) {
+    return '$counted von $total Artikeln gezählt';
+  }
+
+  @override
+  String get unexpected => 'Unerwartet';
+
+  @override
+  String unexpectedCount(int count) {
+    return '$count unerwartet';
+  }
+
+  @override
+  String get saveCount => 'Zählung speichern';
+
+  @override
+  String get saveCountTitle => 'Platzzählung speichern?';
+
+  @override
+  String saveCountMessage(String bin) {
+    return 'Alle Artikel auf $bin sind gezählt.';
+  }
+
+  @override
+  String saveCountUncounted(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count Artikel sind nicht gezählt und werden mit 0 gespeichert.',
+      one: '1 Artikel ist nicht gezählt und wird mit 0 gespeichert.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String binSaved(String bin) {
+    return 'Platz $bin gespeichert';
+  }
+
+  @override
+  String get barcodeInfoHint => 'Beliebigen Barcode zur Erkennung scannen';
+
+  @override
+  String get barcodeInfoEmptyTitle => 'Noch nichts gescannt';
+
+  @override
+  String get barcodeInfoEmptyMessage =>
+      'Artikel, GS1-Etikett, Palette (SSCC/NVE), Lagerplatz oder Seriennummer scannen, um den Inhalt zu sehen.';
+
+  @override
+  String get identifiedAs => 'Erkannt als';
+
+  @override
+  String get targetItem => 'Artikel';
+
+  @override
+  String get targetBin => 'Lagerplatz';
+
+  @override
+  String get targetWarehouse => 'Lager';
+
+  @override
+  String get targetPallet => 'Palette (SSCC / NVE)';
+
+  @override
+  String get targetSerial => 'Seriennummer';
+
+  @override
+  String get targetUnknown => 'Unbekannt';
+
+  @override
+  String get notInMasterData => 'Nicht in den Stammdaten';
+
+  @override
+  String get decodedGs1 => 'Entschlüsselte GS1-Daten';
+
+  @override
+  String aiElementCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count Datenbezeichner',
+      one: '1 Datenbezeichner',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get aiSscc => 'SSCC / NVE';
+
+  @override
+  String get aiGtin => 'GTIN';
+
+  @override
+  String get aiContentGtin => 'GTIN des Inhalts';
+
+  @override
+  String get aiBatch => 'Charge / Los';
+
+  @override
+  String get aiProductionDate => 'Herstelldatum';
+
+  @override
+  String get aiBestBefore => 'Mindesthaltbarkeit';
+
+  @override
+  String get aiExpiry => 'Verfallsdatum';
+
+  @override
+  String get aiSerial => 'Seriennummer';
+
+  @override
+  String get aiCount => 'Anzahl';
+
+  @override
+  String get aiNetWeight => 'Nettogewicht (kg)';
+
+  @override
+  String get aiAdditionalId => 'Zusätzliche Artikel-ID';
+
+  @override
+  String get aiCustomerPo => 'Bestellnummer des Kunden';
+
+  @override
+  String get currentLocation => 'Aktueller Lagerort';
+
+  @override
+  String get viewStockDetails => 'Bestandsdetails';
+
+  @override
+  String get palletNve => 'Palette NVE / SSCC';
+
+  @override
+  String get origin => 'Herkunft';
+
+  @override
+  String get packedOn => 'Gepackt am';
+
+  @override
+  String get grossWeight => 'Bruttogewicht';
+
+  @override
+  String palletContents(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Inhalt · $count Zeilen',
+      one: 'Inhalt · 1 Zeile',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get locationEmpty => 'Dieser Lagerort ist leer.';
+
+  @override
+  String locationContents(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count Artikel gelagert',
+      one: '1 Artikel gelagert',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get stockOverview => 'Bestandsübersicht';
+
+  @override
+  String get onHand => 'Lagerbestand';
+
+  @override
+  String get committed => 'Reserviert';
+
+  @override
+  String get available => 'Verfügbar';
+
+  @override
+  String moreLocations(int count) {
+    return '+$count weitere Lagerorte';
+  }
+
+  @override
+  String get searchItems => 'Artikelnummer, Bezeichnung oder GTIN suchen';
+
+  @override
+  String get allWarehouses => 'Alle Lager';
+
+  @override
+  String get noItemsFound => 'Keine Artikel gefunden';
+
+  @override
+  String lowStockCount(int count) {
+    return '$count niedriger Bestand';
+  }
+
+  @override
+  String get locations => 'Lagerorte';
+
+  @override
+  String get byWarehouse => 'Nach Lager';
+
+  @override
+  String get reorderLevel => 'Meldebestand';
+
+  @override
+  String get unitPrice => 'Stückpreis';
+
+  @override
+  String get shelfLife => 'Haltbarkeit';
+
+  @override
+  String belowReorder(String qty) {
+    return 'Bestand liegt unter dem Meldebestand von $qty.';
+  }
+}

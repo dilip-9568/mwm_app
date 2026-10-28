@@ -1,0 +1,160 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mwm_app/app/app.dart';
+import 'package:mwm_app/app/router.dart';
+import 'package:mwm_app/core/mock_data/seed_data.dart';
+import 'package:mwm_app/shared/models/app_settings.dart';
+import 'package:mwm_app/shared/models/user.dart';
+import 'package:mwm_app/shared/repositories/providers.dart';
+import 'package:mwm_app/shared/repositories/settings_repository.dart';
+import 'package:mwm_app/shared/state/session_controller.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+bool _fontsLoaded = false;
+
+/// Loads the bundled Inter font so text is measured like on a device
+/// (the default test font renders every glyph as a full square).
+Future<void> _loadFonts() async {
+  if (_fontsLoaded) return;
+  final loader = FontLoader('Inter');
+  for (final w in ['Regular', 'Medium', 'SemiBold', 'Bold']) {
+    final bytes = File('assets/fonts/Inter-$w.ttf').readAsBytesSync();
+    loader.addFont(Future.value(ByteData.view(bytes.buffer)));
+  }
+  await loader.load();
+  _fontsLoaded = true;
+}
+
+Future<void> _settle(WidgetTester tester) async {
+  for (var i = 0; i < 10; i++) {
+    await tester.pump(const Duration(milliseconds: 250));
+  }
+}
+
+Future<ProviderContainer> _boot(WidgetTester tester, {required String language, ThemeMode theme = ThemeMode.light}) async {
+  await tester.runAsync(_loadFonts);
+  // Small handheld: 360 × 760 dp.
+  tester.view.physicalSize = const Size(1080, 2280);
+  tester.view.devicePixelRatio = 3;
+  addTearDown(tester.view.reset);
+
+  SharedPreferences.setMockInitialValues({
+    'cit_mwm.settings.v1': jsonEncode(AppSettings(configured: true, languageCode: language, themeMode: theme).toJson()),
+  });
+  final prefs = await SharedPreferences.getInstance();
+  final container = ProviderContainer(overrides: [sharedPreferencesProvider.overrideWithValue(prefs)]);
+  addTearDown(container.dispose);
+  container
+      .read(sessionProvider.notifier)
+      .start(Session(user: seedUsers.first.profile, company: seedCompanies.first, startedAt: DateTime.now()));
+  await tester.pumpWidget(UncontrolledProviderScope(container: container, child: const CitMwmApp()));
+  await tester.pump(const Duration(seconds: 3));
+  await _settle(tester);
+  return container;
+}
+
+List<String> _routes(ProviderContainer c) {
+  final bin = c.read(mockStoreProvider).countings[801]!.bins.first;
+  return [
+    '/home',
+    '/home/activity',
+    '/goods-receipt',
+    '/goods-receipt-po',
+    '/goods-receipt-po/512',
+    '/picking',
+    '/picking/8812',
+    '/delivery',
+    '/delivery/8810',
+    '/goods-issue',
+    '/stock-transfer',
+    '/transfer-request',
+    '/transfer-request/new',
+    '/transfer-from-request',
+    '/transfer-from-request/701',
+    '/stock-take',
+    '/stock-take/801',
+    '/stock-take/801/bin/$bin',
+    '/barcode-info',
+    '/stock-info',
+    '/stock-info/BRG-2001',
+    '/settings',
+  ];
+}
+
+void main() {
+  for (final lang in ['en', 'de', 'hu']) {
+    testWidgets('every screen renders on a 360 dp device ($lang)', (tester) async {
+      final c = await _boot(tester, language: lang, theme: lang == 'de' ? ThemeMode.dark : ThemeMode.light);
+      final router = c.read(routerProvider);
+      expect(router.routerDelegate.currentConfiguration.uri.path, '/home');
+      for (final route in _routes(c)) {
+        router.go(route);
+        await _settle(tester);
+        expect(tester.takeException(), isNull, reason: 'Exception while rendering $route');
+      }
+    });
+  }
+
+  testWidgets('dashboard handles large system font', (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final c = await _boot(tester, language: 'de');
+    final router = c.read(routerProvider);
+    for (final route in ['/home', '/goods-receipt', '/picking/8812', '/stock-info']) {
+      router.go(route);
+      await _settle(tester);
+      expect(tester.takeException(), isNull, reason: 'Exception at 1.3× text in $route');
+    }
+    router.go('/home');
+    await _settle(tester);
+    await tester.tap(find.text('Bestandsabfrage'));
+    await _settle(tester);
+    expect(find.text('Bestandsinfo'), findsOneWidget);
+  });
+
+  testWidgets('demo scanning drives workflows', (tester) async {
+    final c = await _boot(tester, language: 'en');
+    final router = c.read(routerProvider);
+    final scanButton = find.byTooltip('Simulate a scan with the next demo barcode (F2)');
+
+    for (final route in ['/stock-transfer', '/goods-receipt', '/picking/8812', '/goods-receipt-po/512', '/delivery/8810', '/barcode-info']) {
+      router.go(route);
+      await _settle(tester);
+      for (var i = 0; i < 4; i++) {
+        await tester.tap(scanButton);
+        await _settle(tester);
+        // Info-mode and barcode sheets may open; close any modal before the next scan.
+        if (find.byType(BottomSheet).evaluate().isNotEmpty) {
+          Navigator.of(tester.element(find.byType(BottomSheet))).pop();
+          await _settle(tester);
+        }
+      }
+      expect(tester.takeException(), isNull, reason: 'Exception while scanning in $route');
+    }
+
+    router.go('/stock-transfer');
+    await _settle(tester);
+    await tester.tap(scanButton);
+    await _settle(tester);
+    await tester.tap(scanButton);
+    await _settle(tester);
+    await tester.tap(scanButton);
+    await _settle(tester);
+    expect(find.textContaining('BRG-2001'), findsWidgets);
+    await tester.tap(find.widgetWithText(FilledButton, 'Review'));
+    await _settle(tester);
+    expect(find.text('Post document'), findsOneWidget);
+    await tester.tap(find.text('Post document'));
+    await _settle(tester);
+    await tester.tap(find.widgetWithText(FilledButton, 'Post'));
+    await tester.pump(const Duration(seconds: 2));
+    await _settle(tester);
+    expect(find.text('Posted successfully'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+}

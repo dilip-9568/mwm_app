@@ -1,0 +1,61 @@
+import 'package:flutter/foundation.dart';
+
+/// Outcome of processing one scan. Drives colour, sound and haptics.
+enum ScanTone { success, info, warning, error }
+
+/// Language-neutral message codes produced by scan handlers.
+/// The UI maps them to localized text (see `notice_text.dart`).
+enum NoticeCode {
+  ready,
+  itemAdded,
+  qtyIncreased,
+  sourceSet,
+  targetSet,
+  palletAdded,
+  unknownBarcode,
+  duplicateSerial,
+  duplicateBarcode,
+  scanSourceFirst,
+  scanTargetFirst,
+  serialNotInSource,
+  notInStock,
+  insufficientStock,
+  batchSuggested,
+  batchRequired,
+  serialRequired,
+  serialAssigned,
+  locationsLocked,
+  itemNotOnDocument,
+  exceedsOpen,
+  lineComplete,
+  allComplete,
+  scanBinFirst,
+  binConfirmed,
+  wrongBin,
+  wrongBatch,
+  lineVerified,
+  alreadyVerified,
+  counted,
+  unexpectedItem,
+  wrongWarehouse,
+  infoResult,
+  lineRemoved,
+  listCleared,
+}
+
+/// A message shown under the scan field after a scan or action.
+@immutable
+class ScanNotice {
+  ScanNotice(this.tone, this.code, [this.args = const {}]) : id = _seq++;
+
+  static int _seq = 0;
+
+  final ScanTone tone;
+  final NoticeCode code;
+  final Map<String, String> args;
+
+  /// Unique per notice so the UI can animate identical consecutive messages.
+  final int id;
+
+  String arg(String key) => args[key] ?? '';
+}

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- CIT_MWM brand green (original app icon and splash colour). -->
+    <color name="ic_launcher_background">#A7D46D</color>
+    <color name="splash_background">#A7D46D</color>
+</resources>

@@ -1,0 +1,69 @@
+import '../../l10n/app_localizations.dart';
+import '../../shared/validation/validators.dart';
+import '../scanner/scan_notice.dart';
+
+/// Localized text for scan notices produced by controllers.
+String noticeText(AppLocalizations l, ScanNotice n) {
+  String a(String k) => n.arg(k);
+  return switch (n.code) {
+    NoticeCode.ready => l.noticeReady,
+    NoticeCode.itemAdded => l.noticeItemAdded(a('item')),
+    NoticeCode.qtyIncreased => l.noticeQtyIncreased(a('item'), a('qty')),
+    NoticeCode.sourceSet => l.noticeSourceSet(a('location')),
+    NoticeCode.targetSet => l.noticeTargetSet(a('location')),
+    NoticeCode.palletAdded => l.noticePalletAdded(a('sscc'), a('lines')),
+    NoticeCode.unknownBarcode => l.noticeUnknownBarcode(a('code')),
+    NoticeCode.duplicateSerial => l.noticeDuplicateSerial(a('serial')),
+    NoticeCode.duplicateBarcode => l.noticeDuplicateBarcode(a('code')),
+    NoticeCode.scanSourceFirst => l.noticeScanSourceFirst,
+    NoticeCode.scanTargetFirst => l.noticeScanTargetFirst,
+    NoticeCode.serialNotInSource => l.noticeSerialNotInSource(a('serial'), a('location')),
+    NoticeCode.notInStock => l.noticeNotInStock(a('item'), a('location')),
+    NoticeCode.insufficientStock => l.noticeInsufficientStock(a('item'), a('available')),
+    NoticeCode.batchSuggested => l.noticeBatchSuggested(a('batch')),
+    NoticeCode.batchRequired => l.noticeBatchRequired(a('item')),
+    NoticeCode.serialRequired => l.noticeSerialRequired(a('item')),
+    NoticeCode.serialAssigned => l.noticeSerialAssigned(a('serial')),
+    NoticeCode.locationsLocked => l.noticeLocationsLocked,
+    NoticeCode.itemNotOnDocument => l.noticeItemNotOnDocument(a('item')),
+    NoticeCode.exceedsOpen => l.noticeExceedsOpen(a('item'), a('open')),
+    NoticeCode.lineComplete => l.noticeLineComplete(a('item')),
+    NoticeCode.allComplete => l.noticeAllComplete,
+    NoticeCode.scanBinFirst => l.noticeScanBinFirst(a('bin')),
+    NoticeCode.binConfirmed => l.noticeBinConfirmed(a('bin')),
+    NoticeCode.wrongBin => l.noticeWrongBin(a('expected')),
+    NoticeCode.wrongBatch => l.noticeWrongBatch(a('expected')),
+    NoticeCode.lineVerified => l.noticeLineVerified(a('item')),
+    NoticeCode.alreadyVerified => l.noticeAlreadyVerified(a('item')),
+    NoticeCode.counted => l.noticeCounted(a('item'), a('qty')),
+    NoticeCode.unexpectedItem => l.noticeUnexpectedItem(a('item')),
+    NoticeCode.wrongWarehouse => l.noticeWrongWarehouse(a('warehouse')),
+    NoticeCode.infoResult => l.noticeInfoResult(a('kind')),
+    NoticeCode.lineRemoved => l.noticeLineRemoved(a('item')),
+    NoticeCode.listCleared => l.noticeListCleared,
+  };
+}
+
+/// Localized text for validation issues.
+String issueText(AppLocalizations l, ValidationIssue i) {
+  String a(String k) => i.args[k] ?? '';
+  return switch (i.code) {
+    IssueCode.noLines => l.issueNoLines,
+    IssueCode.missingSource => l.issueMissingSource,
+    IssueCode.missingTarget => l.issueMissingTarget,
+    IssueCode.missingBin => a('side') == 'source' ? l.issueMissingSourceBin : l.issueMissingTargetBin,
+    IssueCode.sameLocation => l.issueSameLocation,
+    IssueCode.qtyNotPositive => l.issueQtyNotPositive(a('item')),
+    IssueCode.batchRequired => l.issueBatchRequired(a('item')),
+    IssueCode.serialRequired => l.issueSerialRequired(a('item')),
+    IssueCode.serialQtyOne => l.issueSerialQtyOne(a('item')),
+    IssueCode.duplicateSerial => l.issueDuplicateSerial(a('serial')),
+    IssueCode.insufficientStock => l.issueInsufficientStock(a('item'), a('available')),
+    IssueCode.exceedsOpen => l.issueExceedsOpen(a('item'), a('open')),
+    IssueCode.serialCountMismatch => l.issueSerialCountMismatch(a('item'), a('count'), a('qty')),
+    IssueCode.notVerified => l.issueNotVerified(a('count')),
+    IssueCode.partialDelivery => l.issuePartialDelivery,
+    IssueCode.incompleteLines => l.issueIncompleteLines(a('count')),
+    IssueCode.binsNotCounted => l.issueBinsNotCounted(a('count')),
+  };
+}

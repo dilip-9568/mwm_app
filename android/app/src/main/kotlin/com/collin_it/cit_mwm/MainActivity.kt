@@ -1,4 +1,4 @@
-package com.mwm.mwm_app
+package com.collin_it.cit_mwm
 
 import io.flutter.embedding.android.FlutterActivity
 

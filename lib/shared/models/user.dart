@@ -1,0 +1,50 @@
+import 'package:flutter/foundation.dart';
+
+/// An SAP Business One company database the user can sign in to.
+@immutable
+class Company {
+  const Company({required this.dbName, required this.name, required this.country});
+  final String dbName;
+  final String name;
+  final String country;
+}
+
+@immutable
+class UserProfile {
+  const UserProfile({
+    required this.userCode,
+    required this.displayName,
+    required this.role,
+    required this.defaultWarehouse,
+    required this.shiftName,
+    required this.shiftStart,
+    required this.shiftEnd,
+  });
+
+  final String userCode;
+  final String displayName;
+  final String role;
+  final String defaultWarehouse;
+  final String shiftName;
+
+  /// Shift start/end as minutes after midnight.
+  final int shiftStart;
+  final int shiftEnd;
+
+  String get firstName => displayName.split(' ').first;
+
+  String get initials {
+    final parts = displayName.split(' ').where((p) => p.isNotEmpty).toList();
+    if (parts.isEmpty) return '?';
+    if (parts.length == 1) return parts.first[0].toUpperCase();
+    return (parts.first[0] + parts.last[0]).toUpperCase();
+  }
+}
+
+@immutable
+class Session {
+  const Session({required this.user, required this.company, required this.startedAt});
+  final UserProfile user;
+  final Company company;
+  final DateTime startedAt;
+}
