@@ -8,7 +8,7 @@ import '../../../app/theme/app_theme.dart';
 import '../../../app/theme/tokens.dart';
 import '../../../core/utilities/context_ext.dart';
 import '../../../core/utilities/formatters.dart';
-import '../../../core/widgets/cit_logo.dart';
+import '../../../core/widgets/brand_logo.dart';
 import '../../../core/widgets/skeleton.dart';
 import '../../../core/widgets/status_badge.dart';
 import '../../../core/widgets/surfaces.dart';
@@ -93,10 +93,8 @@ class _DashboardContent extends ConsumerWidget {
                       onRetry: () => ref.invalidate(dashboardStatsProvider),
                       data: (s) => _KpiStrip(stats: s),
                     ),
-                    for (final section in NavSection.values) ...[
-                      SectionHeader(title: section.title(l)),
-                      _ModuleSection(modules: AppModule.of(section), stats: stats.value, wide: wide),
-                    ],
+                    SectionHeader(title: l.mainMenu),
+                    _ModuleGrid(stats: stats.value),
                     SectionHeader(
                       title: l.todayActivity,
                       trailing: TextButton(
@@ -185,11 +183,11 @@ class _Hero extends ConsumerWidget {
                     )
                   else
                     const SizedBox(width: AppSpace.sm),
-                  const CitLogo(size: 28),
+                  const BrandLogo(size: 28),
                   const SizedBox(width: AppSpace.xs),
                   Expanded(
                     child: Text(
-                      'CIT MWM',
+                      'Hubergroup',
                       maxLines: 1,
                       overflow: TextOverflow.fade,
                       softWrap: false,
@@ -556,13 +554,11 @@ class _KpiSkeleton extends StatelessWidget {
   }
 }
 
-/// One navigation section rendered as a grouped list of operations.
-/// Phones get a single card with divided rows; wide screens a two-column grid.
-class _ModuleSection extends StatelessWidget {
-  const _ModuleSection({required this.modules, required this.stats, required this.wide});
-  final List<AppModule> modules;
+/// Every operation as a box tile in one grid: two columns on phones,
+/// more as the width allows.
+class _ModuleGrid extends StatelessWidget {
+  const _ModuleGrid({required this.stats});
   final DashboardStats? stats;
-  final bool wide;
 
   (int, Tone)? _badge(AppModule m) {
     final s = stats;
@@ -580,52 +576,31 @@ class _ModuleSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = context.palette;
+    const modules = AppModule.values;
+    const gap = AppSpace.sm;
+    // Icon, gaps and padding are fixed; the two title lines follow the
+    // text scale so large system fonts never clip.
+    final height = 48 + AppSpace.xs + AppSpace.sm * 2 + MediaQuery.textScalerOf(context).scale(44);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: AppSpace.md),
       child: LayoutBuilder(
         builder: (context, c) {
-          if (wide || c.maxWidth > 640) {
-            final width = (c.maxWidth - AppSpace.xs) / 2;
-            return Wrap(
-              spacing: AppSpace.xs,
-              runSpacing: AppSpace.xs,
-              children: [
-                for (var i = 0; i < modules.length; i++)
-                  SizedBox(
-                    width: width,
-                    child: _Staggered(
-                      index: i,
-                      child: AppCard(
-                        padding: EdgeInsets.zero,
-                        radius: AppRadius.md,
-                        child: _OperationRow(module: modules[i], badge: _badge(modules[i])),
-                      ),
-                    ),
+          final columns = c.maxWidth > 880 ? 4 : (c.maxWidth > 560 ? 3 : 2);
+          final width = (c.maxWidth - gap * (columns - 1)) / columns;
+          return Wrap(
+            spacing: gap,
+            runSpacing: gap,
+            children: [
+              for (var i = 0; i < modules.length; i++)
+                SizedBox(
+                  width: width,
+                  height: height,
+                  child: _Staggered(
+                    index: i,
+                    child: _ModuleTile(module: modules[i], badge: _badge(modules[i])),
                   ),
-              ],
-            );
-          }
-          return _Staggered(
-            index: 0,
-            child: AppCard(
-              padding: EdgeInsets.zero,
-              child: Column(
-                children: [
-                  for (var i = 0; i < modules.length; i++) ...[
-                    if (i > 0) Divider(height: 1, indent: 66, color: p.border),
-                    _OperationRow(
-                      module: modules[i],
-                      badge: _badge(modules[i]),
-                      borderRadius: BorderRadius.vertical(
-                        top: Radius.circular(i == 0 ? AppRadius.lg : 0),
-                        bottom: Radius.circular(i == modules.length - 1 ? AppRadius.lg : 0),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
+                ),
+            ],
           );
         },
       ),
@@ -633,54 +608,54 @@ class _ModuleSection extends StatelessWidget {
   }
 }
 
-class _OperationRow extends StatelessWidget {
-  const _OperationRow({required this.module, this.badge, this.borderRadius});
+class _ModuleTile extends StatelessWidget {
+  const _ModuleTile({required this.module, this.badge});
   final AppModule module;
   final (int, Tone)? badge;
-  final BorderRadius? borderRadius;
 
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
     final p = context.palette;
     final b = badge;
-    return InkWell(
-      borderRadius: borderRadius ?? BorderRadius.circular(AppRadius.md),
-      onTap: () => context.push(module.route),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(AppSpace.sm, AppSpace.sm, AppSpace.xs, AppSpace.sm),
-        child: Row(
+    return Tooltip(
+      message: module.subtitle(l),
+      child: AppCard(
+        padding: const EdgeInsets.all(AppSpace.sm),
+        onTap: () => context.push(module.route),
+        child: Stack(
           children: [
-            IconTile(icon: module.icon, size: 42, iconSize: 22),
-            const SizedBox(width: AppSpace.sm),
-            Expanded(
+            Center(
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(module.title(l), maxLines: 1, overflow: TextOverflow.ellipsis, style: context.text.titleSmall),
-                  const SizedBox(height: 1),
+                  IconTile(icon: module.icon, size: 48, iconSize: 26),
+                  const SizedBox(height: AppSpace.xs),
                   Text(
-                    module.subtitle(l),
-                    maxLines: 1,
+                    module.title(l),
+                    textAlign: TextAlign.center,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: context.text.bodySmall,
+                    style: context.text.titleSmall,
                   ),
                 ],
               ),
             ),
             if (b != null && b.$1 > 0)
-              Container(
-                margin: const EdgeInsets.only(left: AppSpace.xs),
-                constraints: const BoxConstraints(minWidth: 26),
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(color: b.$2.bg(p), borderRadius: BorderRadius.circular(AppRadius.xl)),
-                child: Text(
-                  '${b.$1}',
-                  style: context.text.labelMedium?.copyWith(color: b.$2.fg(p), fontWeight: FontWeight.w700),
+              Positioned(
+                top: 0,
+                right: 0,
+                child: Container(
+                  constraints: const BoxConstraints(minWidth: 24),
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(color: b.$2.bg(p), borderRadius: BorderRadius.circular(AppRadius.xl)),
+                  child: Text(
+                    '${b.$1}',
+                    style: context.text.labelMedium?.copyWith(color: b.$2.fg(p), fontWeight: FontWeight.w700),
+                  ),
                 ),
               ),
-            Icon(Icons.chevron_right_rounded, color: p.textTertiary),
           ],
         ),
       ),

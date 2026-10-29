@@ -178,6 +178,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get sectionInformation => 'Information';
 
   @override
+  String get mainMenu => 'Main Menu';
+
+  @override
   String get sectionSettings => 'Settings';
 
   @override
@@ -379,7 +382,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get setupSubtitle => 'Configure the CIT_EWS connection';
 
   @override
-  String get welcomeTitle => 'Welcome to CIT Mobile Warehouse';
+  String get welcomeTitle => 'Welcome to Hubergroup';
 
   @override
   String get welcomeSubtitle =>

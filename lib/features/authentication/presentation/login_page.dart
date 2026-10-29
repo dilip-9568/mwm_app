@@ -6,7 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../../app/theme/tokens.dart';
 import '../../../core/constants/app_info.dart';
 import '../../../core/utilities/context_ext.dart';
-import '../../../core/widgets/cit_logo.dart';
+import '../../../core/widgets/brand_logo.dart';
 import '../../../core/widgets/status_badge.dart';
 import '../../../core/widgets/surfaces.dart';
 import '../../../shared/models/user.dart';
@@ -244,7 +244,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     children: [
                       Row(
                         children: [
-                          const CitLogo(size: 44),
+                          const BrandLogo(size: 44),
                           const SizedBox(width: AppSpace.sm),
                           Expanded(
                             child: Column(

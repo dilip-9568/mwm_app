@@ -1,6 +1,6 @@
 {
-    "name": "mwm_app",
-    "short_name": "mwm_app",
+    "name": "Hubergroup",
+    "short_name": "Hubergroup",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",

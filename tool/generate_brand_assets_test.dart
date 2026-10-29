@@ -1,9 +1,9 @@
-// Renders the CIT scanner mark into Android launcher-icon and splash PNGs.
+// Renders the Hubergroup mark into Android and iOS launcher-icon and splash PNGs.
 //
 // Run from the project root whenever the logo changes:
 //   flutter test tool/generate_brand_assets_test.dart
 //
-// Uses the same vector as the in-app logo (lib/core/widgets/cit_logo.dart),
+// Uses the same vector as the in-app logo (lib/core/widgets/brand_logo.dart),
 // so icon, native splash and Flutter splash always match.
 
 import 'dart:io';
@@ -11,9 +11,10 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mwm_app/core/widgets/cit_logo.dart';
+import 'package:mwm_app/core/widgets/brand_logo.dart';
 
 const _res = 'android/app/src/main/res';
+const _iosIcons = 'ios/Runner/Assets.xcassets/AppIcon.appiconset';
 
 /// density bucket → scale factor relative to mdpi.
 const _densities = {'mdpi': 1.0, 'hdpi': 1.5, 'xhdpi': 2.0, 'xxhdpi': 3.0, 'xxxhdpi': 4.0};
@@ -37,36 +38,45 @@ void main() {
       final f = entry.value;
 
       // Legacy square icon (pre-adaptive launchers, Play listing preview).
-      await _render('$_res/mipmap-$d/ic_launcher.png', (48 * f).round(), const CitLogoPainter());
+      await _render('$_res/mipmap-$d/ic_launcher.png', (48 * f).round(), const BrandLogoPainter());
 
-      // Adaptive icon layers: 108 dp canvas, mark kept inside the 66 dp safe zone.
+      // Adaptive icon layers: 108 dp canvas, petals' outer corners kept inside the 66 dp safe zone.
       await _render(
         '$_res/mipmap-$d/ic_launcher_foreground.png',
         (108 * f).round(),
-        const CitLogoPainter(background: false, markScale: 0.6),
+        const BrandLogoPainter(background: false, markScale: 0.5),
       );
       await _render(
         '$_res/mipmap-$d/ic_launcher_monochrome.png',
         (108 * f).round(),
-        const CitLogoPainter(background: false, markScale: 0.6),
+        const BrandLogoPainter(background: false, markScale: 0.5),
       );
 
-      // Pre-Android 12 launch screen bitmap (centred on lime).
+      // Pre-Android 12 launch screen bitmap (centred on white); 134 dp mark like the Flutter splash.
       await _render(
         '$_res/drawable-$d/splash_logo.png',
         (160 * f).round(),
-        const CitLogoPainter(background: false, markScale: 0.9),
+        const BrandLogoPainter(background: false, markScale: 0.84),
       );
 
       // Android 12+ splash icon: 288 dp canvas, mark inside the 192 dp circle.
       await _render(
         '$_res/drawable-$d/splash_icon.png',
         (288 * f).round(),
-        const CitLogoPainter(background: false, markScale: 0.62),
+        const BrandLogoPainter(background: false, markScale: 0.465),
       );
     }
 
+    // iOS app icons: full-bleed white square (iOS applies its own mask), sized from the file name.
+    final iosName = RegExp(r'Icon-App-([\d.]+)x[\d.]+@(\d)x\.png$');
+    for (final file in Directory(_iosIcons).listSync().whereType<File>()) {
+      final m = iosName.firstMatch(file.path);
+      if (m == null) continue;
+      final px = (double.parse(m.group(1)!) * int.parse(m.group(2)!)).round();
+      await _render(file.path, px, const BrandLogoPainter(rounded: false));
+    }
+
     // High-resolution preview / store icon.
-    await _render('assets/branding/app_icon_512.png', 512, const CitLogoPainter());
+    await _render('assets/branding/app_icon_512.png', 512, const BrandLogoPainter());
   });
 }

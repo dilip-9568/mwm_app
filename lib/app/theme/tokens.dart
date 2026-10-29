@@ -37,11 +37,9 @@ abstract final class BrandColors {
   static const electricBright = Color(0xFF4C7DFF);
   static const cyan = Color(0xFF22D3EE);
 
-  /// CIT_MWM brand green from the original app icon and splash.
-  static const lime = Color(0xFFA7D46D);
-  static const limeLight = Color(0xFFBCE08A);
-  static const limeDeep = Color(0xFF8DBE4F);
+  /// Hubergroup brand blue, sampled from the official logo.
+  static const huberBlue = Color(0xFF002695);
 
-  /// Near-black used for the scanner mark and text on lime.
-  static const ink = Color(0xFF0E1405);
+  /// Very light blue tint used behind the mark on the splash.
+  static const huberMist = Color(0xFFF1F4FB);
 }

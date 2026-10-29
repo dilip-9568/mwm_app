@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- CIT_MWM brand green (original app icon and splash colour). -->
-    <color name="ic_launcher_background">#A7D46D</color>
-    <color name="splash_background">#A7D46D</color>
+    <!-- White behind the Hubergroup mark (launcher icon and launch screen). -->
+    <color name="ic_launcher_background">#FFFFFF</color>
+    <color name="splash_background">#FFFFFF</color>
 </resources>

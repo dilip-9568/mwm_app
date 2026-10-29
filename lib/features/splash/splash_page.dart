@@ -8,13 +8,13 @@ import 'package:go_router/go_router.dart';
 import '../../app/theme/tokens.dart';
 import '../../core/constants/app_info.dart';
 import '../../core/utilities/context_ext.dart';
-import '../../core/widgets/cit_logo.dart';
+import '../../core/widgets/brand_logo.dart';
 import '../../shared/state/data_providers.dart';
 import '../../shared/state/settings_controller.dart';
 
-/// Brand splash in the CIT_MWM lime green. It continues seamlessly from the
-/// native Android launch screen (same colour and mark), then draws the
-/// scanner mark in and reveals the product name.
+/// Brand splash on white with the Hubergroup mark. It continues seamlessly
+/// from the native Android launch screen (same background and mark size),
+/// then blooms the four petals in and reveals the product name.
 class SplashPage extends ConsumerStatefulWidget {
   const SplashPage({super.key});
 
@@ -25,7 +25,7 @@ class SplashPage extends ConsumerStatefulWidget {
 class _SplashPageState extends ConsumerState<SplashPage> with TickerProviderStateMixin {
   late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1600))
     ..forward();
-  late final AnimationController _beam = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400))
+  late final AnimationController _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 1800))
     ..repeat();
   Timer? _timer;
 
@@ -45,31 +45,32 @@ class _SplashPageState extends ConsumerState<SplashPage> with TickerProviderStat
   void dispose() {
     _timer?.cancel();
     _c.dispose();
-    _beam.dispose();
+    _pulse.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final draw = CurvedAnimation(parent: _c, curve: const Interval(0, 0.65, curve: Curves.easeInOutCubic));
+    final bloom = CurvedAnimation(parent: _c, curve: const Interval(0, 0.6));
     final text = CurvedAnimation(parent: _c, curve: const Interval(0.45, 1, curve: Curves.easeOutCubic));
-    const ink = BrandColors.ink;
+    const blue = BrandColors.huberBlue;
+    const ink = BrandColors.navy;
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.dark.copyWith(
         statusBarColor: Colors.transparent,
-        systemNavigationBarColor: BrandColors.lime,
+        systemNavigationBarColor: BrandColors.huberMist,
       ),
       child: Scaffold(
-        backgroundColor: BrandColors.lime,
+        backgroundColor: Colors.white,
         body: Container(
           width: double.infinity,
           decoration: const BoxDecoration(
             gradient: RadialGradient(
               center: Alignment(0, -0.25),
               radius: 1.05,
-              colors: [BrandColors.limeLight, BrandColors.lime, BrandColors.limeDeep],
-              stops: [0, 0.6, 1],
+              colors: [Colors.white, Colors.white, BrandColors.huberMist],
+              stops: [0, 0.45, 1],
             ),
           ),
           child: SafeArea(
@@ -77,16 +78,16 @@ class _SplashPageState extends ConsumerState<SplashPage> with TickerProviderStat
               children: [
                 const Spacer(flex: 5),
                 SizedBox(
-                  width: 168,
-                  height: 168,
+                  width: 220,
+                  height: 220,
                   child: AnimatedBuilder(
-                    animation: Listenable.merge([_c, _beam]),
+                    animation: Listenable.merge([_c, _pulse]),
                     builder: (_, _) => CustomPaint(
-                      painter: _SplashMarkPainter(progress: draw.value, beam: _beam.value, beamOpacity: text.value),
+                      painter: _SplashMarkPainter(progress: bloom.value, pulse: _pulse.value, pulseOpacity: text.value),
                     ),
                   ),
                 ),
-                const SizedBox(height: AppSpace.lg),
+                const SizedBox(height: AppSpace.sm),
                 FadeTransition(
                   opacity: text,
                   child: SlideTransition(
@@ -94,15 +95,15 @@ class _SplashPageState extends ConsumerState<SplashPage> with TickerProviderStat
                     child: Column(
                       children: [
                         Text(
-                          'CIT Mobile Warehouse',
+                          AppInfo.appName,
                           textAlign: TextAlign.center,
-                          style: context.text.headlineMedium?.copyWith(color: ink, fontWeight: FontWeight.w700),
+                          style: context.text.headlineMedium?.copyWith(color: blue, fontWeight: FontWeight.w700),
                         ),
                         const SizedBox(height: AppSpace.xs),
                         Text(
                           context.l10n.splashTagline,
                           textAlign: TextAlign.center,
-                          style: context.text.bodyMedium?.copyWith(color: ink.withValues(alpha: 0.65)),
+                          style: context.text.bodyMedium?.copyWith(color: ink.withValues(alpha: 0.6)),
                         ),
                       ],
                     ),
@@ -121,15 +122,15 @@ class _SplashPageState extends ConsumerState<SplashPage> with TickerProviderStat
                             borderRadius: BorderRadius.circular(4),
                             child: LinearProgressIndicator(
                               minHeight: 3,
-                              color: ink,
-                              backgroundColor: ink.withValues(alpha: 0.12),
+                              color: blue,
+                              backgroundColor: blue.withValues(alpha: 0.1),
                             ),
                           ),
                         ),
                         const SizedBox(height: AppSpace.md),
                         Text(
                           'Collin IT · v${AppInfo.version} · ${context.l10n.demoBuild}',
-                          style: context.text.bodySmall?.copyWith(color: ink.withValues(alpha: 0.55)),
+                          style: context.text.bodySmall?.copyWith(color: ink.withValues(alpha: 0.5)),
                         ),
                       ],
                     ),
@@ -144,41 +145,43 @@ class _SplashPageState extends ConsumerState<SplashPage> with TickerProviderStat
   }
 }
 
-/// Scanner mark drawing itself in, followed by a sweeping scan beam.
+/// Petals blooming in, followed by soft blue rings rippling outwards.
 class _SplashMarkPainter extends CustomPainter {
-  _SplashMarkPainter({required this.progress, required this.beam, required this.beamOpacity});
+  _SplashMarkPainter({required this.progress, required this.pulse, required this.pulseOpacity});
 
   final double progress;
-  final double beam;
-  final double beamOpacity;
+  final double pulse;
+  final double pulseOpacity;
+
+  /// Mark size relative to the canvas; 0.61 × 220 dp matches the native splash mark.
+  static const _markScale = 0.61;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    // Soft white disc behind the mark.
-    canvas.drawCircle(
-      size.center(Offset.zero),
-      w * 0.5,
-      Paint()..color = Colors.white.withValues(alpha: 0.22),
-    );
-    CitLogoPainter(progress: progress, background: false, markScale: 0.78).paint(canvas, size);
+    final w = size.shortestSide;
+    final center = size.center(Offset.zero);
+    final box = w * _markScale;
 
-    // Laser beam leaving the scanner nose once the mark is drawn.
-    if (beamOpacity <= 0) return;
-    final box = w * 0.78;
-    final origin = Offset((w - box) / 2, (w - box) / 2 - box * 0.02);
-    // Nose position in the 100-unit mark box (rotated head front).
-    final nose = origin + Offset(box * 0.13, box * 0.33);
-    final spread = box * 0.2;
-    final paint = Paint()
-      ..strokeWidth = 2.2
-      ..strokeCap = StrokeCap.round
-      ..color = const Color(0xFFE5322D).withValues(alpha: 0.85 * beamOpacity * (1 - (beam - 0.5).abs()));
-    final y = nose.dy - spread / 2 + spread * beam;
-    canvas.drawLine(nose, Offset(nose.dx - box * 0.13, y), paint);
+    if (pulseOpacity > 0) {
+      // Rings start just outside the petals' outer corners and fade as they grow.
+      final start = box * 0.62;
+      final end = w * 0.5;
+      for (final phase in [pulse, (pulse + 0.5) % 1]) {
+        canvas.drawCircle(
+          center,
+          start + (end - start) * phase,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.5
+            ..color = BrandColors.huberBlue.withValues(alpha: 0.18 * pulseOpacity * (1 - phase)),
+        );
+      }
+    }
+
+    HubergroupMark.paint(canvas, Rect.fromCenter(center: center, width: box, height: box), progress: progress);
   }
 
   @override
   bool shouldRepaint(_SplashMarkPainter old) =>
-      old.progress != progress || old.beam != beam || old.beamOpacity != beamOpacity;
+      old.progress != progress || old.pulse != pulse || old.pulseOpacity != pulseOpacity;
 }

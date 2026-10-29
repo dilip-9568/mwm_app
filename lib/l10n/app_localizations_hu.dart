@@ -165,6 +165,9 @@ class AppLocalizationsHu extends AppLocalizations {
   String get sectionInformation => 'Információ';
 
   @override
+  String get mainMenu => 'Főmenü';
+
+  @override
   String get sectionSettings => 'Beállítások';
 
   @override
@@ -366,7 +369,7 @@ class AppLocalizationsHu extends AppLocalizations {
   String get setupSubtitle => 'CIT_EWS kapcsolat konfigurálása';
 
   @override
-  String get welcomeTitle => 'Üdvözli a CIT Mobile Warehouse';
+  String get welcomeTitle => 'Üdvözli a Hubergroup';
 
   @override
   String get welcomeSubtitle =>

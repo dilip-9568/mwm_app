@@ -17,7 +17,7 @@ class CitMwmApp extends ConsumerWidget {
     Intl.defaultLocale = settings.languageCode;
 
     return MaterialApp.router(
-      title: 'CIT Mobile Warehouse',
+      title: 'Hubergroup',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),

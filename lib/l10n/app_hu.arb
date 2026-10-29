@@ -50,6 +50,7 @@
   "sectionGoodsOut": "Kiadás",
   "sectionStockMovement": "Készletmozgás",
   "sectionInformation": "Információ",
+  "mainMenu": "Főmenü",
   "sectionSettings": "Beállítások",
   "dashboard": "Áttekintés",
 
@@ -122,7 +123,7 @@
 
   "setupTitle": "Szerver beállítása",
   "setupSubtitle": "CIT_EWS kapcsolat konfigurálása",
-  "welcomeTitle": "Üdvözli a CIT Mobile Warehouse",
+  "welcomeTitle": "Üdvözli a Hubergroup",
   "welcomeSubtitle": "Az induláshoz ellenőrizze a kapcsolatot és az eszközbeállításokat.",
   "settingsTitle": "Beállítások",
   "settingsSubtitle": "Szerver, szkenner és eszköz",

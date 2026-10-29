@@ -14,7 +14,7 @@ void main() {
       child: const CitMwmApp(),
     ));
 
-    expect(find.text('CIT Mobile Warehouse'), findsOneWidget);
+    expect(find.text('Hubergroup'), findsOneWidget);
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
     expect(find.text('Server setup'), findsOneWidget);

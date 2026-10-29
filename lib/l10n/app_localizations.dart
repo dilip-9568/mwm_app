@@ -382,6 +382,12 @@ abstract class AppLocalizations {
   /// **'Information'**
   String get sectionInformation;
 
+  /// No description provided for @mainMenu.
+  ///
+  /// In en, this message translates to:
+  /// **'Main Menu'**
+  String get mainMenu;
+
   /// No description provided for @sectionSettings.
   ///
   /// In en, this message translates to:
@@ -787,7 +793,7 @@ abstract class AppLocalizations {
   /// No description provided for @welcomeTitle.
   ///
   /// In en, this message translates to:
-  /// **'Welcome to CIT Mobile Warehouse'**
+  /// **'Welcome to Hubergroup'**
   String get welcomeTitle;
 
   /// No description provided for @welcomeSubtitle.

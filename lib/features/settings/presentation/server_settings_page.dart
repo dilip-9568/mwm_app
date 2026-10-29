@@ -9,7 +9,7 @@ import '../../../core/scanner/scan_feedback.dart';
 import '../../../core/scanner/scan_notice.dart';
 import '../../../core/utilities/context_ext.dart';
 import '../../../core/utilities/labels.dart';
-import '../../../core/widgets/cit_logo.dart';
+import '../../../core/widgets/brand_logo.dart';
 import '../../../core/widgets/feedback.dart';
 import '../../../core/widgets/status_badge.dart';
 import '../../../core/widgets/surfaces.dart';
@@ -302,7 +302,7 @@ class _ServerSettingsPageState extends ConsumerState<ServerSettingsPage> {
               children: [
                 Row(
                   children: [
-                    const CitLogo(size: 40),
+                    const BrandLogo(size: 40),
                     const SizedBox(width: AppSpace.sm),
                     Expanded(
                       child: Column(
@@ -370,7 +370,7 @@ class _OnboardingHeader extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: AppSpace.md, top: AppSpace.xs),
       child: Row(
         children: [
-          const CitLogo(size: 48),
+          const BrandLogo(size: 48),
           const SizedBox(width: AppSpace.md),
           Expanded(
             child: Column(

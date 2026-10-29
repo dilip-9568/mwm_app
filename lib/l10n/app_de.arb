@@ -50,6 +50,7 @@
   "sectionGoodsOut": "Warenausgang",
   "sectionStockMovement": "Bestandsbewegung",
   "sectionInformation": "Information",
+  "mainMenu": "Hauptmenü",
   "sectionSettings": "Einstellungen",
   "dashboard": "Übersicht",
 
@@ -122,7 +123,7 @@
 
   "setupTitle": "Server-Einrichtung",
   "setupSubtitle": "CIT_EWS-Verbindung konfigurieren",
-  "welcomeTitle": "Willkommen bei CIT Mobile Warehouse",
+  "welcomeTitle": "Willkommen bei Hubergroup",
   "welcomeSubtitle": "Prüfen Sie Verbindung und Geräteeinstellungen, um zu starten.",
   "settingsTitle": "Einstellungen",
   "settingsSubtitle": "Server, Scanner und Gerät",
