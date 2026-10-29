@@ -15,6 +15,7 @@ import '../../core/widgets/location.dart';
 import '../../core/widgets/posting.dart';
 import '../../core/widgets/quantity.dart';
 import '../../core/widgets/scan/function_keys.dart';
+import '../../core/widgets/scan/scan_indicator.dart';
 import '../../core/widgets/scan/scan_panel.dart';
 import '../../core/widgets/status_badge.dart';
 import '../../core/widgets/surfaces.dart';
@@ -50,12 +51,19 @@ class TxSessionPage extends ConsumerStatefulWidget {
 
 class _TxSessionPageState extends ConsumerState<TxSessionPage> {
   final _scanKey = GlobalKey<ScanPanelState>();
+  ScanTone? _lastTone;
+  int _scanSeq = 0;
 
   TxSessionController get _ctrl => ref.read(txSessionProvider(widget.kind).notifier);
 
   Future<ScanTone> _onScan(String raw) async {
     final out = await _ctrl.handleScan(raw);
-    if (out.info != null && mounted) showScanInfoSheet(context, out.info!);
+    if (!mounted) return out.tone;
+    setState(() {
+      _lastTone = out.tone;
+      _scanSeq++;
+    });
+    if (out.info != null) showScanInfoSheet(context, out.info!);
     return out.tone;
   }
 
@@ -154,6 +162,9 @@ class _TxSessionPageState extends ConsumerState<TxSessionPage> {
     final kind = widget.kind;
     final s = ref.watch(txSessionProvider(kind));
     final demo = ref.watch(demoBarcodesProvider);
+    // Receipt and issue work against a single bin, shown in the full-width
+    // ⊖/⊕ bin row; transfers keep the From → To cards.
+    final singleBin = kind == TxKind.goodsReceipt || kind == TxKind.goodsIssue;
 
     final keys = [
       FnKey(LogicalKeyboardKey.f1, 'F1', l.fnLocation, Icons.place_rounded, () => _pickLocation()),
@@ -177,6 +188,7 @@ class _TxSessionPageState extends ConsumerState<TxSessionPage> {
           TxKind.transferRequest => l.moduleTransferRequestSub,
         },
         actions: [
+          ScanIndicator(tone: _lastTone, seq: _scanSeq),
           PopupMenuButton<String>(
             tooltip: l.moreActions,
             onSelected: (v) => switch (v) {
@@ -207,30 +219,42 @@ class _TxSessionPageState extends ConsumerState<TxSessionPage> {
         ],
         body: Column(
           children: [
-            LocationLockBar(
-              source: kind.usesSource
-                  ? LocationCard(
-                      label: l.from,
-                      icon: Icons.logout_rounded,
-                      location: s.from,
-                      locked: s.fromLocked,
-                      active: s.nextLocationSide == true,
-                      onPick: () => _pickLocation(source: true),
-                      onToggleLock: _ctrl.toggleFromLock,
-                    )
-                  : null,
-              target: kind.usesTarget
-                  ? LocationCard(
-                      label: kind == TxKind.goodsReceipt ? l.destination : l.to,
-                      icon: Icons.login_rounded,
-                      location: s.to,
-                      locked: s.toLocked,
-                      active: s.nextLocationSide == false,
-                      onPick: () => _pickLocation(source: false),
-                      onToggleLock: _ctrl.toggleToLock,
-                    )
-                  : null,
-            ),
+            if (singleBin)
+              BinBar(
+                from: s.from,
+                to: s.to,
+                fromLocked: s.fromLocked,
+                toLocked: s.toLocked,
+                onPickFrom: kind.usesSource ? () => _pickLocation(source: true) : null,
+                onPickTo: kind.usesTarget ? () => _pickLocation(source: false) : null,
+                onToggleFrom: kind.usesSource ? _ctrl.toggleFromLock : null,
+                onToggleTo: kind.usesTarget ? _ctrl.toggleToLock : null,
+              )
+            else
+              LocationLockBar(
+                source: kind.usesSource
+                    ? LocationCard(
+                        label: l.from,
+                        icon: Icons.logout_rounded,
+                        location: s.from,
+                        locked: s.fromLocked,
+                        active: s.nextLocationSide == true,
+                        onPick: () => _pickLocation(source: true),
+                        onToggleLock: _ctrl.toggleFromLock,
+                      )
+                    : null,
+                target: kind.usesTarget
+                    ? LocationCard(
+                        label: l.to,
+                        icon: Icons.login_rounded,
+                        location: s.to,
+                        locked: s.toLocked,
+                        active: s.nextLocationSide == false,
+                        onPick: () => _pickLocation(source: false),
+                        onToggleLock: _ctrl.toggleToLock,
+                      )
+                    : null,
+              ),
             ScanPanel(
               key: _scanKey,
               onScan: _onScan,

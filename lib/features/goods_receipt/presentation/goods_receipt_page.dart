@@ -4,7 +4,7 @@ import '../../../shared/models/transaction.dart';
 import '../../../shared/transaction/tx_session_page.dart';
 
 /// Goods Receipt (OIGN): receive items without a base document into a
-/// destination bin. Defaults to the receiving dock of the user's warehouse.
+/// destination bin. Starts without a bin; the user picks (F1) or scans one first.
 class GoodsReceiptPage extends StatelessWidget {
   const GoodsReceiptPage({super.key});
 
@@ -15,6 +15,7 @@ class GoodsReceiptPage extends StatelessWidget {
       demoBarcodes: (d, s) {
         final now = DateTime.now();
         return [
+          if (s.to == null) d.bin('01-RECV'),
           d.item('FAS-1001'),
           d.gs1('BRG-2001', batch: 'B2411-031', count: 24),
           d.gs1('LUB-8001', batch: 'L2410-310', expiry: now.add(const Duration(days: 540))),

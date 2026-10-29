@@ -8,6 +8,8 @@ environment:
   sdk: ^3.13.3
 
 dependencies:
+  battery_plus: ^7.1.2
+  connectivity_plus: ^7.3.1
   flutter:
     sdk: flutter
   flutter_localizations:

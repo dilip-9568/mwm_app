@@ -7,7 +7,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mwm_app/app/app.dart';
 import 'package:mwm_app/app/router.dart';
+import 'package:mwm_app/core/device/device_status.dart';
 import 'package:mwm_app/core/mock_data/seed_data.dart';
+import 'package:mwm_app/core/widgets/surfaces.dart';
 import 'package:mwm_app/shared/models/app_settings.dart';
 import 'package:mwm_app/shared/models/user.dart';
 import 'package:mwm_app/shared/repositories/providers.dart';
@@ -47,7 +49,12 @@ Future<ProviderContainer> _boot(WidgetTester tester, {required String language, 
     'cit_mwm.settings.v1': jsonEncode(AppSettings(configured: true, languageCode: language, themeMode: theme).toJson()),
   });
   final prefs = await SharedPreferences.getInstance();
-  final container = ProviderContainer(overrides: [sharedPreferencesProvider.overrideWithValue(prefs)]);
+  final container = ProviderContainer(overrides: [
+    sharedPreferencesProvider.overrideWithValue(prefs),
+    // Platform plugins do not run in widget tests.
+    batteryStatusProvider.overrideWith((ref) => Stream.value(const BatteryStatus(82))),
+    networkKindProvider.overrideWith((ref) => Stream.value(NetworkKind.wifi)),
+  ]);
   addTearDown(container.dispose);
   container
       .read(sessionProvider.notifier)
@@ -100,6 +107,16 @@ void main() {
     });
   }
 
+  testWidgets('dashboard menu fits on screen without scrolling', (tester) async {
+    await _boot(tester, language: 'en');
+    final lastTile = find.ancestor(of: find.text('Stock Information'), matching: find.byType(AppCard));
+    expect(lastTile, findsOneWidget);
+    expect(tester.getRect(lastTile).bottom, lessThanOrEqualTo(760));
+    // Header shows the device's battery and network.
+    expect(find.text('82%'), findsOneWidget);
+    expect(find.byIcon(Icons.wifi_rounded), findsOneWidget);
+  });
+
   testWidgets('dashboard handles large system font', (tester) async {
     tester.platformDispatcher.textScaleFactorTestValue = 1.3;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
@@ -112,9 +129,13 @@ void main() {
     }
     router.go('/home');
     await _settle(tester);
-    await tester.tap(find.text('Bestandsabfrage'));
+    // At 1.3× text the tiles hit their minimum size, so the last row scrolls.
+    await tester.ensureVisible(find.text('Bestandsinfo'));
+    await tester.pump();
+    await tester.tap(find.text('Bestandsinfo'));
     await _settle(tester);
-    expect(find.text('Bestandsinfo'), findsOneWidget);
+    // The dashboard has no AppBar, so this title proves Stock Info opened.
+    expect(find.descendant(of: find.byType(AppBar), matching: find.text('Bestandsinfo')), findsOneWidget);
   });
 
   testWidgets('demo scanning drives workflows', (tester) async {

@@ -136,8 +136,6 @@ class TxSessionController extends Notifier<TxSessionState> {
     final now = DateTime.now();
     return TxSessionState(
       kind: kind,
-      to: kind == TxKind.goodsReceipt ? LocationRef(whs, '$whs-RECV') : null,
-      toLocked: kind == TxKind.goodsReceipt,
       from: kind == TxKind.transferRequest ? LocationRef(whs) : null,
       fromLocked: kind == TxKind.transferRequest,
       dueDate: kind == TxKind.transferRequest ? DateTime(now.year, now.month, now.day + 1) : null,

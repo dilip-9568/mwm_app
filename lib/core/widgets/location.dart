@@ -122,6 +122,161 @@ class LocationCard extends ConsumerWidget {
   }
 }
 
+/// Full-width bin row under the app bar, after the legacy terminal header:
+/// ⊖ is the bin stock leaves, ⊕ the bin it goes into. Both halves always
+/// show; a side the workflow does not use (no [onPickFrom]/[onPickTo])
+/// stays empty and inactive.
+class BinBar extends StatelessWidget {
+  const BinBar({
+    super.key,
+    this.from,
+    this.to,
+    this.fromLocked = false,
+    this.toLocked = false,
+    this.onPickFrom,
+    this.onPickTo,
+    this.onToggleFrom,
+    this.onToggleTo,
+  });
+
+  final LocationRef? from;
+  final LocationRef? to;
+  final bool fromLocked;
+  final bool toLocked;
+  final VoidCallback? onPickFrom;
+  final VoidCallback? onPickTo;
+  final VoidCallback? onToggleFrom;
+  final VoidCallback? onToggleTo;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Container(
+      decoration: BoxDecoration(
+        color: p.surface,
+        border: Border(bottom: BorderSide(color: p.border)),
+      ),
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: _BinSlot(
+                incoming: false,
+                location: from,
+                locked: fromLocked,
+                onPick: onPickFrom,
+                onToggleLock: onToggleFrom,
+              ),
+            ),
+            VerticalDivider(width: 1, color: p.border),
+            Expanded(
+              child: _BinSlot(
+                incoming: true,
+                location: to,
+                locked: toLocked,
+                onPick: onPickTo,
+                onToggleLock: onToggleTo,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BinSlot extends ConsumerWidget {
+  const _BinSlot({
+    required this.incoming,
+    required this.location,
+    required this.locked,
+    required this.onPick,
+    required this.onToggleLock,
+  });
+
+  final bool incoming;
+  final LocationRef? location;
+  final bool locked;
+  final VoidCallback? onPick;
+  final VoidCallback? onToggleLock;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = context.palette;
+    final l = context.l10n;
+    final loc = location;
+    final used = onPick != null;
+    final whs = loc == null ? null : ref.watch(warehouseMapProvider)[loc.warehouseCode];
+    final iconColor = !used ? p.textTertiary.withValues(alpha: 0.6) : (incoming ? p.success : p.danger);
+
+    return AnimatedContainer(
+      duration: AppDurations.base,
+      color: used && locked && loc != null ? p.accentSoft.withValues(alpha: 0.6) : Colors.transparent,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onPick,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(AppSpace.sm, AppSpace.xs, AppSpace.xxs, AppSpace.xs),
+            child: Row(
+              children: [
+                Icon(incoming ? Icons.add_circle_outline_rounded : Icons.remove_circle_outline_rounded, size: 24, color: iconColor),
+                const SizedBox(width: AppSpace.xs),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      AnimatedSwitcher(
+                        duration: AppDurations.base,
+                        child: Text(
+                          loc?.label ?? (used ? l.scanOrSelect : '—'),
+                          key: ValueKey(loc?.label),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: loc != null
+                              ? context.text.titleMedium?.copyWith(fontFamily: 'monospace', letterSpacing: -0.2)
+                              : context.text.bodyMedium?.copyWith(color: used ? p.warning : p.textTertiary),
+                        ),
+                      ),
+                      if (whs != null)
+                        Text(
+                          '${whs.code} · ${whs.name}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: context.text.bodySmall?.copyWith(fontSize: 11),
+                        ),
+                    ],
+                  ),
+                ),
+                if (onToggleLock != null && loc != null)
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    tooltip: locked ? l.unlockLocation : l.lockLocation,
+                    onPressed: () {
+                      HapticFeedback.selectionClick();
+                      onToggleLock!();
+                    },
+                    icon: AnimatedSwitcher(
+                      duration: AppDurations.fast,
+                      child: Icon(
+                        locked ? Icons.lock_rounded : Icons.lock_open_rounded,
+                        key: ValueKey(locked),
+                        size: 18,
+                        color: locked ? p.danger : p.textTertiary,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// From → To bar used by transfers; single card for receipt/issue.
 class LocationLockBar extends StatelessWidget {
   const LocationLockBar({super.key, this.source, this.target});

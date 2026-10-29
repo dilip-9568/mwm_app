@@ -118,11 +118,47 @@ abstract class AppLocalizations {
   /// **'Demo build'**
   String get demoBuild;
 
-  /// No description provided for @demoConnection.
+  /// No description provided for @batteryLevel.
   ///
   /// In en, this message translates to:
-  /// **'Demo · simulated'**
-  String get demoConnection;
+  /// **'Battery {level}%'**
+  String batteryLevel(int level);
+
+  /// No description provided for @batteryCharging.
+  ///
+  /// In en, this message translates to:
+  /// **'Charging · {level}%'**
+  String batteryCharging(int level);
+
+  /// No description provided for @networkWifi.
+  ///
+  /// In en, this message translates to:
+  /// **'Connected via Wi-Fi'**
+  String get networkWifi;
+
+  /// No description provided for @networkMobile.
+  ///
+  /// In en, this message translates to:
+  /// **'Connected via mobile data'**
+  String get networkMobile;
+
+  /// No description provided for @networkEthernet.
+  ///
+  /// In en, this message translates to:
+  /// **'Connected via Ethernet'**
+  String get networkEthernet;
+
+  /// No description provided for @networkOther.
+  ///
+  /// In en, this message translates to:
+  /// **'Connected'**
+  String get networkOther;
+
+  /// No description provided for @networkOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'No network connection'**
+  String get networkOffline;
 
   /// No description provided for @offlineDemoMode.
   ///
@@ -1204,113 +1240,11 @@ abstract class AppLocalizations {
   /// **'Unsaved scans in open workflows will be lost.'**
   String get signOutMessage;
 
-  /// No description provided for @greetingMorning.
-  ///
-  /// In en, this message translates to:
-  /// **'Good morning, {name}'**
-  String greetingMorning(String name);
-
-  /// No description provided for @greetingAfternoon.
-  ///
-  /// In en, this message translates to:
-  /// **'Good afternoon, {name}'**
-  String greetingAfternoon(String name);
-
-  /// No description provided for @greetingEvening.
-  ///
-  /// In en, this message translates to:
-  /// **'Good evening, {name}'**
-  String greetingEvening(String name);
-
-  /// No description provided for @quickScanHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Scan or decode a barcode'**
-  String get quickScanHint;
-
-  /// No description provided for @stockLookup.
-  ///
-  /// In en, this message translates to:
-  /// **'Stock lookup'**
-  String get stockLookup;
-
-  /// No description provided for @stockLookupHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Search items and bins'**
-  String get stockLookupHint;
-
-  /// No description provided for @kpiOpenReceipts.
-  ///
-  /// In en, this message translates to:
-  /// **'Open receipts'**
-  String get kpiOpenReceipts;
-
-  /// No description provided for @kpiDueToday.
-  ///
-  /// In en, this message translates to:
-  /// **'{count} due today'**
-  String kpiDueToday(int count);
-
-  /// No description provided for @kpiPickLists.
-  ///
-  /// In en, this message translates to:
-  /// **'Pick lists'**
-  String get kpiPickLists;
-
-  /// No description provided for @kpiHighPriority.
-  ///
-  /// In en, this message translates to:
-  /// **'{count} high priority'**
-  String kpiHighPriority(int count);
-
-  /// No description provided for @kpiReadyToShip.
-  ///
-  /// In en, this message translates to:
-  /// **'Ready to ship'**
-  String get kpiReadyToShip;
-
-  /// No description provided for @kpiFromPickLists.
-  ///
-  /// In en, this message translates to:
-  /// **'from pick lists'**
-  String get kpiFromPickLists;
-
-  /// No description provided for @kpiTransferRequests.
-  ///
-  /// In en, this message translates to:
-  /// **'Transfer requests'**
-  String get kpiTransferRequests;
-
-  /// No description provided for @kpiOpen.
-  ///
-  /// In en, this message translates to:
-  /// **'open'**
-  String get kpiOpen;
-
   /// No description provided for @kpiLowStock.
   ///
   /// In en, this message translates to:
   /// **'Low stock'**
   String get kpiLowStock;
-
-  /// No description provided for @kpiOfItems.
-  ///
-  /// In en, this message translates to:
-  /// **'of {count} items'**
-  String kpiOfItems(int count);
-
-  /// No description provided for @kpiOccupiedBins.
-  ///
-  /// In en, this message translates to:
-  /// **'Occupied bins'**
-  String get kpiOccupiedBins;
-
-  /// No description provided for @kpiOfBins.
-  ///
-  /// In en, this message translates to:
-  /// **'of {count} bins'**
-  String kpiOfBins(int count);
 
   /// No description provided for @todayActivity.
   ///

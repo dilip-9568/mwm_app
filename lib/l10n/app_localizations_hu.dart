@@ -20,7 +20,29 @@ class AppLocalizationsHu extends AppLocalizations {
   String get demoBuild => 'Demó verzió';
 
   @override
-  String get demoConnection => 'Demó · szimulált';
+  String batteryLevel(int level) {
+    return 'Akkumulátor $level%';
+  }
+
+  @override
+  String batteryCharging(int level) {
+    return 'Töltés · $level%';
+  }
+
+  @override
+  String get networkWifi => 'Wi-Fi-kapcsolat';
+
+  @override
+  String get networkMobile => 'Mobiladat-kapcsolat';
+
+  @override
+  String get networkEthernet => 'Ethernet-kapcsolat';
+
+  @override
+  String get networkOther => 'Csatlakozva';
+
+  @override
+  String get networkOffline => 'Nincs hálózati kapcsolat';
 
   @override
   String get offlineDemoMode => 'Offline demó mód';
@@ -585,72 +607,7 @@ class AppLocalizationsHu extends AppLocalizations {
       'A nyitott folyamatok nem mentett szkennelései elvesznek.';
 
   @override
-  String greetingMorning(String name) {
-    return 'Jó reggelt, $name';
-  }
-
-  @override
-  String greetingAfternoon(String name) {
-    return 'Jó napot, $name';
-  }
-
-  @override
-  String greetingEvening(String name) {
-    return 'Jó estét, $name';
-  }
-
-  @override
-  String get quickScanHint => 'Vonalkód szkennelése vagy dekódolása';
-
-  @override
-  String get stockLookup => 'Készletlekérdezés';
-
-  @override
-  String get stockLookupHint => 'Cikkek és tárhelyek keresése';
-
-  @override
-  String get kpiOpenReceipts => 'Nyitott beérkezés';
-
-  @override
-  String kpiDueToday(int count) {
-    return '$count ma esedékes';
-  }
-
-  @override
-  String get kpiPickLists => 'Szedési listák';
-
-  @override
-  String kpiHighPriority(int count) {
-    return '$count magas prioritású';
-  }
-
-  @override
-  String get kpiReadyToShip => 'Szállításra kész';
-
-  @override
-  String get kpiFromPickLists => 'szedési listákból';
-
-  @override
-  String get kpiTransferRequests => 'Áttárolási igények';
-
-  @override
-  String get kpiOpen => 'nyitott';
-
-  @override
   String get kpiLowStock => 'Alacsony készlet';
-
-  @override
-  String kpiOfItems(int count) {
-    return '$count cikkből';
-  }
-
-  @override
-  String get kpiOccupiedBins => 'Foglalt tárhelyek';
-
-  @override
-  String kpiOfBins(int count) {
-    return '$count tárhelyből';
-  }
 
   @override
   String get todayActivity => 'Legutóbbi tevékenység';

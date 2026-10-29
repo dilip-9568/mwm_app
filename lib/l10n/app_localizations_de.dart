@@ -20,7 +20,29 @@ class AppLocalizationsDe extends AppLocalizations {
   String get demoBuild => 'Demo-Version';
 
   @override
-  String get demoConnection => 'Demo · simuliert';
+  String batteryLevel(int level) {
+    return 'Akku $level %';
+  }
+
+  @override
+  String batteryCharging(int level) {
+    return 'Lädt · $level %';
+  }
+
+  @override
+  String get networkWifi => 'Verbunden über WLAN';
+
+  @override
+  String get networkMobile => 'Verbunden über Mobilfunk';
+
+  @override
+  String get networkEthernet => 'Verbunden über Ethernet';
+
+  @override
+  String get networkOther => 'Verbunden';
+
+  @override
+  String get networkOffline => 'Keine Netzwerkverbindung';
 
   @override
   String get offlineDemoMode => 'Offline-Demomodus';
@@ -599,72 +621,7 @@ class AppLocalizationsDe extends AppLocalizations {
       'Nicht gespeicherte Scans in offenen Vorgängen gehen verloren.';
 
   @override
-  String greetingMorning(String name) {
-    return 'Guten Morgen, $name';
-  }
-
-  @override
-  String greetingAfternoon(String name) {
-    return 'Guten Tag, $name';
-  }
-
-  @override
-  String greetingEvening(String name) {
-    return 'Guten Abend, $name';
-  }
-
-  @override
-  String get quickScanHint => 'Barcode scannen oder entschlüsseln';
-
-  @override
-  String get stockLookup => 'Bestandsabfrage';
-
-  @override
-  String get stockLookupHint => 'Artikel und Plätze suchen';
-
-  @override
-  String get kpiOpenReceipts => 'Offene Eingänge';
-
-  @override
-  String kpiDueToday(int count) {
-    return '$count heute fällig';
-  }
-
-  @override
-  String get kpiPickLists => 'Picklisten';
-
-  @override
-  String kpiHighPriority(int count) {
-    return '$count hohe Priorität';
-  }
-
-  @override
-  String get kpiReadyToShip => 'Versandbereit';
-
-  @override
-  String get kpiFromPickLists => 'aus Picklisten';
-
-  @override
-  String get kpiTransferRequests => 'Umlagerungsanf.';
-
-  @override
-  String get kpiOpen => 'offen';
-
-  @override
   String get kpiLowStock => 'Niedriger Bestand';
-
-  @override
-  String kpiOfItems(int count) {
-    return 'von $count Artikeln';
-  }
-
-  @override
-  String get kpiOccupiedBins => 'Belegte Plätze';
-
-  @override
-  String kpiOfBins(int count) {
-    return 'von $count Plätzen';
-  }
 
   @override
   String get todayActivity => 'Letzte Aktivitäten';

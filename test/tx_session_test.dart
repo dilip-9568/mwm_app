@@ -54,7 +54,15 @@ void main() {
     final ctrl = c.read(provider.notifier);
     final demo = c.read(demoBarcodesProvider);
 
+    // No bin and no lock until the user picks or scans one.
+    expect(c.read(provider).to, isNull);
+    expect(c.read(provider).toLocked, isFalse);
+    expect((await ctrl.handleScan(demo.item('FAS-1001').code)).tone, ScanTone.warning);
+    expect(c.read(provider).lines, isEmpty);
+
+    await ctrl.handleScan(demo.bin('01-RECV').code);
     expect(c.read(provider).to?.binCode, '01-RECV');
+    expect(c.read(provider).toLocked, isTrue);
 
     await ctrl.handleScan(demo.gs1('HYD-3010', serial: 'SN-NEW-1').code);
     final dup = await ctrl.handleScan(demo.gs1('HYD-3010', serial: 'SN-NEW-1').code);
