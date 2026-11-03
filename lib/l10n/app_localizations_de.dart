@@ -874,7 +874,20 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get noticeLocationsLocked =>
-      'Plätze sind gesperrt – zum Ändern entsperren (F1)';
+      'Plätze sind gesperrt – zum Ändern Platz erneut scannen oder Schloss antippen';
+
+  @override
+  String noticeLocationUnlocked(String location) {
+    return 'Entsperrt: $location';
+  }
+
+  @override
+  String get infoScanTooltip =>
+      'Info-Scan: Tippen – nächster Scan zeigt nur Barcode-Info · Halten öffnet Barcode-Info';
+
+  @override
+  String get infoScanArmed =>
+      'Nächster Scan zeigt nur Barcode-Info – zum Abbrechen tippen';
 
   @override
   String noticeItemNotOnDocument(String item) {

@@ -11,6 +11,7 @@ import '../../../core/utilities/formatters.dart';
 import '../../../core/widgets/document_card.dart';
 import '../../../core/widgets/item_line_tile.dart';
 import '../../../core/widgets/posting.dart';
+import '../../../core/widgets/scan/scan_indicator.dart';
 import '../../../core/widgets/scan/scan_panel.dart';
 import '../../../core/widgets/skeleton.dart';
 import '../../../core/widgets/status_badge.dart';
@@ -108,6 +109,7 @@ class _CountingBinsPageState extends ConsumerState<CountingBinsPage> {
       title: l.moduleStockTake,
       object: SapObject.inventoryCounting,
       subtitle: c == null ? null : Fmt.doc(SapObject.inventoryCounting, c.docNum),
+      actions: const [ScanIndicator()],
       body: AsyncValueView(
         value: async,
         onRetry: () => ref.invalidate(countingProvider(widget.docEntry)),

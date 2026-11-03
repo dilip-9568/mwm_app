@@ -872,7 +872,20 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get noticeLocationsLocked =>
-      'Locations are locked – unlock to change (F1)';
+      'Locations are locked – rescan the bin or tap the lock to change';
+
+  @override
+  String noticeLocationUnlocked(String location) {
+    return 'Unlocked: $location';
+  }
+
+  @override
+  String get infoScanTooltip =>
+      'Info scan: tap so the next scan only shows barcode info · hold to open Barcode Info';
+
+  @override
+  String get infoScanArmed =>
+      'Next scan shows barcode info only – tap to cancel';
 
   @override
   String noticeItemNotOnDocument(String item) {

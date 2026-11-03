@@ -15,6 +15,7 @@ import '../../../core/widgets/posting.dart';
 import '../../../core/widgets/progress.dart';
 import '../../../core/widgets/quantity.dart';
 import '../../../core/widgets/scan/function_keys.dart';
+import '../../../core/widgets/scan/scan_indicator.dart';
 import '../../../core/widgets/scan/scan_panel.dart';
 import '../../../core/widgets/skeleton.dart';
 import '../../../core/widgets/status_badge.dart';
@@ -152,6 +153,16 @@ class _PickingPageState extends ConsumerState<PickingPage> {
         title: l.modulePicking,
         object: SapObject.pickList,
         subtitle: s == null ? null : '${Fmt.doc(SapObject.pickList, s.pickList.absEntry)} · ${l.salesOrderRef(s.pickList.salesOrderNum)}',
+        actions: const [ScanIndicator()],
+        header: s == null
+            ? null
+            : LocationHeader(
+                from: current == null ? null : LocationRef(s.pickList.warehouseCode, s.bins[current.lineNum]),
+                usesFrom: true,
+                locked: current != null && s.binConfirmed,
+                onPickFrom: current == null ? null : () => _changeBin(s, current),
+                onToggleLock: _ctrl.toggleBinLock,
+              ),
         body: AsyncValueView(
           value: async,
           onRetry: () => ref.invalidate(pickingControllerProvider(widget.absEntry)),

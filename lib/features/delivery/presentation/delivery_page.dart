@@ -10,14 +10,17 @@ import '../../../core/utilities/formatters.dart';
 import '../../../core/widgets/document_card.dart';
 import '../../../core/widgets/feedback.dart';
 import '../../../core/widgets/item_line_tile.dart';
+import '../../../core/widgets/location.dart';
 import '../../../core/widgets/posting.dart';
 import '../../../core/widgets/scan/function_keys.dart';
+import '../../../core/widgets/scan/scan_indicator.dart';
 import '../../../core/widgets/scan/scan_panel.dart';
 import '../../../core/widgets/skeleton.dart';
 import '../../../core/widgets/status_badge.dart';
 import '../../../core/widgets/surfaces.dart';
 import '../../../core/widgets/workflow_scaffold.dart';
 import '../../../shared/models/documents.dart';
+import '../../../shared/models/location.dart';
 import '../../../shared/state/session_controller.dart';
 import '../application/delivery_controller.dart';
 
@@ -100,6 +103,9 @@ class _DeliveryPageState extends ConsumerState<DeliveryPage> {
         title: l.moduleDelivery,
         object: SapObject.delivery,
         subtitle: s == null ? null : Fmt.doc(SapObject.pickList, s.pickList.absEntry),
+        actions: const [ScanIndicator()],
+        // Goods leave the pick list's warehouse; fixed by the document.
+        header: s == null ? null : LocationHeader(from: LocationRef(s.pickList.warehouseCode), usesFrom: true, locked: true),
         body: AsyncValueView(
           value: async,
           onRetry: () => ref.invalidate(deliveryControllerProvider(widget.absEntry)),

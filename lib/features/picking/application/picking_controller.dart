@@ -211,6 +211,9 @@ class PickingController extends AsyncNotifier<PickingState> {
     ));
   }
 
+  /// Header lock: releases the confirmed bin, or confirms the planned one.
+  void toggleBinLock() => _emit(_s.copyWith(binConfirmed: !_s.binConfirmed));
+
   void resetLine(int lineNum) => _emit(_s.copyWith(
         picked: {..._s.picked, lineNum: 0},
         serials: {..._s.serials, lineNum: const []},

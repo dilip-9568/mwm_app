@@ -24,7 +24,7 @@ void main() {
     final ctrl = c.read(provider.notifier);
     final demo = c.read(demoBarcodesProvider);
 
-    expect((await ctrl.handleScan(demo.item('BRG-2001').code)).tone, ScanTone.warning);
+    expect(await ctrl.handleScan(demo.item('BRG-2001').code), ScanTone.warning);
 
     await ctrl.handleScan('01-B-02-03');
     await ctrl.handleScan('01-B-03-01');
@@ -34,16 +34,16 @@ void main() {
     expect(s.fromLocked && s.toLocked, isTrue);
 
     final out = await ctrl.handleScan(demo.gs1('BRG-2001', batch: 'B2410-017', count: 10).code);
-    expect(out.tone, ScanTone.success);
+    expect(out, ScanTone.success);
     s = c.read(provider);
     expect(s.lines.single.quantity, 10);
     expect(s.lines.single.batch, 'B2410-017');
 
     final tooMuch = await ctrl.handleScan(demo.gs1('BRG-2001', batch: 'B2410-017', count: 5000).code);
-    expect(tooMuch.tone, ScanTone.error);
+    expect(tooMuch, ScanTone.error);
     expect(c.read(provider).notice?.code, NoticeCode.insufficientStock);
 
-    expect((await ctrl.handleScan('NOT-A-REAL-CODE')).tone, ScanTone.error);
+    expect(await ctrl.handleScan('NOT-A-REAL-CODE'), ScanTone.error);
   });
 
   test('goods receipt: serial duplicates and pallet scans', () async {
@@ -57,7 +57,7 @@ void main() {
     // No bin and no lock until the user picks or scans one.
     expect(c.read(provider).to, isNull);
     expect(c.read(provider).toLocked, isFalse);
-    expect((await ctrl.handleScan(demo.item('FAS-1001').code)).tone, ScanTone.warning);
+    expect(await ctrl.handleScan(demo.item('FAS-1001').code), ScanTone.warning);
     expect(c.read(provider).lines, isEmpty);
 
     await ctrl.handleScan(demo.bin('01-RECV').code);
@@ -66,23 +66,42 @@ void main() {
 
     await ctrl.handleScan(demo.gs1('HYD-3010', serial: 'SN-NEW-1').code);
     final dup = await ctrl.handleScan(demo.gs1('HYD-3010', serial: 'SN-NEW-1').code);
-    expect(dup.tone, ScanTone.error);
+    expect(dup, ScanTone.error);
 
     await ctrl.handleScan(demo.pallet(1).code);
     final again = await ctrl.handleScan(demo.pallet(1).code);
-    expect(again.tone, ScanTone.warning);
+    expect(again, ScanTone.warning);
     expect(c.read(provider).lines.length, 4);
     expect(ctrl.validate(), isEmpty);
   });
 
-  test('info mode does not add lines', () async {
+  test('header lock: rescanning a locked bin releases it, toggle locks both', () async {
     final c = await _container();
-    final provider = txSessionProvider(TxKind.goodsReceipt);
+    final provider = txSessionProvider(TxKind.stockTransfer);
     final sub = c.listen(provider, (_, _) {});
     addTearDown(sub.close);
-    final ctrl = c.read(provider.notifier)..setInfoMode(true);
-    final out = await ctrl.handleScan(c.read(demoBarcodesProvider).item('FAS-1001').code);
-    expect(out.info?.item?.code, 'FAS-1001');
-    expect(c.read(provider).lines, isEmpty);
+    final ctrl = c.read(provider.notifier);
+
+    await ctrl.handleScan('01-B-02-03');
+    expect(c.read(provider).locked, isTrue);
+
+    // Same bin again unlocks the source instead of moving on to the target.
+    expect(await ctrl.handleScan('01-B-02-03'), ScanTone.info);
+    var s = c.read(provider);
+    expect(s.notice?.code, NoticeCode.locationUnlocked);
+    expect(s.fromLocked, isFalse);
+    expect(s.to, isNull);
+
+    await ctrl.handleScan('01-B-03-01');
+    expect(c.read(provider).from?.binCode, '01-B-03-01');
+    await ctrl.handleScan('01-B-02-03');
+    s = c.read(provider);
+    expect(s.fromLocked && s.toLocked, isTrue);
+
+    ctrl.toggleLock();
+    s = c.read(provider);
+    expect(s.locked || s.fromLocked || s.toLocked, isFalse);
+    ctrl.toggleLock();
+    expect(c.read(provider).fromLocked && c.read(provider).toLocked, isTrue);
   });
 }

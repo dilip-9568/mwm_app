@@ -855,7 +855,20 @@ class AppLocalizationsHu extends AppLocalizations {
 
   @override
   String get noticeLocationsLocked =>
-      'A helyek zárolva – módosításhoz oldja fel (F1)';
+      'A helyek zárolva – módosításhoz olvassa be újra a helyet vagy koppintson a lakatra';
+
+  @override
+  String noticeLocationUnlocked(String location) {
+    return 'Feloldva: $location';
+  }
+
+  @override
+  String get infoScanTooltip =>
+      'Infó beolvasás: koppintás – a következő beolvasás csak vonalkód-infót mutat · nyomva tartás: Vonalkód infó';
+
+  @override
+  String get infoScanArmed =>
+      'A következő beolvasás csak vonalkód-infót mutat – koppintson a megszakításhoz';
 
   @override
   String noticeItemNotOnDocument(String item) {

@@ -105,8 +105,14 @@ class GrpoController extends AsyncNotifier<GrpoState> {
         if (res.bin!.warehouseCode != s.po.warehouseCode) {
           return _say(ScanTone.error, NoticeCode.wrongWarehouse, {'warehouse': s.po.warehouseCode});
         }
-        if (s.destinationLocked) return _say(ScanTone.warning, NoticeCode.locationsLocked);
-        _emit(s.copyWith(destination: LocationRef(res.bin!.warehouseCode, res.bin!.code), destinationLocked: true));
+        final bin = LocationRef(res.bin!.warehouseCode, res.bin!.code);
+        if (s.destinationLocked) {
+          // Scanning the locked bin again releases it, as on the legacy terminal.
+          if (s.destination != bin) return _say(ScanTone.warning, NoticeCode.locationsLocked);
+          _emit(s.copyWith(destinationLocked: false));
+          return _say(ScanTone.info, NoticeCode.locationUnlocked, {'location': bin.label});
+        }
+        _emit(s.copyWith(destination: bin, destinationLocked: true));
         return _say(ScanTone.success, NoticeCode.targetSet, {'location': res.bin!.code});
       case ScanTarget.warehouse:
         if (res.warehouse!.code != s.po.warehouseCode) {

@@ -9,12 +9,16 @@ import 'package:mwm_app/app/app.dart';
 import 'package:mwm_app/app/router.dart';
 import 'package:mwm_app/core/device/device_status.dart';
 import 'package:mwm_app/core/mock_data/seed_data.dart';
+import 'package:mwm_app/core/scanner/scanner_service.dart';
+import 'package:mwm_app/core/widgets/scan/scan_indicator.dart';
 import 'package:mwm_app/core/widgets/surfaces.dart';
 import 'package:mwm_app/shared/models/app_settings.dart';
+import 'package:mwm_app/shared/models/transaction.dart';
 import 'package:mwm_app/shared/models/user.dart';
 import 'package:mwm_app/shared/repositories/providers.dart';
 import 'package:mwm_app/shared/repositories/settings_repository.dart';
 import 'package:mwm_app/shared/state/session_controller.dart';
+import 'package:mwm_app/shared/transaction/tx_session_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 bool _fontsLoaded = false;
@@ -176,6 +180,35 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     await _settle(tester);
     expect(find.text('Posted successfully'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('app-bar scanner icon arms one info scan; header lock releases the bin', (tester) async {
+    final c = await _boot(tester, language: 'en');
+    c.read(routerProvider).go('/goods-receipt');
+    await _settle(tester);
+    final scanner = c.read(scannerServiceProvider);
+    final provider = txSessionProvider(TxKind.goodsReceipt);
+
+    // Armed: the bin scan only opens barcode info and sets nothing.
+    await tester.tap(find.byType(ScanIndicator));
+    await _settle(tester);
+    scanner.submit('01-RECV');
+    await _settle(tester);
+    expect(find.byType(BottomSheet), findsOneWidget);
+    expect(c.read(provider).to, isNull);
+    Navigator.of(tester.element(find.byType(BottomSheet))).pop();
+    await _settle(tester);
+
+    // Disarmed again: the same scan now locks the bin into ⊕.
+    scanner.submit('01-RECV');
+    await _settle(tester);
+    expect(c.read(provider).to?.binCode, '01-RECV');
+    expect(c.read(provider).locked, isTrue);
+
+    await tester.tap(find.byTooltip('Unlock location'));
+    await _settle(tester);
+    expect(c.read(provider).locked, isFalse);
     expect(tester.takeException(), isNull);
   });
 }

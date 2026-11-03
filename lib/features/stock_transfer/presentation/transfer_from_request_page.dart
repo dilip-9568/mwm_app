@@ -14,6 +14,7 @@ import '../../../core/widgets/location.dart';
 import '../../../core/widgets/posting.dart';
 import '../../../core/widgets/quantity.dart';
 import '../../../core/widgets/scan/function_keys.dart';
+import '../../../core/widgets/scan/scan_indicator.dart';
 import '../../../core/widgets/scan/scan_panel.dart';
 import '../../../core/widgets/skeleton.dart';
 import '../../../core/widgets/status_badge.dart';
@@ -130,6 +131,22 @@ class _TransferFromRequestPageState extends ConsumerState<TransferFromRequestPag
         title: l.moduleTransferFromRequest,
         object: SapObject.stockTransfer,
         subtitle: s == null ? null : Fmt.doc(SapObject.transferRequest, s.request.docNum),
+        actions: const [ScanIndicator()],
+        header: s == null
+            ? null
+            : LocationHeader(
+                // Source bins come per line from the request; ⊖ follows the selected line.
+                from: LocationRef(s.request.fromWarehouse, s.selected == null ? null : s.sourceBins[s.selected]),
+                to: s.destination,
+                usesFrom: true,
+                usesTo: true,
+                locked: s.destinationLocked,
+                onPickFrom: s.selected == null
+                    ? null
+                    : () => _pickSource(s, s.request.lines.firstWhere((x) => x.lineNum == s.selected)),
+                onPickTo: () => _pickDestination(s),
+                onToggleLock: _ctrl.toggleLock,
+              ),
         body: AsyncValueView(
           value: async,
           onRetry: () => ref.invalidate(transferFromRequestProvider(widget.docEntry)),
@@ -144,28 +161,6 @@ class _TransferFromRequestPageState extends ConsumerState<TransferFromRequestPag
                   progress: s.request.progress,
                   badges: [DueBadge(due: s.request.dueDate)],
                   meta: [(Icons.format_list_bulleted_rounded, l.linesCount(s.openLines.length))],
-                ),
-              ),
-              SliverToBoxAdapter(
-                child: LocationLockBar(
-                  source: LocationCard(
-                    label: l.from,
-                    icon: Icons.logout_rounded,
-                    location: LocationRef(s.request.fromWarehouse),
-                    locked: true,
-                    onPick: () => s.selected == null
-                        ? null
-                        : _pickSource(s, s.request.lines.firstWhere((x) => x.lineNum == s.selected)),
-                  ),
-                  target: LocationCard(
-                    label: l.to,
-                    icon: Icons.login_rounded,
-                    location: s.destination,
-                    locked: s.destinationLocked,
-                    active: !s.destination.hasBin,
-                    onPick: () => _pickDestination(s),
-                    onToggleLock: _ctrl.toggleLock,
-                  ),
                 ),
               ),
               SliverToBoxAdapter(

@@ -25,6 +25,7 @@ enum NoticeCode {
   serialRequired,
   serialAssigned,
   locationsLocked,
+  locationUnlocked,
   itemNotOnDocument,
   exceedsOpen,
   lineComplete,

@@ -9,15 +9,18 @@ import '../../../core/utilities/context_ext.dart';
 import '../../../core/utilities/formatters.dart';
 import '../../../core/widgets/feedback.dart';
 import '../../../core/widgets/item_line_tile.dart';
+import '../../../core/widgets/location.dart';
 import '../../../core/widgets/progress.dart';
 import '../../../core/widgets/quantity.dart';
 import '../../../core/widgets/scan/function_keys.dart';
+import '../../../core/widgets/scan/scan_indicator.dart';
 import '../../../core/widgets/scan/scan_panel.dart';
 import '../../../core/widgets/skeleton.dart';
 import '../../../core/widgets/status_badge.dart';
 import '../../../core/widgets/surfaces.dart';
 import '../../../core/widgets/workflow_scaffold.dart';
 import '../../../shared/models/documents.dart';
+import '../../../shared/models/location.dart';
 import '../application/stock_take_controller.dart';
 import 'counting_bins_page.dart';
 
@@ -103,7 +106,10 @@ class _BinCountPageState extends ConsumerState<BinCountPage> {
         title: widget.binCode,
         object: SapObject.inventoryCounting,
         subtitle: s == null ? null : '${Fmt.doc(SapObject.inventoryCounting, s.counting.docNum)} · ${s.counting.title}',
+        // The counted bin, fixed for this screen.
+        header: s == null ? null : LocationHeader(from: LocationRef(s.counting.warehouseCode, s.bin), usesFrom: true, locked: true),
         actions: [
+          const ScanIndicator(),
           if (s != null)
             IconButton(
               tooltip: s.blind ? l.showExpected : l.blindCount,

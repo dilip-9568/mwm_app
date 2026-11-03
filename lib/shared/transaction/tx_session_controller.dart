@@ -24,7 +24,6 @@ class TxSessionState {
     this.lines = const [],
     this.selectedId,
     this.notice,
-    this.infoMode = false,
     this.reference = '',
     this.remarks = '',
     this.reason,
@@ -41,7 +40,6 @@ class TxSessionState {
   final List<TxLine> lines;
   final String? selectedId;
   final ScanNotice? notice;
-  final bool infoMode;
   final String reference;
   final String remarks;
   final String? reason;
@@ -55,6 +53,9 @@ class TxSessionState {
 
   double get totalQty => lines.fold(0, (s, l) => s + l.quantity);
   TxLine? get selected => lines.where((l) => l.id == selectedId).firstOrNull;
+
+  /// Header lock: any location this workflow uses is locked.
+  bool get locked => (kind.usesSource && fromLocked && from != null) || (kind.usesTarget && toLocked && to != null);
 
   /// Which side the next location scan fills: true = source.
   bool? get nextLocationSide {
@@ -83,7 +84,6 @@ class TxSessionState {
     String? selectedId,
     bool clearSelection = false,
     ScanNotice? notice,
-    bool? infoMode,
     String? reference,
     String? remarks,
     String? reason,
@@ -100,7 +100,6 @@ class TxSessionState {
         lines: lines ?? this.lines,
         selectedId: clearSelection ? null : (selectedId ?? this.selectedId),
         notice: notice ?? this.notice,
-        infoMode: infoMode ?? this.infoMode,
         reference: reference ?? this.reference,
         remarks: remarks ?? this.remarks,
         reason: reason ?? this.reason,
@@ -108,16 +107,6 @@ class TxSessionState {
         scannedCodes: scannedCodes ?? this.scannedCodes,
         available: available ?? this.available,
       );
-}
-
-/// Result of processing one scan.
-@immutable
-class ScanOutcome {
-  const ScanOutcome(this.tone, [this.info]);
-  final ScanTone tone;
-
-  /// Set in information-only mode so the UI can show details.
-  final ScanResolution? info;
 }
 
 /// Scan-driven builder for free-entry transactions (GR, GI, ST, STR).
@@ -162,35 +151,39 @@ class TxSessionController extends Notifier<TxSessionState> {
   void setTo(LocationRef loc, {bool lock = true}) => state =
       state.copyWith(to: loc, toLocked: lock, notice: ScanNotice(ScanTone.success, NoticeCode.targetSet, {'location': loc.label}));
 
-  void toggleFromLock() => state = state.copyWith(fromLocked: !state.fromLocked);
-  void toggleToLock() => state = state.copyWith(toLocked: !state.toLocked);
+  /// Header lock: releases every lock, or locks every location already set.
+  void toggleLock() => state = state.locked
+      ? state.copyWith(fromLocked: false, toLocked: false)
+      : state.copyWith(fromLocked: state.from != null, toLocked: state.to != null);
 
   // ---------------------------------------------------------------------------
   // Scanning
   // ---------------------------------------------------------------------------
 
-  Future<ScanOutcome> handleScan(String raw) async {
+  Future<ScanTone> handleScan(String raw) async {
     final res = await ref.read(inventoryRepositoryProvider).resolve(raw, ref.read(barcodeParserProvider));
-    if (!ref.mounted) return const ScanOutcome(ScanTone.error);
+    if (!ref.mounted) return ScanTone.error;
 
-    if (state.infoMode) {
-      if (res.target == ScanTarget.unknown) {
-        return ScanOutcome(_say(ScanTone.error, NoticeCode.unknownBarcode, {'code': res.code}));
-      }
-      return ScanOutcome(_say(ScanTone.info, NoticeCode.infoResult, {'kind': res.target.name}), res);
-    }
-
-    return ScanOutcome(switch (res.target) {
+    return switch (res.target) {
       ScanTarget.warehouse => await _scanLocation(LocationRef(res.warehouse!.code)),
       ScanTarget.bin => await _scanLocation(
           kind.binLevel ? LocationRef(res.bin!.warehouseCode, res.bin!.code) : LocationRef(res.bin!.warehouseCode)),
       ScanTarget.item || ScanTarget.serial => await _scanItem(res),
       ScanTarget.pallet => await _scanPallet(res),
       ScanTarget.unknown => _say(ScanTone.error, NoticeCode.unknownBarcode, {'code': res.code}),
-    });
+    };
   }
 
   Future<ScanTone> _scanLocation(LocationRef loc) async {
+    // Scanning a locked location again releases it, as on the legacy terminal.
+    if (kind.usesSource && state.fromLocked && state.from == loc) {
+      state = state.copyWith(fromLocked: false);
+      return _say(ScanTone.info, NoticeCode.locationUnlocked, {'location': loc.label});
+    }
+    if (kind.usesTarget && state.toLocked && state.to == loc) {
+      state = state.copyWith(toLocked: false);
+      return _say(ScanTone.info, NoticeCode.locationUnlocked, {'location': loc.label});
+    }
     switch (state.nextLocationSide) {
       case true:
         await setFrom(loc);
@@ -389,7 +382,6 @@ class TxSessionController extends Notifier<TxSessionState> {
         notice: ScanNotice(ScanTone.info, NoticeCode.listCleared),
       );
 
-  void setInfoMode(bool v) => state = state.copyWith(infoMode: v);
   void setReference(String v) => state = state.copyWith(reference: v);
   void setRemarks(String v) => state = state.copyWith(remarks: v);
   void setReason(String v) => state = state.copyWith(reason: v);

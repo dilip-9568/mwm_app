@@ -7,8 +7,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/tokens.dart';
+import '../../../shared/models/scan_resolution.dart';
+import '../../../shared/repositories/providers.dart';
+import '../../../shared/state/settings_controller.dart';
+import '../../../shared/widgets/scan_result_view.dart';
 import '../../mock_data/demo_barcodes.dart';
 import '../../scanner/barcode_parser.dart';
+import '../../scanner/info_scan.dart';
 import '../../scanner/scan_feedback.dart';
 import '../../scanner/scan_notice.dart';
 import '../../scanner/scanner_service.dart';
@@ -21,7 +26,8 @@ import '../status_badge.dart';
 /// Input arrives through [ScannerService]: manual entry, keyboard-wedge
 /// scanners typing into the focused field, or the demo Scan button. Only
 /// the panel on the top-most route reacts, so stacked screens never
-/// double-process a scan.
+/// double-process a scan. While the app-bar scanner icon is armed
+/// ([infoScanProvider]) the next scan only opens barcode details.
 class ScanPanel extends ConsumerStatefulWidget {
   const ScanPanel({
     super.key,
@@ -29,8 +35,6 @@ class ScanPanel extends ConsumerStatefulWidget {
     required this.demoBarcodes,
     this.notice,
     this.hint,
-    this.infoMode,
-    this.onInfoModeChanged,
     this.compact = false,
   });
 
@@ -41,10 +45,6 @@ class ScanPanel extends ConsumerStatefulWidget {
   final List<DemoBarcode> demoBarcodes;
   final ScanNotice? notice;
   final String? hint;
-
-  /// Information-only scan mode toggle (null hides the toggle).
-  final bool? infoMode;
-  final ValueChanged<bool>? onInfoModeChanged;
   final bool compact;
 
   @override
@@ -118,13 +118,15 @@ class ScanPanelState extends ConsumerState<ScanPanel> with TickerProviderStateMi
     final route = ModalRoute.of(context);
     if (route != null && !route.isCurrent) return;
     setState(() => _busy = true);
+    final info = ref.read(infoScanProvider.notifier).consume();
     ScanTone tone;
     try {
-      tone = await widget.onScan(raw);
+      tone = info ? await _showInfo(raw) : await widget.onScan(raw);
     } catch (_) {
       tone = ScanTone.error;
     }
     if (!mounted) return;
+    ref.read(scanPulseProvider.notifier).record(tone);
     unawaited(ref.read(scanFeedbackProvider).play(tone));
     if (tone == ScanTone.error) _shake.forward(from: 0);
     _flashTimer?.cancel();
@@ -137,6 +139,14 @@ class ScanPanelState extends ConsumerState<ScanPanel> with TickerProviderStateMi
       if (mounted) setState(() => _flash = null);
     });
     _focus.requestFocus();
+  }
+
+  /// Info scan: decode and show the barcode, book nothing.
+  Future<ScanTone> _showInfo(String raw) async {
+    final res = await ref.read(inventoryRepositoryProvider).resolve(raw, ref.read(barcodeParserProvider));
+    if (!mounted || res.target == ScanTarget.unknown) return ScanTone.error;
+    unawaited(showScanInfoSheet(context, res));
+    return ScanTone.info;
   }
 
   void _submitField() {
@@ -162,7 +172,7 @@ class ScanPanelState extends ConsumerState<ScanPanel> with TickerProviderStateMi
       ScanTone.error => p.danger,
       null => null,
     };
-    final info = widget.infoMode ?? false;
+    final info = ref.watch(infoScanProvider);
 
     return AnimatedBuilder(
       animation: _shake,
@@ -199,14 +209,6 @@ class ScanPanelState extends ConsumerState<ScanPanel> with TickerProviderStateMi
                     style: context.text.labelSmall?.copyWith(color: info ? p.info : p.textSecondary),
                   ),
                 ),
-                if (widget.infoMode != null)
-                  _MiniToggle(
-                    icon: Icons.info_outline_rounded,
-                    label: l.infoMode,
-                    selected: info,
-                    onTap: () => widget.onInfoModeChanged?.call(!info),
-                  ),
-                const SizedBox(width: 4),
                 _MiniToggle(
                   icon: _keyboard ? Icons.keyboard_hide_rounded : Icons.keyboard_rounded,
                   label: null,

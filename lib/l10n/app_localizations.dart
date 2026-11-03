@@ -1657,8 +1657,26 @@ abstract class AppLocalizations {
   /// No description provided for @noticeLocationsLocked.
   ///
   /// In en, this message translates to:
-  /// **'Locations are locked – unlock to change (F1)'**
+  /// **'Locations are locked – rescan the bin or tap the lock to change'**
   String get noticeLocationsLocked;
+
+  /// No description provided for @noticeLocationUnlocked.
+  ///
+  /// In en, this message translates to:
+  /// **'Unlocked: {location}'**
+  String noticeLocationUnlocked(String location);
+
+  /// No description provided for @infoScanTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Info scan: tap so the next scan only shows barcode info · hold to open Barcode Info'**
+  String get infoScanTooltip;
+
+  /// No description provided for @infoScanArmed.
+  ///
+  /// In en, this message translates to:
+  /// **'Next scan shows barcode info only – tap to cancel'**
+  String get infoScanArmed;
 
   /// No description provided for @noticeItemNotOnDocument.
   ///

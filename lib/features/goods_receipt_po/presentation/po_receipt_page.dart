@@ -15,6 +15,7 @@ import '../../../core/widgets/posting.dart';
 import '../../../core/widgets/progress.dart';
 import '../../../core/widgets/quantity.dart';
 import '../../../core/widgets/scan/function_keys.dart';
+import '../../../core/widgets/scan/scan_indicator.dart';
 import '../../../core/widgets/scan/scan_panel.dart';
 import '../../../core/widgets/skeleton.dart';
 import '../../../core/widgets/status_badge.dart';
@@ -140,6 +141,16 @@ class _PoReceiptPageState extends ConsumerState<PoReceiptPage> {
         title: l.moduleGoodsReceiptPo,
         object: SapObject.goodsReceiptPo,
         subtitle: s == null ? null : Fmt.doc(SapObject.purchaseOrder, s.po.docNum),
+        actions: const [ScanIndicator()],
+        header: s == null
+            ? null
+            : LocationHeader(
+                to: s.destination,
+                usesTo: true,
+                locked: s.destinationLocked,
+                onPickTo: () => _pickDestination(s),
+                onToggleLock: _ctrl.toggleLock,
+              ),
         body: AsyncValueView(
           value: async,
           onRetry: () => ref.invalidate(grpoControllerProvider(widget.docEntry)),
@@ -156,16 +167,6 @@ class _PoReceiptPageState extends ConsumerState<PoReceiptPage> {
                   (Icons.format_list_bulleted_rounded, l.linesCount(s.po.lines.length)),
                   (Icons.event_rounded, Fmt.date(s.po.dueDate)),
                 ],
-              ),
-              LocationLockBar(
-                target: LocationCard(
-                  label: l.destination,
-                  icon: Icons.login_rounded,
-                  location: s.destination,
-                  locked: s.destinationLocked,
-                  onPick: () => _pickDestination(s),
-                  onToggleLock: _ctrl.toggleLock,
-                ),
               ),
               ScanPanel(
                 key: _scanKey,

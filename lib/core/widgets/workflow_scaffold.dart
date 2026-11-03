@@ -6,7 +6,8 @@ import '../utilities/context_ext.dart';
 import 'status_badge.dart';
 
 /// Standard scaffold for workflow screens: title, SAP object reference,
-/// demo marker, body and a pinned bottom action bar.
+/// demo marker, optional location [header], body and a pinned bottom
+/// action bar.
 class WorkflowScaffold extends StatelessWidget {
   const WorkflowScaffold({
     super.key,
@@ -15,6 +16,7 @@ class WorkflowScaffold extends StatelessWidget {
     this.object,
     this.subtitle,
     this.actions = const [],
+    this.header,
     this.bottomBar,
     this.floatingActionButton,
   });
@@ -23,6 +25,9 @@ class WorkflowScaffold extends StatelessWidget {
   final SapObject? object;
   final String? subtitle;
   final List<Widget> actions;
+
+  /// Strip under the title, e.g. the ⊖/⊕ [LocationHeader].
+  final PreferredSizeWidget? header;
   final Widget body;
   final Widget? bottomBar;
   final Widget? floatingActionButton;
@@ -62,6 +67,7 @@ class WorkflowScaffold extends StatelessWidget {
           ...actions,
           const SizedBox(width: AppSpace.xxs),
         ],
+        bottom: header,
       ),
       body: body,
       bottomNavigationBar: bottomBar,

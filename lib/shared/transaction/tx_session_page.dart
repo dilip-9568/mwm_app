@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../app/theme/app_theme.dart';
 import '../../app/theme/tokens.dart';
 import '../../core/mock_data/demo_barcodes.dart';
-import '../../core/scanner/scan_notice.dart';
 import '../../core/utilities/context_ext.dart';
 import '../../core/utilities/formatters.dart';
 import '../../core/utilities/labels.dart';
@@ -25,7 +24,6 @@ import '../models/location.dart';
 import '../models/transaction.dart';
 import '../state/data_providers.dart';
 import '../state/session_controller.dart';
-import '../widgets/scan_result_view.dart';
 import 'tx_session_controller.dart';
 
 typedef DemoBarcodeBuilder = List<DemoBarcode> Function(DemoBarcodes demo, TxSessionState state);
@@ -51,21 +49,8 @@ class TxSessionPage extends ConsumerStatefulWidget {
 
 class _TxSessionPageState extends ConsumerState<TxSessionPage> {
   final _scanKey = GlobalKey<ScanPanelState>();
-  ScanTone? _lastTone;
-  int _scanSeq = 0;
 
   TxSessionController get _ctrl => ref.read(txSessionProvider(widget.kind).notifier);
-
-  Future<ScanTone> _onScan(String raw) async {
-    final out = await _ctrl.handleScan(raw);
-    if (!mounted) return out.tone;
-    setState(() {
-      _lastTone = out.tone;
-      _scanSeq++;
-    });
-    if (out.info != null) showScanInfoSheet(context, out.info!);
-    return out.tone;
-  }
 
   Future<void> _pickLocation({bool? source}) async {
     final s = ref.read(txSessionProvider(widget.kind));
@@ -162,9 +147,6 @@ class _TxSessionPageState extends ConsumerState<TxSessionPage> {
     final kind = widget.kind;
     final s = ref.watch(txSessionProvider(kind));
     final demo = ref.watch(demoBarcodesProvider);
-    // Receipt and issue work against a single bin, shown in the full-width
-    // ⊖/⊕ bin row; transfers keep the From → To cards.
-    final singleBin = kind == TxKind.goodsReceipt || kind == TxKind.goodsIssue;
 
     final keys = [
       FnKey(LogicalKeyboardKey.f1, 'F1', l.fnLocation, Icons.place_rounded, () => _pickLocation()),
@@ -188,23 +170,14 @@ class _TxSessionPageState extends ConsumerState<TxSessionPage> {
           TxKind.transferRequest => l.moduleTransferRequestSub,
         },
         actions: [
-          ScanIndicator(tone: _lastTone, seq: _scanSeq),
+          const ScanIndicator(),
           PopupMenuButton<String>(
             tooltip: l.moreActions,
             onSelected: (v) => switch (v) {
               'clear' => _clear(),
-              'info' => _ctrl.setInfoMode(!s.infoMode),
               _ => null,
             },
             itemBuilder: (_) => [
-              PopupMenuItem(
-                value: 'info',
-                child: ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(s.infoMode ? Icons.toggle_on_rounded : Icons.toggle_off_rounded),
-                  title: Text(l.infoMode),
-                ),
-              ),
               PopupMenuItem(
                 value: 'clear',
                 enabled: s.lines.isNotEmpty,
@@ -217,51 +190,23 @@ class _TxSessionPageState extends ConsumerState<TxSessionPage> {
             ],
           ),
         ],
+        header: LocationHeader(
+          from: s.from,
+          to: s.to,
+          usesFrom: kind.usesSource,
+          usesTo: kind.usesTarget,
+          locked: s.locked,
+          onPickFrom: kind.usesSource ? () => _pickLocation(source: true) : null,
+          onPickTo: kind.usesTarget ? () => _pickLocation(source: false) : null,
+          onToggleLock: _ctrl.toggleLock,
+        ),
         body: Column(
           children: [
-            if (singleBin)
-              BinBar(
-                from: s.from,
-                to: s.to,
-                fromLocked: s.fromLocked,
-                toLocked: s.toLocked,
-                onPickFrom: kind.usesSource ? () => _pickLocation(source: true) : null,
-                onPickTo: kind.usesTarget ? () => _pickLocation(source: false) : null,
-                onToggleFrom: kind.usesSource ? _ctrl.toggleFromLock : null,
-                onToggleTo: kind.usesTarget ? _ctrl.toggleToLock : null,
-              )
-            else
-              LocationLockBar(
-                source: kind.usesSource
-                    ? LocationCard(
-                        label: l.from,
-                        icon: Icons.logout_rounded,
-                        location: s.from,
-                        locked: s.fromLocked,
-                        active: s.nextLocationSide == true,
-                        onPick: () => _pickLocation(source: true),
-                        onToggleLock: _ctrl.toggleFromLock,
-                      )
-                    : null,
-                target: kind.usesTarget
-                    ? LocationCard(
-                        label: l.to,
-                        icon: Icons.login_rounded,
-                        location: s.to,
-                        locked: s.toLocked,
-                        active: s.nextLocationSide == false,
-                        onPick: () => _pickLocation(source: false),
-                        onToggleLock: _ctrl.toggleToLock,
-                      )
-                    : null,
-              ),
             ScanPanel(
               key: _scanKey,
-              onScan: _onScan,
+              onScan: _ctrl.handleScan,
               demoBarcodes: widget.demoBarcodes(demo, s),
               notice: s.notice,
-              infoMode: s.infoMode,
-              onInfoModeChanged: _ctrl.setInfoMode,
             ),
             SectionHeader(
               title: l.lines,

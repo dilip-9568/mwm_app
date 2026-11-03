@@ -124,8 +124,14 @@ class TransferFromRequestController extends AsyncNotifier<TfrState> {
       case ScanTarget.bin:
         final bin = res.bin!;
         if (bin.warehouseCode == req.toWarehouse) {
-          if (_s.destinationLocked) return _say(ScanTone.warning, NoticeCode.locationsLocked);
-          setDestination(LocationRef(bin.warehouseCode, bin.code));
+          final loc = LocationRef(bin.warehouseCode, bin.code);
+          if (_s.destinationLocked) {
+            // Scanning the locked bin again releases it, as on the legacy terminal.
+            if (_s.destination != loc) return _say(ScanTone.warning, NoticeCode.locationsLocked);
+            _emit(_s.copyWith(destinationLocked: false));
+            return _say(ScanTone.info, NoticeCode.locationUnlocked, {'location': loc.label});
+          }
+          setDestination(loc);
           return ScanTone.success;
         }
         if (bin.warehouseCode == req.fromWarehouse && _s.selected != null) {

@@ -8,179 +8,87 @@ import '../../shared/state/data_providers.dart';
 import '../utilities/context_ext.dart';
 import 'skeleton.dart';
 
-/// Source/destination location card with lock state.
-class LocationCard extends ConsumerWidget {
-  const LocationCard({
-    super.key,
-    required this.label,
-    required this.location,
-    required this.locked,
-    required this.onPick,
-    this.onToggleLock,
-    this.active = false,
-    this.icon = Icons.place_rounded,
-  });
-
-  final String label;
-  final LocationRef? location;
-  final bool locked;
-  final VoidCallback onPick;
-  final VoidCallback? onToggleLock;
-
-  /// Highlights the card that the next location scan will fill.
-  final bool active;
-  final IconData icon;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final p = context.palette;
-    final whs = location == null ? null : ref.watch(warehouseMapProvider)[location!.warehouseCode];
-    final borderColor = locked ? p.accent.withValues(alpha: 0.55) : (active ? p.warning : p.border);
-    return AnimatedContainer(
-      duration: AppDurations.base,
-      decoration: BoxDecoration(
-        color: locked ? p.accentSoft.withValues(alpha: 0.6) : p.surface,
-        borderRadius: BorderRadius.circular(AppRadius.md),
-        border: Border.all(color: borderColor, width: active && !locked ? 1.5 : 1),
-      ),
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(AppRadius.md),
-          onTap: onPick,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(AppSpace.sm, AppSpace.xs, AppSpace.xxs, AppSpace.xs),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Row(
-                        children: [
-                          Icon(icon, size: 12, color: locked ? p.accent : p.textTertiary),
-                          const SizedBox(width: 4),
-                          Flexible(
-                            child: Text(
-                              label.toUpperCase(),
-                              overflow: TextOverflow.ellipsis,
-                              style: context.text.labelSmall?.copyWith(color: locked ? p.accent : p.textTertiary),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 2),
-                      AnimatedSwitcher(
-                        duration: AppDurations.base,
-                        child: Text(
-                          location?.label ?? context.l10n.scanOrSelect,
-                          key: ValueKey(location?.label),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: location == null
-                              ? context.text.bodyMedium?.copyWith(color: active ? p.warning : p.textTertiary)
-                              : context.text.titleMedium?.copyWith(fontFamily: 'monospace', letterSpacing: -0.2),
-                        ),
-                      ),
-                      if (whs != null)
-                        Text(
-                          '${whs.code} · ${whs.name}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: context.text.bodySmall?.copyWith(fontSize: 11),
-                        ),
-                    ],
-                  ),
-                ),
-                if (onToggleLock != null)
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    tooltip: locked ? context.l10n.unlockLocation : context.l10n.lockLocation,
-                    onPressed: location == null
-                        ? null
-                        : () {
-                            HapticFeedback.selectionClick();
-                            onToggleLock!();
-                          },
-                    icon: AnimatedSwitcher(
-                      duration: AppDurations.fast,
-                      child: Icon(
-                        locked ? Icons.lock_rounded : Icons.lock_open_rounded,
-                        key: ValueKey(locked),
-                        size: 18,
-                        color: locked ? p.accent : p.textTertiary,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Full-width bin row under the app bar, after the legacy terminal header:
-/// ⊖ is the bin stock leaves, ⊕ the bin it goes into. Both halves always
-/// show; a side the workflow does not use (no [onPickFrom]/[onPickTo])
-/// stays empty and inactive.
-class BinBar extends StatelessWidget {
-  const BinBar({
+/// Location strip in the app bar of every scanning screen, after the
+/// legacy terminal title view: ⊖ is the bin stock leaves, ⊕ the bin it
+/// goes into, then one lock for both. Sides a workflow does not use stay
+/// dimmed. While locked (red) every scan books against the shown bins.
+class LocationHeader extends StatelessWidget implements PreferredSizeWidget {
+  const LocationHeader({
     super.key,
     this.from,
     this.to,
-    this.fromLocked = false,
-    this.toLocked = false,
+    this.usesFrom = false,
+    this.usesTo = false,
+    this.locked = false,
     this.onPickFrom,
     this.onPickTo,
-    this.onToggleFrom,
-    this.onToggleTo,
+    this.onToggleLock,
   });
 
   final LocationRef? from;
   final LocationRef? to;
-  final bool fromLocked;
-  final bool toLocked;
+  final bool usesFrom;
+  final bool usesTo;
+  final bool locked;
+
+  /// Null keeps a side fixed (e.g. set by the source document).
   final VoidCallback? onPickFrom;
   final VoidCallback? onPickTo;
-  final VoidCallback? onToggleFrom;
-  final VoidCallback? onToggleTo;
+
+  /// Null shows the lock state without letting it change.
+  final VoidCallback? onToggleLock;
+
+  static const double height = 50;
+
+  @override
+  Size get preferredSize => const Size.fromHeight(height);
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final l = context.l10n;
+    final canToggle = onToggleLock != null && (from != null || to != null);
     return Container(
+      height: height,
       decoration: BoxDecoration(
         color: p.surface,
-        border: Border(bottom: BorderSide(color: p.border)),
+        border: Border.symmetric(horizontal: BorderSide(color: p.border)),
       ),
-      child: IntrinsicHeight(
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: _BinSlot(
-                incoming: false,
-                location: from,
-                locked: fromLocked,
-                onPick: onPickFrom,
-                onToggleLock: onToggleFrom,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: _BinSlot(incoming: false, used: usesFrom, location: from, locked: locked, onPick: onPickFrom),
+          ),
+          VerticalDivider(width: 1, color: p.border),
+          Expanded(
+            child: _BinSlot(incoming: true, used: usesTo, location: to, locked: locked, onPick: onPickTo),
+          ),
+          VerticalDivider(width: 1, color: p.border),
+          AnimatedContainer(
+            duration: AppDurations.base,
+            width: 48,
+            color: locked ? p.dangerSoft : Colors.transparent,
+            child: IconButton(
+              tooltip: locked ? l.unlockLocation : l.lockLocation,
+              onPressed: canToggle
+                  ? () {
+                      HapticFeedback.selectionClick();
+                      onToggleLock!();
+                    }
+                  : null,
+              icon: AnimatedSwitcher(
+                duration: AppDurations.fast,
+                child: Icon(
+                  locked ? Icons.lock_rounded : Icons.lock_open_rounded,
+                  key: ValueKey(locked),
+                  size: 20,
+                  color: locked ? p.danger : p.textTertiary,
+                ),
               ),
             ),
-            VerticalDivider(width: 1, color: p.border),
-            Expanded(
-              child: _BinSlot(
-                incoming: true,
-                location: to,
-                locked: toLocked,
-                onPick: onPickTo,
-                onToggleLock: onToggleTo,
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -189,39 +97,37 @@ class BinBar extends StatelessWidget {
 class _BinSlot extends ConsumerWidget {
   const _BinSlot({
     required this.incoming,
+    required this.used,
     required this.location,
     required this.locked,
     required this.onPick,
-    required this.onToggleLock,
   });
 
   final bool incoming;
+  final bool used;
   final LocationRef? location;
   final bool locked;
   final VoidCallback? onPick;
-  final VoidCallback? onToggleLock;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final p = context.palette;
     final l = context.l10n;
-    final loc = location;
-    final used = onPick != null;
+    final loc = used ? location : null;
     final whs = loc == null ? null : ref.watch(warehouseMapProvider)[loc.warehouseCode];
-    final iconColor = !used ? p.textTertiary.withValues(alpha: 0.6) : (incoming ? p.success : p.danger);
+    final iconColor = !used ? p.textTertiary.withValues(alpha: 0.5) : (incoming ? p.success : p.danger);
 
-    return AnimatedContainer(
-      duration: AppDurations.base,
-      color: used && locked && loc != null ? p.accentSoft.withValues(alpha: 0.6) : Colors.transparent,
+    return Semantics(
+      label: incoming ? l.to : l.from,
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
-          onTap: onPick,
+          onTap: used ? onPick : null,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(AppSpace.sm, AppSpace.xs, AppSpace.xxs, AppSpace.xs),
+            padding: const EdgeInsets.symmetric(horizontal: AppSpace.sm),
             child: Row(
               children: [
-                Icon(incoming ? Icons.add_circle_outline_rounded : Icons.remove_circle_outline_rounded, size: 24, color: iconColor),
+                Icon(incoming ? Icons.add_circle_outline_rounded : Icons.remove_circle_outline_rounded, size: 22, color: iconColor),
                 const SizedBox(width: AppSpace.xs),
                 Expanded(
                   child: Column(
@@ -236,8 +142,12 @@ class _BinSlot extends ConsumerWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: loc != null
-                              ? context.text.titleMedium?.copyWith(fontFamily: 'monospace', letterSpacing: -0.2)
-                              : context.text.bodyMedium?.copyWith(color: used ? p.warning : p.textTertiary),
+                              ? context.text.titleSmall?.copyWith(
+                                  fontFamily: 'monospace',
+                                  letterSpacing: -0.2,
+                                  color: locked ? p.danger : p.textPrimary,
+                                )
+                              : context.text.bodySmall?.copyWith(color: used ? p.warning : p.textTertiary),
                         ),
                       ),
                       if (whs != null)
@@ -245,60 +155,15 @@ class _BinSlot extends ConsumerWidget {
                           '${whs.code} · ${whs.name}',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: context.text.bodySmall?.copyWith(fontSize: 11),
+                          style: context.text.bodySmall?.copyWith(fontSize: 10.5),
                         ),
                     ],
                   ),
                 ),
-                if (onToggleLock != null && loc != null)
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    tooltip: locked ? l.unlockLocation : l.lockLocation,
-                    onPressed: () {
-                      HapticFeedback.selectionClick();
-                      onToggleLock!();
-                    },
-                    icon: AnimatedSwitcher(
-                      duration: AppDurations.fast,
-                      child: Icon(
-                        locked ? Icons.lock_rounded : Icons.lock_open_rounded,
-                        key: ValueKey(locked),
-                        size: 18,
-                        color: locked ? p.danger : p.textTertiary,
-                      ),
-                    ),
-                  ),
               ],
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// From → To bar used by transfers; single card for receipt/issue.
-class LocationLockBar extends StatelessWidget {
-  const LocationLockBar({super.key, this.source, this.target});
-
-  final LocationCard? source;
-  final LocationCard? target;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(AppSpace.md, AppSpace.xs, AppSpace.md, 0),
-      child: Row(
-        children: [
-          if (source != null) Expanded(child: source!),
-          if (source != null && target != null)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              child: Icon(Icons.arrow_forward_rounded, size: 18, color: p.textTertiary),
-            ),
-          if (target != null) Expanded(child: target!),
-        ],
       ),
     );
   }
