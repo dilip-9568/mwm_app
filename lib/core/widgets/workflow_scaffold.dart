@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../app/theme/tokens.dart';
 import '../../shared/models/documents.dart';
 import '../utilities/context_ext.dart';
+import 'feedback.dart';
+import 'scan/function_keys.dart';
 import 'status_badge.dart';
 
 /// Standard scaffold for workflow screens: title, SAP object reference,
@@ -109,6 +112,151 @@ class BottomActionBar extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Standard bottom bar of every scanning screen, mirroring the legacy
+/// app's `ScanRowsView`: a one-line summary over three equal buttons —
+/// Save · Remove all · Remove selected row. A null callback greys the
+/// button out, as the legacy app did for unavailable actions.
+class ScanActionBar extends StatelessWidget {
+  const ScanActionBar({
+    super.key,
+    required this.summary,
+    required this.detail,
+    required this.onSave,
+    required this.onRemoveAll,
+    required this.onRemoveSelected,
+    this.keys,
+    this.saveTooltip,
+    this.saving = false,
+  });
+
+  final String summary;
+  final String detail;
+  final VoidCallback? onSave;
+  final VoidCallback? onRemoveAll;
+  final VoidCallback? onRemoveSelected;
+
+  /// Function-key strip shown above the summary.
+  final List<FnKey>? keys;
+
+  /// Overrides the Save tooltip, e.g. "Review delivery".
+  final String? saveTooltip;
+
+  /// Shows a spinner in the Save button.
+  final bool saving;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    return BottomActionBar(
+      top: keys == null ? null : FunctionKeyBar(keys: keys!),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: AnimatedSwitcher(
+                  duration: AppDurations.fast,
+                  child: Align(
+                    key: ValueKey(summary),
+                    alignment: Alignment.centerLeft,
+                    child: Text(summary, style: context.text.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ),
+                ),
+              ),
+              const SizedBox(width: AppSpace.xs),
+              Text(detail, style: context.text.bodySmall, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ],
+          ),
+          const SizedBox(height: AppSpace.xs),
+          Row(
+            children: [
+              _ScanActionButton(
+                key: const ValueKey('scan-action-save'),
+                tooltip: saveTooltip ?? l.save,
+                onPressed: saving ? null : onSave,
+                child: saving
+                    ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4))
+                    : const Icon(Icons.save_rounded),
+              ),
+              const SizedBox(width: AppSpace.xs),
+              _ScanActionButton(
+                key: const ValueKey('scan-action-remove-all'),
+                tooltip: l.removeAll,
+                onPressed: onRemoveAll,
+                child: const Icon(Icons.delete_sweep_rounded),
+              ),
+              const SizedBox(width: AppSpace.xs),
+              _ScanActionButton(
+                key: const ValueKey('scan-action-remove-selected'),
+                tooltip: l.removeSelected,
+                onPressed: onRemoveSelected,
+                child: const Icon(Icons.delete_outline_rounded),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ScanActionButton extends StatelessWidget {
+  const _ScanActionButton({super.key, required this.tooltip, required this.onPressed, required this.child});
+
+  final String tooltip;
+  final VoidCallback? onPressed;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Expanded(
+        child: Tooltip(
+          message: tooltip,
+          child: FilledButton(
+            onPressed: onPressed == null
+                ? null
+                : () {
+                    HapticFeedback.selectionClick();
+                    onPressed!();
+                  },
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(48),
+              padding: EdgeInsets.zero,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.sm)),
+              iconSize: 26,
+            ),
+            child: Semantics(label: tooltip, child: child),
+          ),
+        ),
+      );
+}
+
+/// Asks "Remove all rows?" with the legacy wording; true when confirmed.
+Future<bool> confirmRemoveAll(BuildContext context) {
+  final l = context.l10n;
+  return showConfirmDialog(
+    context,
+    title: l.removeAllTitle,
+    message: l.removeAllMessage,
+    confirmLabel: l.removeAll,
+    icon: Icons.delete_sweep_rounded,
+    destructive: true,
+  );
+}
+
+/// Asks "Remove selected row?" for [item]; true when confirmed.
+Future<bool> confirmRemoveSelected(BuildContext context, String item) {
+  final l = context.l10n;
+  return showConfirmDialog(
+    context,
+    title: l.removeSelectedTitle,
+    message: l.removeSelectedMessage(item),
+    confirmLabel: l.remove,
+    icon: Icons.delete_outline_rounded,
+    destructive: true,
+  );
 }
 
 /// Lines/quantity summary shown at the left of a bottom bar.

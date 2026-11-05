@@ -82,6 +82,18 @@ class _PoReceiptPageState extends ConsumerState<PoReceiptPage> {
     if (loc != null) _ctrl.setDestination(loc);
   }
 
+  Future<void> _removeAll() async {
+    if (await confirmRemoveAll(context)) _ctrl.clearAll();
+    _scanKey.currentState?.focus();
+  }
+
+  Future<void> _removeSelected(GrpoState s) async {
+    final line = s.po.lines.where((x) => x.lineNum == s.selected).firstOrNull;
+    if (line == null) return;
+    if (await confirmRemoveSelected(context, line.itemCode)) _ctrl.clearLine(line.lineNum);
+    _scanKey.currentState?.focus();
+  }
+
   Future<void> _preview(GrpoState s) async {
     final l = context.l10n;
     await Navigator.of(context).push(MaterialPageRoute<void>(
@@ -196,23 +208,14 @@ class _PoReceiptPageState extends ConsumerState<PoReceiptPage> {
         ),
         bottomBar: s == null
             ? null
-            : BottomActionBar(
-                top: FunctionKeyBar(keys: keys),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: BarSummary(
-                        primary: l.receivingNow(Fmt.qty(s.totalNow)),
-                        secondary: l.linesCount(s.activeLines),
-                      ),
-                    ),
-                    FilledButton.icon(
-                      onPressed: s.activeLines == 0 ? null : () => _preview(s),
-                      icon: const Icon(Icons.fact_check_rounded, size: 20),
-                      label: Text(l.previewPosting),
-                    ),
-                  ],
-                ),
+            : ScanActionBar(
+                keys: keys,
+                summary: l.receivingNow(Fmt.qty(s.totalNow)),
+                detail: l.linesCount(s.activeLines),
+                saveTooltip: l.previewPosting,
+                onSave: s.activeLines == 0 ? null : () => _preview(s),
+                onRemoveAll: s.receipt.isEmpty ? null : _removeAll,
+                onRemoveSelected: s.selected != null && s.receipt.containsKey(s.selected) ? () => _removeSelected(s) : null,
               ),
       ),
     );

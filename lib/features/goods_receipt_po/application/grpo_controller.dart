@@ -207,6 +207,13 @@ class GrpoController extends AsyncNotifier<GrpoState> {
     _emit(_s.copyWith(receipt: next, notice: ScanNotice(ScanTone.info, NoticeCode.lineRemoved, {'item': _itemCode(lineNum)})));
   }
 
+  /// "Remove all": discards everything received on this screen.
+  void clearAll() => _emit(_s.copyWith(
+        receipt: const {},
+        scannedCodes: const {},
+        notice: ScanNotice(ScanTone.info, NoticeCode.listCleared),
+      ));
+
   String _itemCode(int lineNum) => _s.po.lines.firstWhere((l) => l.lineNum == lineNum).itemCode;
 
   void setDestination(LocationRef loc) => _emit(_s.copyWith(

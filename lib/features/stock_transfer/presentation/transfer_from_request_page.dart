@@ -72,6 +72,18 @@ class _TransferFromRequestPageState extends ConsumerState<TransferFromRequestPag
     if (loc?.binCode != null) await _ctrl.setSourceBin(line.lineNum, loc!.binCode!);
   }
 
+  Future<void> _removeAll() async {
+    if (await confirmRemoveAll(context)) _ctrl.clearAll();
+    _scanKey.currentState?.focus();
+  }
+
+  Future<void> _removeSelected(TfrState s) async {
+    final line = s.request.lines.where((x) => x.lineNum == s.selected).firstOrNull;
+    if (line == null) return;
+    if (await confirmRemoveSelected(context, line.itemCode)) _ctrl.setQty(line.lineNum, 0);
+    _scanKey.currentState?.focus();
+  }
+
   Future<void> _preview(TfrState s) async {
     final l = context.l10n;
     final whs = ref.read(warehouseMapProvider);
@@ -234,23 +246,14 @@ class _TransferFromRequestPageState extends ConsumerState<TransferFromRequestPag
         ),
         bottomBar: s == null
             ? null
-            : BottomActionBar(
-                top: FunctionKeyBar(keys: keys),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: BarSummary(
-                        primary: l.transferringNow(Fmt.qty(s.totalNow)),
-                        secondary: l.linesCount(s.activeLines),
-                      ),
-                    ),
-                    FilledButton.icon(
-                      onPressed: s.activeLines == 0 ? null : () => _preview(s),
-                      icon: const Icon(Icons.fact_check_rounded, size: 20),
-                      label: Text(l.previewTransfer),
-                    ),
-                  ],
-                ),
+            : ScanActionBar(
+                keys: keys,
+                summary: l.transferringNow(Fmt.qty(s.totalNow)),
+                detail: l.linesCount(s.activeLines),
+                saveTooltip: l.previewTransfer,
+                onSave: s.activeLines == 0 ? null : () => _preview(s),
+                onRemoveAll: s.activeLines == 0 ? null : _removeAll,
+                onRemoveSelected: s.selected != null && s.qtyOf(s.selected!) > 0 ? () => _removeSelected(s) : null,
               ),
       ),
     );

@@ -113,7 +113,7 @@ void main() {
 
   testWidgets('dashboard menu fits on screen without scrolling', (tester) async {
     await _boot(tester, language: 'en');
-    final lastTile = find.ancestor(of: find.text('Stock Information'), matching: find.byType(AppCard));
+    final lastTile = find.ancestor(of: find.text('Stock Info'), matching: find.byType(AppCard));
     expect(lastTile, findsOneWidget);
     expect(tester.getRect(lastTile).bottom, lessThanOrEqualTo(760));
     // Header shows the device's battery and network.
@@ -134,12 +134,12 @@ void main() {
     router.go('/home');
     await _settle(tester);
     // At 1.3× text the tiles hit their minimum size, so the last row scrolls.
-    await tester.ensureVisible(find.text('Bestandsinfo'));
+    await tester.ensureVisible(find.text('Bestandsdaten'));
     await tester.pump();
-    await tester.tap(find.text('Bestandsinfo'));
+    await tester.tap(find.text('Bestandsdaten'));
     await _settle(tester);
     // The dashboard has no AppBar, so this title proves Stock Info opened.
-    expect(find.descendant(of: find.byType(AppBar), matching: find.text('Bestandsinfo')), findsOneWidget);
+    expect(find.descendant(of: find.byType(AppBar), matching: find.text('Bestandsdaten')), findsOneWidget);
   });
 
   testWidgets('demo scanning drives workflows', (tester) async {
@@ -171,7 +171,7 @@ void main() {
     await tester.tap(scanButton);
     await _settle(tester);
     expect(find.textContaining('BRG-2001'), findsWidgets);
-    await tester.tap(find.widgetWithText(FilledButton, 'Review'));
+    await tester.tap(find.byKey(const ValueKey('scan-action-save')));
     await _settle(tester);
     expect(find.text('Post document'), findsOneWidget);
     await tester.tap(find.text('Post document'));
@@ -209,6 +209,49 @@ void main() {
     await tester.tap(find.byTooltip('Unlock location'));
     await _settle(tester);
     expect(c.read(provider).locked, isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('bottom bar: Save · Remove all · Remove selected row, as in the legacy app', (tester) async {
+    final c = await _boot(tester, language: 'en');
+    c.read(routerProvider).go('/goods-receipt');
+    await _settle(tester);
+    final provider = txSessionProvider(TxKind.goodsReceipt);
+    final save = find.byKey(const ValueKey('scan-action-save'));
+    final removeAll = find.byKey(const ValueKey('scan-action-remove-all'));
+    final removeOne = find.byKey(const ValueKey('scan-action-remove-selected'));
+    FilledButton button(Finder f) => tester.widget<FilledButton>(find.descendant(of: f, matching: find.byType(FilledButton)));
+
+    // Empty list: all three are greyed out.
+    expect(button(save).onPressed, isNull);
+    expect(button(removeAll).onPressed, isNull);
+    expect(button(removeOne).onPressed, isNull);
+
+    final scanButton = find.byTooltip('Simulate a scan with the next demo barcode (F2)');
+    for (var i = 0; i < 3; i++) {
+      await tester.tap(scanButton);
+      await _settle(tester);
+    }
+    final before = c.read(provider).lines.length;
+    expect(before, greaterThan(1));
+    expect(c.read(provider).selectedId, isNotNull);
+    expect(button(save).onPressed, isNotNull);
+
+    // Remove selected row asks first, then removes just that row.
+    await tester.tap(removeOne);
+    await _settle(tester);
+    expect(find.text('Remove selected row?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Remove'));
+    await _settle(tester);
+    expect(c.read(provider).lines.length, before - 1);
+
+    // Remove all asks first, then clears the screen.
+    await tester.tap(removeAll);
+    await _settle(tester);
+    expect(find.text('Remove all rows?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Remove all'));
+    await _settle(tester);
+    expect(c.read(provider).lines, isEmpty);
     expect(tester.takeException(), isNull);
   });
 }

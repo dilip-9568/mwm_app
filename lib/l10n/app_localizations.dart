@@ -451,7 +451,7 @@ abstract class AppLocalizations {
   /// No description provided for @moduleGoodsReceiptPo.
   ///
   /// In en, this message translates to:
-  /// **'Receipt from PO'**
+  /// **'GR from Order'**
   String get moduleGoodsReceiptPo;
 
   /// No description provided for @moduleGoodsReceiptPoSub.
@@ -475,7 +475,7 @@ abstract class AppLocalizations {
   /// No description provided for @moduleDelivery.
   ///
   /// In en, this message translates to:
-  /// **'Delivery'**
+  /// **'Delivery Note from Picklist'**
   String get moduleDelivery;
 
   /// No description provided for @moduleDeliverySub.
@@ -511,7 +511,7 @@ abstract class AppLocalizations {
   /// No description provided for @moduleTransferRequest.
   ///
   /// In en, this message translates to:
-  /// **'Transfer Request'**
+  /// **'Stock Transfer Request'**
   String get moduleTransferRequest;
 
   /// No description provided for @moduleTransferRequestSub.
@@ -523,7 +523,7 @@ abstract class AppLocalizations {
   /// No description provided for @moduleTransferFromRequest.
   ///
   /// In en, this message translates to:
-  /// **'Transfer from Pick List'**
+  /// **'Stock Transfer from Picklist'**
   String get moduleTransferFromRequest;
 
   /// No description provided for @moduleTransferFromRequestSub.
@@ -559,7 +559,7 @@ abstract class AppLocalizations {
   /// No description provided for @moduleStockInfo.
   ///
   /// In en, this message translates to:
-  /// **'Stock Information'**
+  /// **'Stock Info'**
   String get moduleStockInfo;
 
   /// No description provided for @moduleStockInfoSub.
@@ -2109,6 +2109,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'All scanned lines of this transaction are removed.'**
   String get clearListMessage;
+
+  /// No description provided for @removeAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove all'**
+  String get removeAll;
+
+  /// No description provided for @removeSelected.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove selected row'**
+  String get removeSelected;
+
+  /// No description provided for @removeAllTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove all rows?'**
+  String get removeAllTitle;
+
+  /// No description provided for @removeAllMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Are you sure you want to remove all rows and clear the screen?'**
+  String get removeAllMessage;
+
+  /// No description provided for @removeSelectedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove selected row?'**
+  String get removeSelectedTitle;
+
+  /// No description provided for @removeSelectedMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Are you sure you want to remove the selected row ({item})?'**
+  String removeSelectedMessage(String item);
 
   /// No description provided for @confirmQuantity.
   ///

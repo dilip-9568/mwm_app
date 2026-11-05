@@ -51,6 +51,7 @@ class _BinCountPageState extends ConsumerState<BinCountPage> {
       ];
 
   Future<void> _edit(BinCountState s, CountLine line) async {
+    _ctrl.select(line.lineNum);
     final item = s.items[line.itemCode];
     final current = line.lineNum < 0 ? line.countedQty : s.counts[line.lineNum];
     final q = await showQuantityKeypad(
@@ -62,6 +63,18 @@ class _BinCountPageState extends ConsumerState<BinCountPage> {
       allowDecimal: item?.decimalQty ?? false,
     );
     if (q != null) _ctrl.setCount(line.lineNum, q);
+    _scanKey.currentState?.focus();
+  }
+
+  Future<void> _removeAll() async {
+    if (await confirmRemoveAll(context)) _ctrl.clearAll();
+    _scanKey.currentState?.focus();
+  }
+
+  Future<void> _removeSelected(BinCountState s) async {
+    final line = [...s.lines, ...s.unexpected].where((x) => x.lineNum == s.selected).firstOrNull;
+    if (line == null) return;
+    if (await confirmRemoveSelected(context, line.itemCode)) _ctrl.clearCount(line.lineNum);
     _scanKey.currentState?.focus();
   }
 
@@ -83,6 +96,12 @@ class _BinCountPageState extends ConsumerState<BinCountPage> {
     HapticFeedback.mediumImpact();
     showToast(context, l.binSaved(s.bin), tone: Tone.success);
     context.pop();
+  }
+
+  bool _hasCount(BinCountState s, int? lineNum) {
+    if (lineNum == null) return false;
+    if (lineNum < 0) return s.unexpected.any((u) => u.lineNum == lineNum);
+    return s.counts[lineNum] != null;
   }
 
   @override
@@ -169,6 +188,7 @@ class _BinCountPageState extends ConsumerState<BinCountPage> {
                         child: ItemLineTile(
                           code: line.itemCode,
                           description: item?.description ?? '',
+                          selected: s.selected == line.lineNum,
                           statusColor: counted == null
                               ? p.borderStrong
                               : (line.unexpected || (variance ?? 0) != 0 ? p.warning : p.success),
@@ -210,22 +230,15 @@ class _BinCountPageState extends ConsumerState<BinCountPage> {
         ),
         bottomBar: s == null
             ? null
-            : BottomActionBar(
-                top: FunctionKeyBar(keys: keys),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: BarSummary(primary: l.itemsCountedOf(s.countedLines, s.totalLines), secondary: s.bin),
-                    ),
-                    FilledButton.icon(
-                      onPressed: _saving ? null : () => _save(s),
-                      icon: _saving
-                          ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                          : const Icon(Icons.save_rounded, size: 20),
-                      label: Text(l.saveCount),
-                    ),
-                  ],
-                ),
+            : ScanActionBar(
+                keys: keys,
+                summary: l.itemsCountedOf(s.countedLines, s.totalLines),
+                detail: s.bin,
+                saveTooltip: l.saveCount,
+                saving: _saving,
+                onSave: () => _save(s),
+                onRemoveAll: s.countedLines == 0 ? null : _removeAll,
+                onRemoveSelected: _hasCount(s, s.selected) ? () => _removeSelected(s) : null,
               ),
       ),
     );

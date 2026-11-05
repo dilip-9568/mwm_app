@@ -40,6 +40,7 @@ class BinCountState {
     required this.counts,
     this.unexpected = const [],
     this.blind = false,
+    this.selected,
     this.notice,
   });
 
@@ -58,6 +59,9 @@ class BinCountState {
 
   /// Hide expected quantities to avoid biased counting.
   final bool blind;
+
+  /// Line last counted or tapped; target of "Remove selected row".
+  final int? selected;
   final ScanNotice? notice;
 
   int get countedLines => counts.values.where((c) => c != null).length + unexpected.length;
@@ -67,6 +71,8 @@ class BinCountState {
     Map<int, double?>? counts,
     List<CountLine>? unexpected,
     bool? blind,
+    int? selected,
+    bool clearSelection = false,
     ScanNotice? notice,
   }) =>
       BinCountState(
@@ -77,6 +83,7 @@ class BinCountState {
         counts: counts ?? this.counts,
         unexpected: unexpected ?? this.unexpected,
         blind: blind ?? this.blind,
+        selected: clearSelection ? null : (selected ?? this.selected),
         notice: notice ?? this.notice,
       );
 }
@@ -136,7 +143,7 @@ class BinCountController extends AsyncNotifier<BinCountState> {
         .firstOrNull;
     if (match != null) {
       final next = (_s.counts[match.lineNum] ?? 0) + qty;
-      _emit(_s.copyWith(counts: {..._s.counts, match.lineNum: next}));
+      _emit(_s.copyWith(counts: {..._s.counts, match.lineNum: next}, selected: match.lineNum));
       return _say(ScanTone.success, NoticeCode.counted, {'item': item.code, 'qty': Fmt.qty(next)});
     }
     final existing = _s.unexpected.indexWhere((l) => l.itemCode == item.code && l.batch == res.batch);
@@ -144,13 +151,14 @@ class BinCountController extends AsyncNotifier<BinCountState> {
       final u = _s.unexpected[existing];
       final next = (u.countedQty ?? 0) + qty;
       final list = [..._s.unexpected]..[existing] = u.copyWith(countedQty: next);
-      _emit(_s.copyWith(unexpected: list));
+      _emit(_s.copyWith(unexpected: list, selected: u.lineNum));
       return _say(ScanTone.warning, NoticeCode.counted, {'item': item.code, 'qty': Fmt.qty(next)});
     }
-    _emit(_s.copyWith(unexpected: [
+    final newLineNum = -(_s.unexpected.length + 1);
+    _emit(_s.copyWith(selected: newLineNum, unexpected: [
       ..._s.unexpected,
       CountLine(
-        lineNum: -(_s.unexpected.length + 1),
+        lineNum: newLineNum,
         itemCode: item.code,
         binCode: _s.bin,
         expectedQty: 0,
@@ -167,19 +175,31 @@ class BinCountController extends AsyncNotifier<BinCountState> {
       final list = [
         for (final u in _s.unexpected) u.lineNum == lineNum ? u.copyWith(countedQty: qty) : u,
       ];
-      _emit(_s.copyWith(unexpected: list));
+      _emit(_s.copyWith(unexpected: list, selected: lineNum));
     } else {
-      _emit(_s.copyWith(counts: {..._s.counts, lineNum: qty}));
+      _emit(_s.copyWith(counts: {..._s.counts, lineNum: qty}, selected: lineNum));
     }
   }
 
   void clearCount(int lineNum) {
+    final clear = _s.selected == lineNum;
     if (lineNum < 0) {
-      _emit(_s.copyWith(unexpected: _s.unexpected.where((u) => u.lineNum != lineNum).toList()));
+      _emit(_s.copyWith(unexpected: _s.unexpected.where((u) => u.lineNum != lineNum).toList(), clearSelection: clear));
     } else {
-      _emit(_s.copyWith(counts: {..._s.counts, lineNum: null}));
+      _emit(_s.copyWith(counts: {..._s.counts, lineNum: null}, clearSelection: clear));
     }
   }
+
+  void select(int lineNum) => _emit(_s.copyWith(selected: lineNum));
+
+  /// "Remove all": discards every count entered on this screen. Unexpected
+  /// items saved earlier stay; new ones are dropped.
+  void clearAll() => _emit(_s.copyWith(
+        counts: {for (final l in _s.lines) l.lineNum: null},
+        unexpected: _s.unexpected.where((u) => u.lineNum >= 0).toList(),
+        clearSelection: true,
+        notice: ScanNotice(ScanTone.info, NoticeCode.listCleared),
+      ));
 
   void toggleBlind() => _emit(_s.copyWith(blind: !_s.blind));
 

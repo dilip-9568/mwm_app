@@ -220,6 +220,13 @@ class PickingController extends AsyncNotifier<PickingState> {
         notice: ScanNotice(ScanTone.info, NoticeCode.lineRemoved, {'item': _s.line(lineNum).itemCode}),
       ));
 
+  /// "Remove all": clears every picked quantity and serial on this list.
+  void resetAll() => _emit(_s.copyWith(
+        picked: {for (final l in _s.pickList.lines) l.lineNum: 0},
+        serials: {for (final l in _s.pickList.lines) l.lineNum: const []},
+        notice: ScanNotice(ScanTone.info, NoticeCode.listCleared),
+      ));
+
   List<ValidationIssue> validate() => DocumentValidators.picking(_s.pickList, _s.picked, _s.serials, _s.items);
 
   Future<PostingResult> save() async {

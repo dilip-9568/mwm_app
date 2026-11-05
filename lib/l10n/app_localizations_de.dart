@@ -215,19 +215,19 @@ class AppLocalizationsDe extends AppLocalizations {
   String get moduleGoodsReceiptSub => 'Artikel auf einen Lagerplatz buchen';
 
   @override
-  String get moduleGoodsReceiptPo => 'WE zur Bestellung';
+  String get moduleGoodsReceiptPo => 'Wareneingang aus Bestellung';
 
   @override
   String get moduleGoodsReceiptPoSub => 'Wareneingang zu Bestellungen';
 
   @override
-  String get modulePicking => 'Kommissionierung';
+  String get modulePicking => 'Kommissionieren';
 
   @override
   String get modulePickingSub => 'Freigegebene Picklisten';
 
   @override
-  String get moduleDelivery => 'Lieferung';
+  String get moduleDelivery => 'Lieferung aus Kommissionierliste';
 
   @override
   String get moduleDeliverySub => 'Lieferung aus Pickliste';
@@ -239,37 +239,37 @@ class AppLocalizationsDe extends AppLocalizations {
   String get moduleGoodsIssueSub => 'Bestand von einem Platz ausbuchen';
 
   @override
-  String get moduleStockTransfer => 'Umlagerung';
+  String get moduleStockTransfer => 'Bestandsumlagerung';
 
   @override
   String get moduleStockTransferSub => 'Bestand von Platz zu Platz';
 
   @override
-  String get moduleTransferRequest => 'Umlagerungsanforderung';
+  String get moduleTransferRequest => 'Anfrage zur Bestandsumlagerung';
 
   @override
   String get moduleTransferRequestSub => 'Bestand zwischen Lagern anfordern';
 
   @override
-  String get moduleTransferFromRequest => 'Umlagerung aus Pickliste';
+  String get moduleTransferFromRequest => 'Umlagerung aus Kommissionierliste';
 
   @override
   String get moduleTransferFromRequestSub => 'Offene Anforderungen erfüllen';
 
   @override
-  String get moduleStockTake => 'Inventur';
+  String get moduleStockTake => 'Bestandszählung';
 
   @override
   String get moduleStockTakeSub => 'Lagerplätze von Inventurzählungen zählen';
 
   @override
-  String get moduleBarcodeInfo => 'Barcode-Info';
+  String get moduleBarcodeInfo => 'Barcode Info';
 
   @override
   String get moduleBarcodeInfoSub => 'Jeden Barcode erkennen und entschlüsseln';
 
   @override
-  String get moduleStockInfo => 'Bestandsinfo';
+  String get moduleStockInfo => 'Bestandsdaten';
 
   @override
   String get moduleStockInfoSub => 'Bestand nach Lager, Platz und Charge';
@@ -1202,6 +1202,27 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get clearListMessage =>
       'Alle gescannten Zeilen dieses Vorgangs werden entfernt.';
+
+  @override
+  String get removeAll => 'Alle entfernen';
+
+  @override
+  String get removeSelected => 'Ausgewählte Zeile entfernen';
+
+  @override
+  String get removeAllTitle => 'Alle Zeilen löschen?';
+
+  @override
+  String get removeAllMessage =>
+      'Sind Sie sicher, dass Sie alle Zeilen löschen möchten?';
+
+  @override
+  String get removeSelectedTitle => 'Ausgewählte Zeile löschen?';
+
+  @override
+  String removeSelectedMessage(String item) {
+    return 'Sind Sie sicher, dass Sie die ausgewählte Zeile ($item) löschen möchten?';
+  }
 
   @override
   String get confirmQuantity => 'Menge bestätigen';

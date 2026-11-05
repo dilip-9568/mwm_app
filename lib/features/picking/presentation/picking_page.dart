@@ -87,6 +87,16 @@ class _PickingPageState extends ConsumerState<PickingPage> {
     if (q != null) _ctrl.setPicked(line.lineNum, q);
   }
 
+  Future<void> _removeAll() async {
+    if (await confirmRemoveAll(context)) _ctrl.resetAll();
+    _scanKey.currentState?.focus();
+  }
+
+  Future<void> _removeSelected(PickLine line) async {
+    if (await confirmRemoveSelected(context, line.itemCode)) _ctrl.resetLine(line.lineNum);
+    _scanKey.currentState?.focus();
+  }
+
   Future<void> _save(PickingState s) async {
     final l = context.l10n;
     await Navigator.of(context).push(MaterialPageRoute<void>(
@@ -248,23 +258,14 @@ class _PickingPageState extends ConsumerState<PickingPage> {
         ),
         bottomBar: s == null
             ? null
-            : BottomActionBar(
-                top: FunctionKeyBar(keys: keys),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: BarSummary(
-                        primary: l.linesDone(s.doneLines, s.pickList.lines.length),
-                        secondary: l.totalUnits(Fmt.qty(s.pickedTotal)),
-                      ),
-                    ),
-                    FilledButton.icon(
-                      onPressed: s.changed ? () => _save(s) : null,
-                      icon: const Icon(Icons.save_rounded, size: 20),
-                      label: Text(l.savePick),
-                    ),
-                  ],
-                ),
+            : ScanActionBar(
+                keys: keys,
+                summary: l.linesDone(s.doneLines, s.pickList.lines.length),
+                detail: l.totalUnits(Fmt.qty(s.pickedTotal)),
+                saveTooltip: l.savePick,
+                onSave: s.changed ? () => _save(s) : null,
+                onRemoveAll: s.pickedTotal > 0 ? _removeAll : null,
+                onRemoveSelected: current != null && s.pickedOf(current.lineNum) > 0 ? () => _removeSelected(current) : null,
               ),
       ),
     );

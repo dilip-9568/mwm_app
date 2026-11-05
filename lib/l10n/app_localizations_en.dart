@@ -215,7 +215,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get moduleGoodsReceiptSub => 'Receive items into a bin';
 
   @override
-  String get moduleGoodsReceiptPo => 'Receipt from PO';
+  String get moduleGoodsReceiptPo => 'GR from Order';
 
   @override
   String get moduleGoodsReceiptPoSub => 'Receive against purchase orders';
@@ -227,7 +227,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get modulePickingSub => 'Pick released pick lists';
 
   @override
-  String get moduleDelivery => 'Delivery';
+  String get moduleDelivery => 'Delivery Note from Picklist';
 
   @override
   String get moduleDeliverySub => 'Deliver from picked pick lists';
@@ -245,13 +245,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get moduleStockTransferSub => 'Move stock bin to bin';
 
   @override
-  String get moduleTransferRequest => 'Transfer Request';
+  String get moduleTransferRequest => 'Stock Transfer Request';
 
   @override
   String get moduleTransferRequestSub => 'Request stock between warehouses';
 
   @override
-  String get moduleTransferFromRequest => 'Transfer from Pick List';
+  String get moduleTransferFromRequest => 'Stock Transfer from Picklist';
 
   @override
   String get moduleTransferFromRequestSub => 'Fulfil open transfer requests';
@@ -269,7 +269,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get moduleBarcodeInfoSub => 'Identify and decode any barcode';
 
   @override
-  String get moduleStockInfo => 'Stock Information';
+  String get moduleStockInfo => 'Stock Info';
 
   @override
   String get moduleStockInfoSub => 'Stock by warehouse, bin and batch';
@@ -1200,6 +1200,27 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get clearListMessage =>
       'All scanned lines of this transaction are removed.';
+
+  @override
+  String get removeAll => 'Remove all';
+
+  @override
+  String get removeSelected => 'Remove selected row';
+
+  @override
+  String get removeAllTitle => 'Remove all rows?';
+
+  @override
+  String get removeAllMessage =>
+      'Are you sure you want to remove all rows and clear the screen?';
+
+  @override
+  String get removeSelectedTitle => 'Remove selected row?';
+
+  @override
+  String removeSelectedMessage(String item) {
+    return 'Are you sure you want to remove the selected row ($item)?';
+  }
 
   @override
   String get confirmQuantity => 'Confirm quantity';

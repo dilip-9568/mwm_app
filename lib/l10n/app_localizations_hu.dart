@@ -1171,6 +1171,27 @@ class AppLocalizationsHu extends AppLocalizations {
   String get clearListMessage => 'A folyamat összes szkennelt sora törlődik.';
 
   @override
+  String get removeAll => 'Összes eltávolítása';
+
+  @override
+  String get removeSelected => 'Kijelölt sor eltávolítása';
+
+  @override
+  String get removeAllTitle => 'Eltávolítja az összes sort?';
+
+  @override
+  String get removeAllMessage =>
+      'Biztosan eltávolítja az összes sort, és törli a képernyőt?';
+
+  @override
+  String get removeSelectedTitle => 'Eltávolítja a kijelölt sort?';
+
+  @override
+  String removeSelectedMessage(String item) {
+    return 'Biztosan eltávolítja a kijelölt sort ($item)?';
+  }
+
+  @override
   String get confirmQuantity => 'Mennyiség megerősítése';
 
   @override

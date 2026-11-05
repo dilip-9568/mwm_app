@@ -90,16 +90,16 @@ class _TxSessionPageState extends ConsumerState<TxSessionPage> {
   }
 
   Future<void> _clear() async {
-    final l = context.l10n;
-    final ok = await showConfirmDialog(
-      context,
-      title: l.clearListTitle,
-      message: l.clearListMessage,
-      confirmLabel: l.clearList,
-      icon: Icons.delete_sweep_rounded,
-      destructive: true,
-    );
-    if (ok) _ctrl.clear();
+    if (await confirmRemoveAll(context)) _ctrl.clear();
+    _scanKey.currentState?.focus();
+  }
+
+  Future<void> _removeSelected() async {
+    final s = ref.read(txSessionProvider(widget.kind));
+    final line = s.lines.where((x) => x.id == s.selectedId).firstOrNull;
+    if (line == null) return;
+    if (await confirmRemoveSelected(context, line.item.code)) _ctrl.remove(line.id);
+    _scanKey.currentState?.focus();
   }
 
   Future<void> _review() async {
@@ -143,7 +143,6 @@ class _TxSessionPageState extends ConsumerState<TxSessionPage> {
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
-    final p = context.palette;
     final kind = widget.kind;
     final s = ref.watch(txSessionProvider(kind));
     final demo = ref.watch(demoBarcodesProvider);
@@ -171,24 +170,6 @@ class _TxSessionPageState extends ConsumerState<TxSessionPage> {
         },
         actions: [
           const ScanIndicator(),
-          PopupMenuButton<String>(
-            tooltip: l.moreActions,
-            onSelected: (v) => switch (v) {
-              'clear' => _clear(),
-              _ => null,
-            },
-            itemBuilder: (_) => [
-              PopupMenuItem(
-                value: 'clear',
-                enabled: s.lines.isNotEmpty,
-                child: ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.delete_sweep_rounded),
-                  title: Text(l.clearList),
-                ),
-              ),
-            ],
-          ),
         ],
         header: LocationHeader(
           from: s.from,
@@ -212,14 +193,6 @@ class _TxSessionPageState extends ConsumerState<TxSessionPage> {
               title: l.lines,
               count: s.lines.length,
               padding: const EdgeInsets.fromLTRB(AppSpace.md, AppSpace.md, AppSpace.xs, 0),
-              trailing: s.lines.isEmpty
-                  ? null
-                  : TextButton.icon(
-                      onPressed: _clear,
-                      style: TextButton.styleFrom(foregroundColor: p.textSecondary),
-                      icon: const Icon(Icons.delete_sweep_outlined, size: 18),
-                      label: Text(l.clearList),
-                    ),
             ),
             Expanded(
               child: AnimatedSwitcher(
@@ -266,23 +239,14 @@ class _TxSessionPageState extends ConsumerState<TxSessionPage> {
             ),
           ],
         ),
-        bottomBar: BottomActionBar(
-          top: FunctionKeyBar(keys: keys),
-          child: Row(
-            children: [
-              Expanded(
-                child: BarSummary(
-                  primary: l.linesCount(s.lines.length),
-                  secondary: l.totalUnits(Fmt.qty(s.totalQty)),
-                ),
-              ),
-              FilledButton.icon(
-                onPressed: s.lines.isEmpty ? null : _review,
-                icon: const Icon(Icons.fact_check_rounded, size: 20),
-                label: Text(l.review),
-              ),
-            ],
-          ),
+        bottomBar: ScanActionBar(
+          keys: keys,
+          summary: l.linesCount(s.lines.length),
+          detail: l.totalUnits(Fmt.qty(s.totalQty)),
+          saveTooltip: kind == TxKind.transferRequest ? l.createRequest : l.review,
+          onSave: s.lines.isEmpty ? null : _review,
+          onRemoveAll: s.lines.isEmpty ? null : _clear,
+          onRemoveSelected: s.selectedId == null ? null : _removeSelected,
         ),
       ),
     );

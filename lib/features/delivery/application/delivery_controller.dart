@@ -19,23 +19,28 @@ final deliverablePickListsProvider = FutureProvider.autoDispose<List<PickList>>(
 
 @immutable
 class DeliveryState {
-  const DeliveryState({required this.pickList, required this.items, this.verified = const {}, this.notice});
+  const DeliveryState({required this.pickList, required this.items, this.verified = const {}, this.selected, this.notice});
 
   final PickList pickList;
   final Map<String, Item> items;
 
   /// Line numbers checked by the user (tap or scan).
   final Set<int> verified;
+
+  /// Line last verified or tapped; target of "Remove selected row".
+  final int? selected;
   final ScanNotice? notice;
 
   List<PickLine> get deliverLines => pickList.lines.where((l) => l.pickedQty > 0).toList();
   bool get allVerified => deliverLines.every((l) => verified.contains(l.lineNum));
   double get quantity => deliverLines.fold(0, (s, l) => s + l.pickedQty);
 
-  DeliveryState copyWith({Set<int>? verified, ScanNotice? notice}) => DeliveryState(
+  DeliveryState copyWith({Set<int>? verified, int? selected, bool clearSelection = false, ScanNotice? notice}) =>
+      DeliveryState(
         pickList: pickList,
         items: items,
         verified: verified ?? this.verified,
+        selected: clearSelection ? null : (selected ?? this.selected),
         notice: notice ?? this.notice,
       );
 }
@@ -76,18 +81,33 @@ class DeliveryController extends AsyncNotifier<DeliveryState> {
     }
     final pending = lines.where((l) => !_s.verified.contains(l.lineNum)).firstOrNull;
     if (pending == null) return _say(ScanTone.info, NoticeCode.alreadyVerified, {'item': item.code});
-    _emit(_s.copyWith(verified: {..._s.verified, pending.lineNum}));
+    _emit(_s.copyWith(verified: {..._s.verified, pending.lineNum}, selected: pending.lineNum));
     if (_s.allVerified) return _say(ScanTone.success, NoticeCode.allComplete);
     return _say(ScanTone.success, NoticeCode.lineVerified, {'item': item.code});
   }
 
   void toggle(int lineNum) {
     final v = {..._s.verified};
-    v.contains(lineNum) ? v.remove(lineNum) : v.add(lineNum);
-    _emit(_s.copyWith(verified: v));
+    final adding = !v.contains(lineNum);
+    adding ? v.add(lineNum) : v.remove(lineNum);
+    _emit(_s.copyWith(verified: v, selected: adding ? lineNum : null, clearSelection: !adding && _s.selected == lineNum));
   }
 
   void verifyAll() => _emit(_s.copyWith(verified: {for (final l in _s.deliverLines) l.lineNum}));
+
+  /// "Remove all": un-checks every verified line.
+  void unverifyAll() =>
+      _emit(_s.copyWith(verified: const {}, clearSelection: true, notice: ScanNotice(ScanTone.info, NoticeCode.listCleared)));
+
+  /// "Remove selected row": un-checks the selected line.
+  void unverify(int lineNum) {
+    final line = _s.pickList.lines.firstWhere((l) => l.lineNum == lineNum);
+    _emit(_s.copyWith(
+      verified: {..._s.verified}..remove(lineNum),
+      clearSelection: true,
+      notice: ScanNotice(ScanTone.info, NoticeCode.lineRemoved, {'item': line.itemCode}),
+    ));
+  }
 
   List<ValidationIssue> validate() => DocumentValidators.delivery(_s.pickList, _s.verified);
 

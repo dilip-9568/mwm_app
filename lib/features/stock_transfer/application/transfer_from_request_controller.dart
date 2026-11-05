@@ -198,6 +198,9 @@ class TransferFromRequestController extends AsyncNotifier<TfrState> {
 
   void toggleLock() => _emit(_s.copyWith(destinationLocked: !_s.destinationLocked));
 
+  /// "Remove all": resets every transfer quantity to zero.
+  void clearAll() => _emit(_s.copyWith(qty: const {}, notice: ScanNotice(ScanTone.info, NoticeCode.listCleared)));
+
   void fillAll() {
     final q = <int, double>{};
     for (final l in _s.openLines) {

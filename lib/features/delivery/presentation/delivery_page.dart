@@ -45,6 +45,18 @@ class _DeliveryPageState extends ConsumerState<DeliveryPage> {
         d.invalid,
       ];
 
+  Future<void> _removeAll() async {
+    if (await confirmRemoveAll(context)) _ctrl.unverifyAll();
+    _scanKey.currentState?.focus();
+  }
+
+  Future<void> _removeSelected(DeliveryState s) async {
+    final line = s.pickList.lines.where((x) => x.lineNum == s.selected).firstOrNull;
+    if (line == null) return;
+    if (await confirmRemoveSelected(context, line.itemCode)) _ctrl.unverify(line.lineNum);
+    _scanKey.currentState?.focus();
+  }
+
   Future<void> _review(DeliveryState s) async {
     final l = context.l10n;
     final pl = s.pickList;
@@ -186,6 +198,7 @@ class _DeliveryPageState extends ConsumerState<DeliveryPage> {
                           code: line.itemCode,
                           description: s.items[line.itemCode]?.description ?? '',
                           dimmed: skip,
+                          selected: !delivered && s.selected == line.lineNum,
                           statusColor: skip ? p.borderStrong : (verified ? p.success : p.warning),
                           onTap: skip || delivered ? null : () => _ctrl.toggle(line.lineNum),
                           leading: Checkbox(
@@ -219,28 +232,19 @@ class _DeliveryPageState extends ConsumerState<DeliveryPage> {
         ),
         bottomBar: s == null || delivered
             ? null
-            : BottomActionBar(
-                top: FunctionKeyBar(keys: keys),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: BarSummary(
-                        primary: l.verifiedCount(s.verified.length, s.deliverLines.length),
-                        secondary: l.totalUnits(Fmt.qty(s.quantity)),
-                      ),
-                    ),
-                    FilledButton.icon(
-                      onPressed: () {
-                        if (!s.allVerified) {
-                          showToast(context, l.verifyBeforePosting, tone: Tone.warning);
-                        }
-                        _review(s);
-                      },
-                      icon: const Icon(Icons.local_shipping_rounded, size: 20),
-                      label: Text(l.reviewDelivery),
-                    ),
-                  ],
-                ),
+            : ScanActionBar(
+                keys: keys,
+                summary: l.verifiedCount(s.verified.length, s.deliverLines.length),
+                detail: l.totalUnits(Fmt.qty(s.quantity)),
+                saveTooltip: l.reviewDelivery,
+                onSave: () {
+                  if (!s.allVerified) {
+                    showToast(context, l.verifyBeforePosting, tone: Tone.warning);
+                  }
+                  _review(s);
+                },
+                onRemoveAll: s.verified.isEmpty ? null : _removeAll,
+                onRemoveSelected: s.selected != null && s.verified.contains(s.selected) ? () => _removeSelected(s) : null,
               ),
       ),
     );
