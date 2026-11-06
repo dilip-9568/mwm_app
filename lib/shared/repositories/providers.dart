@@ -22,6 +22,11 @@ import 'settings_repository.dart';
 /// Shared in-memory demo database. Remove once all repositories are real.
 final mockStoreProvider = Provider<MockStore>((ref) => MockStore());
 
+/// Item identifiers whose GS1 container (AI 91) is not part of the item
+/// code. The legacy app loads this at login (`Info_GetIdentifiersNoContainer`);
+/// here it comes from the mock store.
+final noContainerPrefixesProvider = Provider<List<String>>((ref) => ref.watch(mockStoreProvider).noContainerPrefixes);
+
 final settingsRepositoryProvider =
     Provider<SettingsRepository>((ref) => PrefsSettingsRepository(ref.watch(sharedPreferencesProvider)));
 

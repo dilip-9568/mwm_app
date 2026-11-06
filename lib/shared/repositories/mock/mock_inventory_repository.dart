@@ -51,7 +51,23 @@ class MockInventoryRepository implements InventoryRepository {
               return ScanResolution(parsed: parsed, target: ScanTarget.pallet, pallet: _store.pallets[sscc]);
             }
             final gtin = parsed.gtin;
-            final item = gtin == null ? null : _store.itemByGtin(gtin);
+            // GTIN first, then the legacy AI 240 (+ AI 91 container) item code.
+            final ident = parsed.itemCode;
+            final item = (gtin == null ? null : _store.itemByGtin(gtin)) ??
+                (ident == null
+                    ? null
+                    : _store.items[ident] ??
+                        _store.items[ident.toUpperCase()] ??
+                        // Real label, item not in the demo data: add it like
+                        // the server lookup would, so the scan is booked.
+                        _store.registerLabelItem(
+                          code: ident,
+                          ident: parsed.itemIdent!,
+                          container: parsed.container,
+                          hasBatch: parsed.batch != null,
+                          hasSerial: parsed.serial != null,
+                          byWeight: parsed.elements.any((e) => e.ai.startsWith('310')),
+                        ));
             final serialRecord = parsed.serial == null ? null : _store.recordForSerial(parsed.serial!);
             return ScanResolution(
               parsed: parsed,

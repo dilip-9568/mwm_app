@@ -131,14 +131,16 @@ class MockTransferRequestRepository implements TransferRequestRepository {
         for (final l in draft.lines) {
           totals[l.item.code] = (totals[l.item.code] ?? 0) + l.quantity;
         }
+        final from = draft.lines.firstOrNull?.from ?? draft.from!;
+        final to = draft.lines.firstOrNull?.to ?? draft.to!;
         final entry = _s.nextDocEntry();
         final docNum = _s.nextDocNum(SapObject.transferRequest);
         final codes = totals.keys.toList();
         _s.transferRequests[entry] = TransferRequest(
           docEntry: entry,
           docNum: docNum,
-          fromWarehouse: draft.from!.warehouseCode,
-          toWarehouse: draft.to!.warehouseCode,
+          fromWarehouse: from.warehouseCode,
+          toWarehouse: to.warehouseCode,
           docDate: _s.today,
           dueDate: draft.dueDate ?? _s.today,
           requester: user,
@@ -150,7 +152,7 @@ class MockTransferRequestRepository implements TransferRequestRepository {
           ],
         );
         return _s.log(SapObject.transferRequest, docNum, totals.values.toList(),
-            '${draft.from!.warehouseCode} → ${draft.to!.warehouseCode}', user);
+            '${from.warehouseCode} → ${to.warehouseCode}', user);
       }, ms: _postingDelay);
 
   @override
@@ -230,9 +232,9 @@ class MockTransactionRepository implements TransactionRepository {
 
   @override
   Future<PostingResult> post(TxDraft draft, {required String user}) => simulate(() {
-        final from = draft.from;
-        final to = draft.to;
         for (final l in draft.lines) {
+          final from = l.from ?? draft.from;
+          final to = l.to ?? draft.to;
           switch (draft.kind) {
             case TxKind.goodsReceipt:
               _s.addStock(l.item.code, to!.warehouseCode, to.binCode!, l.quantity,
@@ -249,6 +251,8 @@ class MockTransactionRepository implements TransactionRepository {
           }
         }
         final object = draft.kind.sapObject;
+        final from = draft.lines.firstOrNull?.from ?? draft.from;
+        final to = draft.lines.firstOrNull?.to ?? draft.to;
         final summary = switch (draft.kind) {
           TxKind.goodsReceipt => draft.reference.isNotEmpty ? draft.reference : '→ ${to!.label}',
           TxKind.goodsIssue => draft.reason ?? from!.label,

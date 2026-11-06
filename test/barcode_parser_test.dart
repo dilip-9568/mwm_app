@@ -5,6 +5,35 @@ void main() {
   const parser = BarcodeParser();
   const gs = BarcodeParser.gs;
 
+  group('legacy item code (AI 240 + AI 91)', () {
+    test('container is appended to the item identifier', () {
+      final r = parser.parse('(240)41UGB5000M-0132(91)L(10)150923-01(3101)000025');
+      expect(r.itemIdent, '41UGB5000M-0132');
+      expect(r.container, 'L');
+      expect(r.itemCode, '41UGB5000M-0132-L');
+      expect(r.batch, '150923-01');
+      expect(r.quantity, 2.5);
+    });
+
+    test('raw GS-separated label decodes the same', () {
+      final r = parser.parse(']C1310100002524041UGB5000M-0132${gs}91L${gs}10150923-01');
+      expect(r.itemCode, '41UGB5000M-0132-L');
+      expect(r.quantity, 2.5);
+    });
+
+    test('identifiers on the no-container list keep the plain identifier', () {
+      const p = BarcodeParser(noContainerPrefixes: ['PKG-']);
+      final r = p.parse('(240)PKG-6002(91)R');
+      expect(r.containerIgnoredBy, 'PKG-');
+      expect(r.itemCode, 'PKG-6002');
+      expect(p.parse('(240)INK-1(91)L').itemCode, 'INK-1-L');
+    });
+
+    test('no container means the identifier alone', () {
+      expect(parser.parse('(240)ABC-1(10)X').itemCode, 'ABC-1');
+    });
+  });
+
   group('check digits', () {
     test('valid and invalid EAN-13', () {
       expect(BarcodeParser.validCheckDigit('4006381333931'), isTrue);
@@ -64,6 +93,42 @@ void main() {
     test('net weight with implied decimals', () {
       final r = parser.parse('01040123450000543103012500');
       expect(r.quantity, closeTo(12.5, 0.0001));
+    });
+
+    // Real Hubergroup label ("2D Barcode Details.xlsx", Sheet3): 240 item,
+    // 91 packaging code, 10 batch, 3103 net weight, 11 production, 15 expiry.
+    for (final (name, raw) in [
+      ('leading GS', '${gs}24046MGA8250${gs}910101${gs}1036220085${gs}31030011131123072715240123'),
+      ('DataMatrix AIM id', ']d224046MGA8250${gs}910101${gs}1036220085${gs}31030011131123072715240123'),
+      ('no leading GS', '24046MGA8250${gs}910101${gs}1036220085${gs}31030011131123072715240123'),
+    ]) {
+      test('Hubergroup 2D label – $name', () {
+        final r = parser.parse(raw);
+        expect(r.format, BarcodeFormat.gs1);
+        expect([for (final e in r.elements) '${e.ai}=${e.value}'], [
+          '240=46MGA8250',
+          '91=0101',
+          '10=36220085',
+          '3103=001113',
+          '11=230727',
+          '15=240123',
+        ]);
+        expect(r.batch, '36220085');
+        expect(r.quantity, closeTo(1.113, 0.00001));
+        expect(r.productionDate, DateTime(2023, 7, 27));
+        expect(r.expiry, DateTime(2024, 1, 23));
+      });
+    }
+
+    test('ñ separator (Hubergroup labels, legacy EAN128Decoder) acts as GS', () {
+      final r = parser.parse('24049MGA5250-0101ñ1026235660ñ3101000100');
+      expect(r.format, BarcodeFormat.gs1);
+      expect(r.itemCode, '49MGA5250-0101');
+      expect(r.batch, '26235660');
+      expect(r.quantity, closeTo(10, 0.0001));
+      final s3 = parser.parse('ñ24046MGA8250ñ910101ñ1036220085ñ31030011131123072715240123');
+      expect(s3.itemCode, '46MGA8250-0101');
+      expect(s3.quantity, closeTo(1.113, 0.00001));
     });
 
     test('day 00 means end of month', () {

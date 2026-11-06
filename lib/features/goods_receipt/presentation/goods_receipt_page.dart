@@ -23,6 +23,7 @@ class GoodsReceiptPage extends StatelessWidget {
           d.gs1('HYD-3010', serial: 'SN-HYD3010-0102'),
           d.pallet(1),
           d.item('PKG-6003'),
+          d.gs1Ident('41UGB5000M-0132', container: 'L', batch: '150923-01', qty: 2.5),
           d.bin('01-A-03-02'),
           d.serial('SN-HYD3010-0007'),
           d.invalid,

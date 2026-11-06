@@ -34,6 +34,8 @@ class TxLine {
     this.batch,
     this.serial,
     this.expiry,
+    this.from,
+    this.to,
   });
 
   final String id;
@@ -43,11 +45,22 @@ class TxLine {
   final String? serial;
   final DateTime? expiry;
 
+  /// ⊖ source and ⊕ target of this row. As on the legacy terminal every
+  /// row keeps the location it was scanned with, so one document can span
+  /// several bins.
+  final LocationRef? from;
+  final LocationRef? to;
+
+  /// A location this kind needs is still missing (legacy orange ⚠).
+  bool missingLocation(TxKind kind) => (kind.usesSource && from == null) || (kind.usesTarget && to == null);
+
   TxLine copyWith({
     double? quantity,
     String? batch,
     String? serial,
     DateTime? expiry,
+    LocationRef? from,
+    LocationRef? to,
     bool clearBatch = false,
     bool clearSerial = false,
   }) =>
@@ -58,6 +71,8 @@ class TxLine {
         batch: clearBatch ? null : (batch ?? this.batch),
         serial: clearSerial ? null : (serial ?? this.serial),
         expiry: expiry ?? this.expiry,
+        from: from ?? this.from,
+        to: to ?? this.to,
       );
 }
 

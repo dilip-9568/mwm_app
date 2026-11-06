@@ -115,7 +115,7 @@ class _BinCountPageState extends ConsumerState<BinCountPage> {
     final keys = [
       FnKey(LogicalKeyboardKey.f1, 'F1', s?.blind ?? false ? l.showExpected : l.blindCount, Icons.visibility_rounded,
           s == null ? null : _ctrl.toggleBlind),
-      FnKey(LogicalKeyboardKey.f2, 'F2', l.fnScan, Icons.sensors_rounded, () => _scanKey.currentState?.demoScan()),
+      FnKey(LogicalKeyboardKey.f2, 'F2', l.fnScan, Icons.sensors_rounded, () => _scanKey.currentState?.scan()),
       FnKey(LogicalKeyboardKey.f3, 'F3', l.fnSave, Icons.save_rounded, s == null || _saving ? null : () => _save(s)),
     ];
 

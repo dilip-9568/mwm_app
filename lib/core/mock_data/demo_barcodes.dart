@@ -54,6 +54,22 @@ class DemoBarcodes {
     return DemoBarcode(b.toString(), serial != null ? DemoKind.serial : DemoKind.gs1, '${i.code} · $what');
   }
 
+  /// Legacy label: item identifier (AI 240) + container (AI 91), batch
+  /// and net quantity with one decimal (AI 3101), e.g. `41UGB5000M-0132` + `L`.
+  DemoBarcode gs1Ident(String ident, {String? container, String? batch, double? qty}) {
+    final parts = <String>[
+      '240$ident',
+      if (container != null) '91$container',
+      if (batch != null) '10$batch',
+    ];
+    final b = StringBuffer(']C1');
+    if (qty != null) b.write('3101${(qty * 10).round().toString().padLeft(6, '0')}');
+    b.write(parts.join(gs));
+    final code = container == null ? ident : '$ident-$container';
+    final what = [?batch, if (qty != null) '${qty.toStringAsFixed(1)} kg'].join(' · ');
+    return DemoBarcode(b.toString(), DemoKind.gs1, '(240)$ident${container == null ? '' : '(91)$container'} → $code · $what');
+  }
+
   DemoBarcode serial(String serial) {
     final r = _store.recordForSerial(serial);
     return DemoBarcode(serial, DemoKind.serial, r == null ? serial : '${r.itemCode} · $serial');
@@ -84,6 +100,8 @@ class DemoBarcodes {
         gs1('BRG-2001', batch: 'B2410-017', count: 12),
         gs1('LUB-8001', batch: 'L2408-221', expiry: _store.today.add(const Duration(days: 200))),
         gs1('HYD-3010', serial: 'SN-HYD3010-0007'),
+        gs1Ident('41UGB5000M-0132', container: 'L', batch: '150923-01', qty: 2.5),
+        gs1Ident('PKG-6002', container: 'R', batch: 'F2409-03', qty: 2),
         pallet(1),
         bin('01-A-01-02'),
         warehouse('02'),

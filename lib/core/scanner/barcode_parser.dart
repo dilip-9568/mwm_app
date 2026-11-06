@@ -31,6 +31,7 @@ class ParsedBarcode {
     required this.symbology,
     this.elements = const [],
     this.checkDigitValid,
+    this.noContainerPrefixes = const [],
   });
 
   /// Exactly what the scanner (or user) delivered.
@@ -45,6 +46,10 @@ class ParsedBarcode {
   final List<Gs1Element> elements;
   final bool? checkDigitValid;
 
+  /// Item identifiers whose AI 91 container is not part of the item code
+  /// (legacy `App.IdentIgnoreList`, loaded at login).
+  final List<String> noContainerPrefixes;
+
   String? _ai(String ai) {
     for (final e in elements) {
       if (e.ai == ai) return e.value;
@@ -53,6 +58,37 @@ class ParsedBarcode {
   }
 
   String? get gtin => format == BarcodeFormat.gtin ? normalized.padLeft(14, '0') : (_ai('01') ?? _ai('02'));
+  /// AI 240 – item identifier printed by the manufacturer.
+  String? get itemIdent => _ai('240');
+
+  /// AI 91 – container ("Gebinde"), e.g. the can size.
+  String? get container => _ai('91');
+
+  /// AI 92 – container serial number.
+  String? get containerSerial => _ai('92');
+
+  /// The [noContainerPrefixes] entry that drops the container, if any.
+  String? get containerIgnoredBy {
+    final ident = itemIdent;
+    final c = container;
+    if (ident == null || c == null || c.isEmpty) return null;
+    for (final p in noContainerPrefixes) {
+      if (p.isNotEmpty && ident.startsWith(p)) return p;
+    }
+    return null;
+  }
+
+  /// SAP item code from AI 240 + `-` + AI 91, as the legacy app's
+  /// `GS1Code.CombinedItemCode`: `41UGB5000M-0132` + `L` → `41UGB5000M-0132-L`.
+  /// The container is left off for identifiers in [noContainerPrefixes].
+  String? get itemCode {
+    final ident = itemIdent;
+    if (ident == null) return null;
+    final c = container;
+    if (c == null || c.isEmpty || containerIgnoredBy != null) return ident;
+    return '$ident-$c';
+  }
+
   String? get batch => _ai('10');
   String? get serial => _ai('21');
   String? get sscc => format == BarcodeFormat.sscc && elements.isEmpty ? normalized : _ai('00');
@@ -92,11 +128,19 @@ class ParsedBarcode {
 /// characters, AIM symbology identifiers (`]C1`, `]d2`, `]Q3`, `]e0`),
 /// bracketed human-readable GS1 strings and raw GS-separated GS1 data.
 class BarcodeParser {
-  const BarcodeParser({this.prefix = '', this.suffix = '', this.fnc1Replacement = ''});
+  const BarcodeParser({
+    this.prefix = '',
+    this.suffix = '',
+    this.fnc1Replacement = '',
+    this.noContainerPrefixes = const [],
+  });
 
   final String prefix;
   final String suffix;
   final String fnc1Replacement;
+
+  /// See [ParsedBarcode.noContainerPrefixes].
+  final List<String> noContainerPrefixes;
 
   static const gs = '\u001D';
 
@@ -117,6 +161,10 @@ class BarcodeParser {
     if (prefix.isNotEmpty && s.startsWith(prefix)) s = s.substring(prefix.length);
     if (suffix.isNotEmpty && s.endsWith(suffix)) s = s.substring(0, s.length - suffix.length);
     if (fnc1Replacement.isNotEmpty) s = s.replaceAll(fnc1Replacement, gs);
+    // Hubergroup labels encode the separator as `ñ` (Alt+164), sometimes NUL;
+    // the legacy EAN128Decoder mapped both to GS. U+FFFD is how `ñ` shows
+    // up after a lossy copy (e.g. "2D Barcode Details.xlsx").
+    s = s.replaceAll('ñ', gs).replaceAll('\u0000', gs).replaceAll('�', gs);
     s = s.trim();
 
     var gs1Hint = false;
@@ -199,6 +247,7 @@ class BarcodeParser {
       symbology: symbology,
       elements: elements,
       checkDigitValid: check,
+      noContainerPrefixes: noContainerPrefixes,
     );
   }
 

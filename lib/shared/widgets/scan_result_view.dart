@@ -32,6 +32,8 @@ String gs1AiName(AppLocalizations l, String ai) {
     '21' => l.aiSerial,
     '30' || '37' => l.aiCount,
     '240' => l.aiAdditionalId,
+    '91' => l.aiContainer,
+    '92' => l.aiContainerSerial,
     '400' => l.aiCustomerPo,
     _ => 'AI $ai',
   };
@@ -148,6 +150,10 @@ class _ItemCard extends StatelessWidget {
           KeyValueRow(label: l.itemGroup, value: item.group),
           KeyValueRow(label: l.uom, value: item.uom),
           KeyValueRow(label: 'GTIN', value: item.gtin, mono: true),
+          if (r.parsed.itemIdent != null) KeyValueRow(label: l.itemIdentifier, value: r.parsed.itemIdent!, mono: true),
+          if (r.parsed.container != null) KeyValueRow(label: l.aiContainer, value: r.parsed.container!, mono: true),
+          if (r.parsed.containerIgnoredBy != null)
+            KeyValueRow(label: l.aiContainer, value: l.containerRemovedBy(r.parsed.containerIgnoredBy!)),
           if (r.batch != null) KeyValueRow(label: l.batch, value: r.batch!, mono: true),
           if (r.serial != null) KeyValueRow(label: l.serial, value: r.serial!, mono: true),
           if (r.quantity != null) KeyValueRow(label: l.quantity, value: '${Fmt.qty(r.quantity!)} ${item.uom}'),

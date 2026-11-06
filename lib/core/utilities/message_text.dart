@@ -42,6 +42,8 @@ String noticeText(AppLocalizations l, ScanNotice n) {
     NoticeCode.infoResult => l.noticeInfoResult(a('kind')),
     NoticeCode.lineRemoved => l.noticeLineRemoved(a('item')),
     NoticeCode.listCleared => l.noticeListCleared,
+    NoticeCode.rowLocationSet => l.noticeRowLocationSet(a('location'), a('item')),
+    NoticeCode.rowLocationMissing => l.noticeRowLocationMissing(a('item')),
   };
 }
 

@@ -73,6 +73,36 @@ const seedItems = <SeedItem>[
   SeedItem('TOL-9003', 'Digital caliper 150 mm', 'Tools', 'pcs', 3, management: _s, reorder: 3, price: 64.00),
 ];
 
+/// Ink items in the style of the legacy terminal's scan rows: the SAP code
+/// is the label's AI 240 identifier plus its AI 91 container, e.g.
+/// `41UGB5000M-0132` + `L` → `41UGB5000M-0132-L`. Seeded after every other
+/// item so existing GTINs and stock stay unchanged.
+const seedContainerItems = <SeedItem>[
+  SeedItem('41UGB5000M-0132-L', 'NEWV PACK EB MGA YELLOW (2.5)', 'Inks', 'kg', 0, management: _b, reorder: 20, price: 9.80, decimal: true),
+  SeedItem('41UGB5000M-0132-S', 'NEWV PACK EB MGA YELLOW (1.0)', 'Inks', 'kg', 0, management: _b, reorder: 10, price: 11.20, decimal: true),
+  SeedItem('41UGB5100M-0133-L', 'NEWV PACK EB MGA MAGENTA (2.5)', 'Inks', 'kg', 0, management: _b, reorder: 20, price: 10.40, decimal: true),
+  SeedItem('41UGB5200M-0134-L', 'NEWV PACK EB MGA CYAN (2.5)', 'Inks', 'kg', 0, management: _b, reorder: 20, price: 10.10, decimal: true),
+  SeedItem('41UGB5300M-0135-L', 'NEWV PACK EB MGA BLACK (2.5)', 'Inks', 'kg', 0, management: _b, reorder: 20, price: 8.90, decimal: true),
+];
+
+/// Legacy-style ink bins in warehouse 01 (`MGS9099` …).
+const seedInkBins = ['MGS9099', 'MGS9100', 'MGS9101', 'MGS9102', 'MGS9103', 'MGS9104'];
+
+/// Ink stock: (item, bin, kg, batch, days since receipt).
+const seedInkStock = <(String, String, double, String, int)>[
+  ('41UGB5000M-0132-L', 'MGS9099', 25, '150923-01', 40),
+  ('41UGB5000M-0132-L', 'MGS9099', 15, '230124-02', 12),
+  ('41UGB5000M-0132-S', 'MGS9100', 12, '230124-03', 12),
+  ('41UGB5100M-0133-L', 'MGS9101', 30, '110923-04', 45),
+  ('41UGB5100M-0133-L', 'MGS9102', 10, '020224-01', 6),
+  ('41UGB5200M-0134-L', 'MGS9102', 20, '180923-02', 38),
+  ('41UGB5300M-0135-L', 'MGS9103', 35, '250923-05', 31),
+];
+
+/// Identifiers whose container is not part of the item code (legacy
+/// `Info_GetIdentifiersNoContainer`): `(240)PKG-6002(91)R` → `PKG-6002`.
+const seedNoContainerPrefixes = <String>['PKG-'];
+
 /// Generated fastener range so the stock list has a realistic volume.
 List<SeedItem> generatedFasteners() {
   const sizes = ['M5', 'M6', 'M8', 'M10', 'M12', 'M16'];

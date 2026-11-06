@@ -105,7 +105,7 @@ class _DeliveryPageState extends ConsumerState<DeliveryPage> {
 
     final keys = [
       FnKey(LogicalKeyboardKey.f1, 'F1', l.fnVerifyAll, Icons.done_all_rounded, s == null || delivered ? null : _ctrl.verifyAll),
-      FnKey(LogicalKeyboardKey.f2, 'F2', l.fnScan, Icons.sensors_rounded, () => _scanKey.currentState?.demoScan()),
+      FnKey(LogicalKeyboardKey.f2, 'F2', l.fnScan, Icons.sensors_rounded, () => _scanKey.currentState?.scan()),
       FnKey(LogicalKeyboardKey.f3, 'F3', l.fnReview, Icons.fact_check_rounded, s == null || delivered ? null : () => _review(s)),
     ];
 

@@ -493,7 +493,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get scannerSimulated => 'Simulated scanner';
 
   @override
-  String get scannerSimulatedHint => 'Demo Scan button and manual entry';
+  String get scannerSimulatedHint =>
+      'Demo Scan button and manual entry. A built-in Honeywell or Zebra scanner is used automatically when found.';
 
   @override
   String get scannerWedge => 'Keyboard wedge';
@@ -509,11 +510,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get scannerZebra => 'Zebra DataWedge';
 
   @override
-  String get scannerHardwarePendingHint =>
-      'Hardware integration planned for a later phase. Scans use the simulated input for now.';
-
-  @override
-  String get integrationPending => 'Planned';
+  String get scannerHardwareHint =>
+      'Built-in scanner. The Scan button and side keys fire the scan engine directly – no camera.';
 
   @override
   String get audibleFeedback => 'Audible feedback';
@@ -668,6 +666,32 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get demoScanTooltip =>
       'Simulate a scan with the next demo barcode (F2)';
+
+  @override
+  String get hardwareScanTooltip => 'Start the device scanner (F2)';
+
+  @override
+  String get scannerUnavailable =>
+      'Scanner not available on this device. Check the scanner type in Settings.';
+
+  @override
+  String get cameraScanTooltip => 'Scan a barcode with the camera (F2)';
+
+  @override
+  String get cameraScanHint => 'Hold 15–20 cm away · tap to focus';
+
+  @override
+  String get closeCamera => 'Close camera';
+
+  @override
+  String get torch => 'Torch';
+
+  @override
+  String get cameraPermissionDenied =>
+      'Camera access is blocked. Allow the camera for this app in Android settings.';
+
+  @override
+  String get cameraUnavailable => 'The camera could not be started.';
 
   @override
   String get chooseDemoBarcode => 'Choose demo barcode';
@@ -1220,6 +1244,30 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String removeSelectedMessage(String item) {
     return 'Are you sure you want to remove the selected row ($item)?';
+  }
+
+  @override
+  String noticeRowLocationSet(String location, String item) {
+    return '$location set for $item';
+  }
+
+  @override
+  String noticeRowLocationMissing(String item) {
+    return '$item: bin missing – scan the bin for this row';
+  }
+
+  @override
+  String get aiContainer => 'Container';
+
+  @override
+  String get aiContainerSerial => 'Container serial no.';
+
+  @override
+  String get itemIdentifier => 'Item identifier (240)';
+
+  @override
+  String containerRemovedBy(String prefix) {
+    return 'Container removed by $prefix';
   }
 
   @override

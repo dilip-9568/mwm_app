@@ -203,15 +203,7 @@ class _ServerSettingsPageState extends ConsumerState<ServerSettingsPage> {
                       for (final t in ScannerType.values)
                         RadioListTile<ScannerType>(
                           value: t,
-                          title: Row(
-                            children: [
-                              Flexible(child: Text(t.label(l))),
-                              if (t == ScannerType.honeywell || t == ScannerType.zebra) ...[
-                                const SizedBox(width: AppSpace.xs),
-                                StatusBadge(label: l.integrationPending, tone: Tone.neutral),
-                              ],
-                            ],
-                          ),
+                          title: Text(t.label(l)),
                           subtitle: Text(t.description(l)),
                         ),
                     ],

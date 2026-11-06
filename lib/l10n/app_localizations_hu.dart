@@ -480,7 +480,8 @@ class AppLocalizationsHu extends AppLocalizations {
   String get scannerSimulated => 'Szimulált szkenner';
 
   @override
-  String get scannerSimulatedHint => 'Demó szkennelés gomb és kézi bevitel';
+  String get scannerSimulatedHint =>
+      'Demó szkennelés gomb és kézi bevitel. A beépített Honeywell vagy Zebra szkennert automatikusan használja.';
 
   @override
   String get scannerWedge => 'Billentyűzet-emuláció';
@@ -496,11 +497,8 @@ class AppLocalizationsHu extends AppLocalizations {
   String get scannerZebra => 'Zebra DataWedge';
 
   @override
-  String get scannerHardwarePendingHint =>
-      'A hardverintegráció egy későbbi fázisban várható. Addig a szimulált bevitel működik.';
-
-  @override
-  String get integrationPending => 'Tervezett';
+  String get scannerHardwareHint =>
+      'Beépített szkenner. A Szkennelés gomb és az oldalsó gombok közvetlenül indítják a szkennert – kamera nélkül.';
 
   @override
   String get audibleFeedback => 'Hangjelzés';
@@ -656,6 +654,33 @@ class AppLocalizationsHu extends AppLocalizations {
   @override
   String get demoScanTooltip =>
       'Szkennelés szimulálása a következő demó vonalkóddal (F2)';
+
+  @override
+  String get hardwareScanTooltip => 'Az eszköz szkennerének indítása (F2)';
+
+  @override
+  String get scannerUnavailable =>
+      'Ezen az eszközön nem érhető el szkenner. Ellenőrizze a szkenner típusát a Beállításokban.';
+
+  @override
+  String get cameraScanTooltip => 'Vonalkód beolvasása kamerával (F2)';
+
+  @override
+  String get cameraScanHint =>
+      'Tartsa 15–20 cm-re · koppintson a fókuszáláshoz';
+
+  @override
+  String get closeCamera => 'Kamera bezárása';
+
+  @override
+  String get torch => 'Zseblámpa';
+
+  @override
+  String get cameraPermissionDenied =>
+      'A kamera hozzáférés tiltva. Engedélyezze a kamerát az alkalmazásnak az Android beállításokban.';
+
+  @override
+  String get cameraUnavailable => 'A kamerát nem sikerült elindítani.';
 
   @override
   String get chooseDemoBarcode => 'Demó vonalkód választása';
@@ -1189,6 +1214,30 @@ class AppLocalizationsHu extends AppLocalizations {
   @override
   String removeSelectedMessage(String item) {
     return 'Biztosan eltávolítja a kijelölt sort ($item)?';
+  }
+
+  @override
+  String noticeRowLocationSet(String location, String item) {
+    return '$location beállítva: $item';
+  }
+
+  @override
+  String noticeRowLocationMissing(String item) {
+    return '$item: hiányzó tárhely – szkennelje a sor tárhelyét';
+  }
+
+  @override
+  String get aiContainer => 'Göngyöleg';
+
+  @override
+  String get aiContainerSerial => 'Göngyöleg sorozatszám';
+
+  @override
+  String get itemIdentifier => 'Cikkazonosító (240)';
+
+  @override
+  String containerRemovedBy(String prefix) {
+    return 'Göngyöleg elhagyva: $prefix';
   }
 
   @override

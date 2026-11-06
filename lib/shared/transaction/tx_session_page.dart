@@ -149,7 +149,7 @@ class _TxSessionPageState extends ConsumerState<TxSessionPage> {
 
     final keys = [
       FnKey(LogicalKeyboardKey.f1, 'F1', l.fnLocation, Icons.place_rounded, () => _pickLocation()),
-      FnKey(LogicalKeyboardKey.f2, 'F2', l.fnScan, Icons.sensors_rounded, () => _scanKey.currentState?.demoScan()),
+      FnKey(LogicalKeyboardKey.f2, 'F2', l.fnScan, Icons.sensors_rounded, () => _scanKey.currentState?.scan()),
       FnKey(LogicalKeyboardKey.f3, 'F3', l.fnReview, Icons.fact_check_rounded, s.lines.isEmpty ? null : _review),
       FnKey(LogicalKeyboardKey.delete, 'Del', l.fnRemove, Icons.backspace_outlined,
           s.selectedId == null ? null : _ctrl.removeSelected),

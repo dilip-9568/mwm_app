@@ -24,5 +24,10 @@ final settingsProvider = NotifierProvider<SettingsController, AppSettings>(Setti
 /// Barcode parser configured with the user's prefix/suffix/FNC1 settings.
 final barcodeParserProvider = Provider<BarcodeParser>((ref) {
   final s = ref.watch(settingsProvider);
-  return BarcodeParser(prefix: s.barcodePrefix, suffix: s.barcodeSuffix, fnc1Replacement: s.fnc1Replacement);
+  return BarcodeParser(
+    prefix: s.barcodePrefix,
+    suffix: s.barcodeSuffix,
+    fnc1Replacement: s.fnc1Replacement,
+    noContainerPrefixes: ref.watch(noContainerPrefixesProvider),
+  );
 });

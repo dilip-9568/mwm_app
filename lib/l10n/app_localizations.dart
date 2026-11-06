@@ -1003,7 +1003,7 @@ abstract class AppLocalizations {
   /// No description provided for @scannerSimulatedHint.
   ///
   /// In en, this message translates to:
-  /// **'Demo Scan button and manual entry'**
+  /// **'Demo Scan button and manual entry. A built-in Honeywell or Zebra scanner is used automatically when found.'**
   String get scannerSimulatedHint;
 
   /// No description provided for @scannerWedge.
@@ -1030,17 +1030,11 @@ abstract class AppLocalizations {
   /// **'Zebra DataWedge'**
   String get scannerZebra;
 
-  /// No description provided for @scannerHardwarePendingHint.
+  /// No description provided for @scannerHardwareHint.
   ///
   /// In en, this message translates to:
-  /// **'Hardware integration planned for a later phase. Scans use the simulated input for now.'**
-  String get scannerHardwarePendingHint;
-
-  /// No description provided for @integrationPending.
-  ///
-  /// In en, this message translates to:
-  /// **'Planned'**
-  String get integrationPending;
+  /// **'Built-in scanner. The Scan button and side keys fire the scan engine directly – no camera.'**
+  String get scannerHardwareHint;
 
   /// No description provided for @audibleFeedback.
   ///
@@ -1335,6 +1329,54 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Simulate a scan with the next demo barcode (F2)'**
   String get demoScanTooltip;
+
+  /// No description provided for @hardwareScanTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Start the device scanner (F2)'**
+  String get hardwareScanTooltip;
+
+  /// No description provided for @scannerUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Scanner not available on this device. Check the scanner type in Settings.'**
+  String get scannerUnavailable;
+
+  /// No description provided for @cameraScanTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan a barcode with the camera (F2)'**
+  String get cameraScanTooltip;
+
+  /// No description provided for @cameraScanHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Hold 15–20 cm away · tap to focus'**
+  String get cameraScanHint;
+
+  /// No description provided for @closeCamera.
+  ///
+  /// In en, this message translates to:
+  /// **'Close camera'**
+  String get closeCamera;
+
+  /// No description provided for @torch.
+  ///
+  /// In en, this message translates to:
+  /// **'Torch'**
+  String get torch;
+
+  /// No description provided for @cameraPermissionDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'Camera access is blocked. Allow the camera for this app in Android settings.'**
+  String get cameraPermissionDenied;
+
+  /// No description provided for @cameraUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'The camera could not be started.'**
+  String get cameraUnavailable;
 
   /// No description provided for @chooseDemoBarcode.
   ///
@@ -2145,6 +2187,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Are you sure you want to remove the selected row ({item})?'**
   String removeSelectedMessage(String item);
+
+  /// No description provided for @noticeRowLocationSet.
+  ///
+  /// In en, this message translates to:
+  /// **'{location} set for {item}'**
+  String noticeRowLocationSet(String location, String item);
+
+  /// No description provided for @noticeRowLocationMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'{item}: bin missing – scan the bin for this row'**
+  String noticeRowLocationMissing(String item);
+
+  /// No description provided for @aiContainer.
+  ///
+  /// In en, this message translates to:
+  /// **'Container'**
+  String get aiContainer;
+
+  /// No description provided for @aiContainerSerial.
+  ///
+  /// In en, this message translates to:
+  /// **'Container serial no.'**
+  String get aiContainerSerial;
+
+  /// No description provided for @itemIdentifier.
+  ///
+  /// In en, this message translates to:
+  /// **'Item identifier (240)'**
+  String get itemIdentifier;
+
+  /// No description provided for @containerRemovedBy.
+  ///
+  /// In en, this message translates to:
+  /// **'Container removed by {prefix}'**
+  String containerRemovedBy(String prefix);
 
   /// No description provided for @confirmQuantity.
   ///

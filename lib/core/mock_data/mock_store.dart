@@ -35,6 +35,9 @@ class MockStore {
   final Map<int, TransferRequest> transferRequests = {};
   final Map<int, InventoryCounting> countings = {};
 
+  /// See [seedNoContainerPrefixes].
+  final List<String> noContainerPrefixes = seedNoContainerPrefixes;
+
   /// Newest first.
   final List<ActivityEntry> activities = [];
 
@@ -58,6 +61,38 @@ class MockStore {
   Item? itemByGtin(String gtin14) {
     final code = _gtinIndex[gtin14.padLeft(14, '0')];
     return code == null ? null : items[code];
+  }
+
+  /// Adds an item that a real label names (AI 240 + 91) but the demo master
+  /// data lacks – the stand-in for the legacy app fetching an unknown item
+  /// from the server (`ScannerBase.GetItem`). Real scans then land in the
+  /// list instead of being rejected.
+  Item registerLabelItem({
+    required String code,
+    required String ident,
+    String? container,
+    required bool hasBatch,
+    required bool hasSerial,
+    required bool byWeight,
+  }) {
+    final existing = items[code];
+    if (existing != null) return existing;
+    final item = Item(
+      code: code,
+      description: container == null || code == ident ? ident : '$ident ($container)',
+      group: 'Inks',
+      uom: byWeight ? 'kg' : 'pcs',
+      gtin: demoGtin(items.length + 1),
+      management: hasSerial
+          ? ItemManagement.serial
+          : hasBatch
+              ? ItemManagement.batch
+              : ItemManagement.none,
+      decimalQty: byWeight,
+    );
+    items[code] = item;
+    _gtinIndex[item.gtin.padLeft(14, '0')] = code;
+    return item;
   }
 
   StockRecord? recordForSerial(String serial) {
@@ -219,7 +254,7 @@ class MockStore {
       }
     });
 
-    final all = [...seedItems, ...generatedFasteners()];
+    final all = [...seedItems, ...generatedFasteners(), ...seedContainerItems];
     for (var i = 0; i < all.length; i++) {
       final s = all[i];
       final item = Item(
@@ -237,9 +272,10 @@ class MockStore {
       items[item.code] = item;
       _gtinIndex[item.gtin.padLeft(14, '0')] = item.code;
     }
-    for (var i = 0; i < all.length; i++) {
+    for (var i = 0; i < all.length - seedContainerItems.length; i++) {
       _seedStock(all[i], i, rnd);
     }
+
     _seedAnchors();
     _seedPallets();
     _seedPurchaseOrders();
@@ -247,6 +283,61 @@ class MockStore {
     _seedTransferRequests();
     _seedCountings();
     _seedActivities();
+    _seedInks();
+  }
+
+  /// Legacy-style ink demo (bins `MGS…`, batches `150923-01`). Runs last
+  /// so every earlier document, bin and stock record stays as it was.
+  void _seedInks() {
+    for (final b in seedInkBins) {
+      _addBin(b, '01', 'M', BinType.storage);
+    }
+    for (final (code, bin, qty, batch, age) in seedInkStock) {
+      addStock(code, '01', bin, qty, batch: batch, receivedOn: today.subtract(Duration(days: age)));
+    }
+    final due = today.add(const Duration(days: 1));
+    purchaseOrders[519] = PurchaseOrder(
+      docEntry: 519,
+      docNum: 240339,
+      vendor: seedVendors[0],
+      docDate: due.subtract(const Duration(days: 7)),
+      dueDate: due,
+      warehouseCode: '01',
+      vendorRef: 'HG-55120',
+      lines: const [
+        PoLine(lineNum: 0, itemCode: '41UGB5000M-0132-L', orderedQty: 50, receivedQty: 0),
+        PoLine(lineNum: 1, itemCode: '41UGB5100M-0133-L', orderedQty: 25, receivedQty: 0),
+        PoLine(lineNum: 2, itemCode: '41UGB5300M-0135-L', orderedQty: 25, receivedQty: 0),
+      ],
+    );
+    pickLists[8815] = PickList(
+      absEntry: 8815,
+      salesOrderNum: 10460,
+      customer: seedCustomers[1],
+      shipTo: 'Gate 2 · Ipari Park, Győr',
+      pickDate: today,
+      warehouseCode: '01',
+      priority: Priority.normal,
+      lines: [
+        _pickLine(0, '41UGB5000M-0132-L', '01', 10),
+        _pickLine(1, '41UGB5100M-0133-L', '01', 5),
+        _pickLine(2, '41UGB5300M-0135-L', '01', 7.5),
+      ],
+    );
+    transferRequests[704] = TransferRequest(
+      docEntry: 704,
+      docNum: 1204,
+      fromWarehouse: '01',
+      toWarehouse: '02',
+      docDate: today.subtract(const Duration(days: 1)),
+      dueDate: today.add(const Duration(days: 2)),
+      requester: 'Anna Nagy',
+      remarks: 'Ink replenishment press hall',
+      lines: const [
+        TransferRequestLine(lineNum: 0, itemCode: '41UGB5000M-0132-L', quantity: 10, transferredQty: 0),
+        TransferRequestLine(lineNum: 1, itemCode: '41UGB5200M-0134-L', quantity: 5, transferredQty: 0),
+      ],
+    );
   }
 
   void _addBin(String code, String whs, String zone, BinType type) =>

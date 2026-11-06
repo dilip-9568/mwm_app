@@ -42,6 +42,8 @@ enum NoticeCode {
   infoResult,
   lineRemoved,
   listCleared,
+  rowLocationSet,
+  rowLocationMissing,
 }
 
 /// A message shown under the scan field after a scan or action.

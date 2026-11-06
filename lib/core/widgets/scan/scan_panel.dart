@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -19,7 +20,12 @@ import '../../scanner/scan_notice.dart';
 import '../../scanner/scanner_service.dart';
 import '../../utilities/context_ext.dart';
 import '../../utilities/message_text.dart';
+import '../feedback.dart';
 import '../status_badge.dart';
+import 'camera_scan_view.dart';
+
+/// What the Scan button does on this device.
+enum _ScanMode { hardware, camera, demo }
 
 /// The primary scanning surface used by every workflow.
 ///
@@ -61,6 +67,14 @@ class ScanPanelState extends ConsumerState<ScanPanel> with TickerProviderStateMi
 
   bool _busy = false;
   bool _keyboard = false;
+
+  /// Camera viewfinder open (phones without a built-in scanner).
+  bool _camera = false;
+
+  void _onCameraCode(String raw) {
+    setState(() => _camera = false);
+    ref.read(scannerServiceProvider).submit(raw);
+  }
   ScanTone? _flash;
   Timer? _flashTimer;
   int _demoIndex = 0;
@@ -71,7 +85,15 @@ class ScanPanelState extends ConsumerState<ScanPanel> with TickerProviderStateMi
   @override
   void initState() {
     super.initState();
-    _sub = ref.read(scannerServiceProvider).scans.listen(_handle);
+    // The service is rebuilt when the scanner type changes in settings.
+    ref.listenManual<ScannerService>(
+      scannerServiceProvider,
+      (_, service) {
+        _sub?.cancel();
+        _sub = service.scans.listen(_handle);
+      },
+      fireImmediately: true,
+    );
   }
 
   @override
@@ -87,7 +109,33 @@ class ScanPanelState extends ConsumerState<ScanPanel> with TickerProviderStateMi
 
   void focus() => _focus.requestFocus();
 
-  /// Emits the next context-aware demo barcode (F2 / Scan button).
+  /// Camera scanning is offered on real phones/tablets only (not desktop,
+  /// web or widget tests, where `Platform` reports the host OS).
+  static final bool _cameraSupported = !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+
+  _ScanMode get _mode {
+    if (ref.watch(scannerServiceProvider).isHardware) return _ScanMode.hardware;
+    return _cameraSupported ? _ScanMode.camera : _ScanMode.demo;
+  }
+
+  /// Scan button / F2: fires the device's built-in scanner (Honeywell or
+  /// Zebra); on a phone without one it opens the camera viewfinder inside
+  /// the panel; elsewhere (desktop, tests) it emits a demo barcode.
+  Future<void> scan() async {
+    final service = ref.read(scannerServiceProvider);
+    if (!service.isHardware) {
+      if (!_cameraSupported) return demoScan();
+      setState(() => _camera = !_camera);
+      return;
+    }
+    final ok = await service.trigger();
+    if (!ok && mounted) {
+      showToast(context, context.l10n.scannerUnavailable, tone: Tone.danger, icon: Icons.portable_wifi_off_rounded);
+    }
+    _focus.requestFocus();
+  }
+
+  /// Emits the next context-aware demo barcode.
   ///
   /// Workflows rebuild their sample list as state changes (e.g. the next
   /// expected bin), so cycling restarts whenever the list changes.
@@ -250,10 +298,26 @@ class ScanPanelState extends ConsumerState<ScanPanel> with TickerProviderStateMi
                 const SizedBox(width: AppSpace.xs),
                 _DemoScanButton(
                   busy: _busy,
-                  onTap: _busy ? null : demoScan,
+                  mode: _mode,
+                  cameraOpen: _camera,
+                  onTap: _busy ? null : scan,
                   onMore: _busy ? null : openDemoPicker,
                 ),
               ],
+            ),
+            AnimatedSize(
+              duration: AppDurations.base,
+              curve: AppDurations.curve,
+              alignment: Alignment.topCenter,
+              child: _camera
+                  ? Padding(
+                      padding: const EdgeInsets.only(top: AppSpace.xs),
+                      child: CameraScanView(
+                        onCode: _onCameraCode,
+                        onClose: () => setState(() => _camera = false),
+                      ),
+                    )
+                  : const SizedBox(width: double.infinity),
             ),
             _NoticeLine(notice: widget.notice),
           ],
@@ -337,8 +401,18 @@ class _MiniToggle extends StatelessWidget {
 }
 
 class _DemoScanButton extends StatelessWidget {
-  const _DemoScanButton({required this.busy, required this.onTap, required this.onMore});
+  const _DemoScanButton({
+    required this.busy,
+    required this.mode,
+    required this.cameraOpen,
+    required this.onTap,
+    required this.onMore,
+  });
   final bool busy;
+
+  /// What the button does: device scanner, camera viewfinder or demo code.
+  final _ScanMode mode;
+  final bool cameraOpen;
   final VoidCallback? onTap;
   final VoidCallback? onMore;
 
@@ -357,7 +431,11 @@ class _DemoScanButton extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Tooltip(
-            message: l.demoScanTooltip,
+            message: switch (mode) {
+              _ScanMode.hardware => l.hardwareScanTooltip,
+              _ScanMode.camera => cameraOpen ? l.closeCamera : l.cameraScanTooltip,
+              _ScanMode.demo => l.demoScanTooltip,
+            },
             child: InkWell(
               onTap: onTap,
               onLongPress: onMore,
@@ -366,7 +444,15 @@ class _DemoScanButton extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: AppSpace.sm),
                 child: Row(
                   children: [
-                    const Icon(Icons.sensors_rounded, color: Colors.white, size: 20),
+                    Icon(
+                      switch (mode) {
+                        _ScanMode.hardware => Icons.barcode_reader,
+                        _ScanMode.camera => cameraOpen ? Icons.close_rounded : Icons.photo_camera_rounded,
+                        _ScanMode.demo => Icons.sensors_rounded,
+                      },
+                      color: Colors.white,
+                      size: 20,
+                    ),
                     const SizedBox(width: 6),
                     Text(l.scan, style: context.text.labelLarge?.copyWith(color: Colors.white)),
                   ],

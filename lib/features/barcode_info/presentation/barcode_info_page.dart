@@ -45,7 +45,7 @@ class _BarcodeInfoPageState extends ConsumerState<BarcodeInfoPage> {
     final demo = ref.watch(demoBarcodesProvider);
 
     final keys = [
-      FnKey(LogicalKeyboardKey.f2, 'F2', l.fnScan, Icons.sensors_rounded, () => _scanKey.currentState?.demoScan()),
+      FnKey(LogicalKeyboardKey.f2, 'F2', l.fnScan, Icons.sensors_rounded, () => _scanKey.currentState?.scan()),
       FnKey(LogicalKeyboardKey.f3, 'F3', l.chooseDemoBarcode, Icons.list_rounded, () => _scanKey.currentState?.openDemoPicker()),
       FnKey(LogicalKeyboardKey.delete, 'Del', l.clear, Icons.backspace_outlined, s.current == null ? null : ctrl.clear),
     ];

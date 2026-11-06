@@ -122,7 +122,7 @@ extension ScannerTypeLabel on ScannerType {
   String description(AppLocalizations l) => switch (this) {
         ScannerType.simulated => l.scannerSimulatedHint,
         ScannerType.keyboardWedge => l.scannerWedgeHint,
-        ScannerType.honeywell || ScannerType.zebra => l.scannerHardwarePendingHint,
+        ScannerType.honeywell || ScannerType.zebra => l.scannerHardwareHint,
       };
 }
 

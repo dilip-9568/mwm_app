@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../models/documents.dart';
 import '../models/item.dart';
+import '../models/location.dart';
 import '../models/transaction.dart';
 
 // Pure validation rules, independent of widgets. The UI maps issue codes
@@ -55,20 +56,28 @@ abstract final class TxValidator {
   static List<ValidationIssue> validate(TxDraft d, {Map<String, double> available = const {}}) {
     final issues = <ValidationIssue>[];
     if (d.lines.isEmpty) issues.add(const ValidationIssue.error(IssueCode.noLines));
-    if (d.kind.usesSource && d.from == null) issues.add(const ValidationIssue.error(IssueCode.missingSource));
-    if (d.kind.usesTarget && d.to == null) issues.add(const ValidationIssue.error(IssueCode.missingTarget));
+    // Every row carries its own ⊖/⊕ location (legacy ScanRow.FromLoc/ToLoc);
+    // rows without one fall back to the draft's header location.
+    LocationRef? fromOf(TxLine l) => l.from ?? d.from;
+    LocationRef? toOf(TxLine l) => l.to ?? d.to;
+    final rows = d.lines.isEmpty ? const <TxLine?>[null] : d.lines;
+    bool any(bool Function(LocationRef? from, LocationRef? to) test) =>
+        rows.any((l) => test(l == null ? d.from : fromOf(l), l == null ? d.to : toOf(l)));
+    if (d.kind.usesSource && any((f, _) => f == null)) issues.add(const ValidationIssue.error(IssueCode.missingSource));
+    if (d.kind.usesTarget && any((_, t) => t == null)) issues.add(const ValidationIssue.error(IssueCode.missingTarget));
     if (d.kind.binLevel) {
-      if (d.kind.usesSource && d.from != null && !d.from!.hasBin) {
+      if (d.kind.usesSource && any((f, _) => f != null && !f.hasBin)) {
         issues.add(const ValidationIssue.error(IssueCode.missingBin, {'side': 'source'}));
       }
-      if (d.kind.usesTarget && d.to != null && !d.to!.hasBin) {
+      if (d.kind.usesTarget && any((_, t) => t != null && !t.hasBin)) {
         issues.add(const ValidationIssue.error(IssueCode.missingBin, {'side': 'target'}));
       }
     }
-    if (d.from != null && d.to != null) {
-      final same = d.kind.binLevel ? d.from == d.to : d.from!.warehouseCode == d.to!.warehouseCode;
-      if (same) issues.add(const ValidationIssue.error(IssueCode.sameLocation));
-    }
+    final sameLocation = any((f, t) {
+      if (f == null || t == null) return false;
+      return d.kind.binLevel ? f == t : f.warehouseCode == t.warehouseCode;
+    });
+    if (sameLocation) issues.add(const ValidationIssue.error(IssueCode.sameLocation));
     if (d.kind == TxKind.transferRequest) {
       // Requests are planned per item; batches/serials are chosen when transferring.
       for (final l in d.lines) {

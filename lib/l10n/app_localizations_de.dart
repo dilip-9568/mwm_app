@@ -494,7 +494,8 @@ class AppLocalizationsDe extends AppLocalizations {
   String get scannerSimulated => 'Simulierter Scanner';
 
   @override
-  String get scannerSimulatedHint => 'Demo-Scan-Taste und manuelle Eingabe';
+  String get scannerSimulatedHint =>
+      'Demo-Scan-Taste und manuelle Eingabe. Ein integrierter Honeywell- oder Zebra-Scanner wird automatisch verwendet.';
 
   @override
   String get scannerWedge => 'Tastatur-Wedge';
@@ -510,11 +511,8 @@ class AppLocalizationsDe extends AppLocalizations {
   String get scannerZebra => 'Zebra DataWedge';
 
   @override
-  String get scannerHardwarePendingHint =>
-      'Hardware-Integration ist für eine spätere Phase geplant. Scans nutzen vorerst die simulierte Eingabe.';
-
-  @override
-  String get integrationPending => 'Geplant';
+  String get scannerHardwareHint =>
+      'Integrierter Scanner. Scan-Taste und Seitentasten lösen den Scanner direkt aus – ohne Kamera.';
 
   @override
   String get audibleFeedback => 'Akustische Rückmeldung';
@@ -670,6 +668,33 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get demoScanTooltip =>
       'Scan mit dem nächsten Demo-Barcode simulieren (F2)';
+
+  @override
+  String get hardwareScanTooltip => 'Gerätescanner auslösen (F2)';
+
+  @override
+  String get scannerUnavailable =>
+      'Kein Scanner auf diesem Gerät verfügbar. Bitte den Scannertyp in den Einstellungen prüfen.';
+
+  @override
+  String get cameraScanTooltip => 'Barcode mit der Kamera scannen (F2)';
+
+  @override
+  String get cameraScanHint =>
+      '15–20 cm Abstand halten · zum Fokussieren tippen';
+
+  @override
+  String get closeCamera => 'Kamera schließen';
+
+  @override
+  String get torch => 'Taschenlampe';
+
+  @override
+  String get cameraPermissionDenied =>
+      'Kamerazugriff ist gesperrt. Bitte die Kamera für diese App in den Android-Einstellungen erlauben.';
+
+  @override
+  String get cameraUnavailable => 'Die Kamera konnte nicht gestartet werden.';
 
   @override
   String get chooseDemoBarcode => 'Demo-Barcode wählen';
@@ -1222,6 +1247,30 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String removeSelectedMessage(String item) {
     return 'Sind Sie sicher, dass Sie die ausgewählte Zeile ($item) löschen möchten?';
+  }
+
+  @override
+  String noticeRowLocationSet(String location, String item) {
+    return '$location für $item gesetzt';
+  }
+
+  @override
+  String noticeRowLocationMissing(String item) {
+    return '$item: Lagerplatz fehlt – Platz für diese Zeile scannen';
+  }
+
+  @override
+  String get aiContainer => 'Gebinde';
+
+  @override
+  String get aiContainerSerial => 'Gebinde-Seriennr.';
+
+  @override
+  String get itemIdentifier => 'Artikelkennung (240)';
+
+  @override
+  String containerRemovedBy(String prefix) {
+    return 'Gebinde entfernt durch $prefix';
   }
 
   @override
