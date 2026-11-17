@@ -4,9 +4,11 @@ import '../../core/mock_data/mock_store.dart';
 import 'auth_repository.dart';
 import 'document_repositories.dart';
 import 'inventory_repository.dart';
+import 'label_print_repository.dart';
 import 'mock/mock_auth_repository.dart';
 import 'mock/mock_document_repositories.dart';
 import 'mock/mock_inventory_repository.dart';
+import 'mock/mock_label_print_repository.dart';
 import 'mock/simulated_connection_repository.dart';
 import 'settings_repository.dart';
 
@@ -36,6 +38,8 @@ final authRepositoryProvider = Provider<AuthRepository>((ref) => MockAuthReposit
 
 final inventoryRepositoryProvider =
     Provider<InventoryRepository>((ref) => MockInventoryRepository(ref.watch(mockStoreProvider)));
+
+final labelPrintRepositoryProvider = Provider<LabelPrintRepository>((ref) => MockLabelPrintRepository());
 
 final purchaseOrderRepositoryProvider =
     Provider<PurchaseOrderRepository>((ref) => MockPurchaseOrderRepository(ref.watch(mockStoreProvider)));

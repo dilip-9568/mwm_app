@@ -50,6 +50,12 @@ final itemSummaryProvider = FutureProvider.autoDispose.family<ItemStockSummary, 
   return ref.watch(inventoryRepositoryProvider).summary(code);
 });
 
+/// Batch master entries of one item, earliest expiry first.
+final itemBatchesProvider = FutureProvider.autoDispose.family<List<BatchInfo>, String>((ref, code) {
+  ref.watch(dataRevisionProvider);
+  return ref.watch(inventoryRepositoryProvider).batches(code);
+});
+
 /// Stock content of a warehouse or bin.
 final locationStockProvider = FutureProvider.autoDispose.family<List<StockRecord>, LocationRef>((ref, loc) {
   ref.watch(dataRevisionProvider);

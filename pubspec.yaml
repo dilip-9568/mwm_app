@@ -8,6 +8,7 @@ environment:
   sdk: ^3.13.3
 
 dependencies:
+  barcode: ^2.2.9
   battery_plus: ^7.1.2
   connectivity_plus: ^7.3.1
   flutter:

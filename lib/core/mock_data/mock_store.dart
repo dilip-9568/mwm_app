@@ -293,7 +293,12 @@ class MockStore {
       _addBin(b, '01', 'M', BinType.storage);
     }
     for (final (code, bin, qty, batch, age) in seedInkStock) {
-      addStock(code, '01', bin, qty, batch: batch, receivedOn: today.subtract(Duration(days: age)));
+      final received = today.subtract(Duration(days: age));
+      final shelfLife = items[code]!.shelfLifeDays;
+      addStock(code, '01', bin, qty,
+          batch: batch,
+          receivedOn: received,
+          expiry: shelfLife == null ? null : received.add(Duration(days: shelfLife)));
     }
     final due = today.add(const Duration(days: 1));
     purchaseOrders[519] = PurchaseOrder(

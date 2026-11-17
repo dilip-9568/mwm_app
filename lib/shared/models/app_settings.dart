@@ -20,6 +20,7 @@ class AppSettings {
     this.fnc1Replacement = '',
     this.rememberedUser,
     this.rememberedCompany,
+    this.labelPrinterId,
   });
 
   final bool configured;
@@ -39,6 +40,9 @@ class AppSettings {
   final String? rememberedUser;
   final String? rememberedCompany;
 
+  /// Last printer used for labels on this device.
+  final String? labelPrinterId;
+
   AppSettings copyWith({
     bool? configured,
     String? serverHost,
@@ -54,6 +58,7 @@ class AppSettings {
     String? fnc1Replacement,
     String? rememberedUser,
     String? rememberedCompany,
+    String? labelPrinterId,
     bool clearRemembered = false,
   }) =>
       AppSettings(
@@ -71,6 +76,7 @@ class AppSettings {
         fnc1Replacement: fnc1Replacement ?? this.fnc1Replacement,
         rememberedUser: clearRemembered ? null : (rememberedUser ?? this.rememberedUser),
         rememberedCompany: clearRemembered ? null : (rememberedCompany ?? this.rememberedCompany),
+        labelPrinterId: labelPrinterId ?? this.labelPrinterId,
       );
 
   Map<String, Object?> toJson() => {
@@ -88,6 +94,7 @@ class AppSettings {
         'fnc1Replacement': fnc1Replacement,
         'rememberedUser': rememberedUser,
         'rememberedCompany': rememberedCompany,
+        'labelPrinterId': labelPrinterId,
       };
 
   factory AppSettings.fromJson(Map<String, Object?> j) {
@@ -108,6 +115,7 @@ class AppSettings {
       fnc1Replacement: pick('fnc1Replacement', d.fnc1Replacement),
       rememberedUser: j['rememberedUser'] as String?,
       rememberedCompany: j['rememberedCompany'] as String?,
+      labelPrinterId: j['labelPrinterId'] as String?,
     );
   }
 }

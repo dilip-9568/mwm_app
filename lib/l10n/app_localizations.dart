@@ -1528,6 +1528,12 @@ abstract class AppLocalizations {
   /// **'Location'**
   String get fnLocation;
 
+  /// No description provided for @fnPrint.
+  ///
+  /// In en, this message translates to:
+  /// **'Print'**
+  String get fnPrint;
+
   /// No description provided for @fnScan.
   ///
   /// In en, this message translates to:
@@ -3279,6 +3285,216 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Stock is below the reorder level of {qty}.'**
   String belowReorder(String qty);
+
+  /// No description provided for @sectionPrinting.
+  ///
+  /// In en, this message translates to:
+  /// **'Printing'**
+  String get sectionPrinting;
+
+  /// No description provided for @moduleLabelPrint.
+  ///
+  /// In en, this message translates to:
+  /// **'Label Printing'**
+  String get moduleLabelPrint;
+
+  /// No description provided for @moduleLabelPrintSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Item labels with batch and expiry'**
+  String get moduleLabelPrintSub;
+
+  /// No description provided for @labelPrintHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan an item or label to fill the fields'**
+  String get labelPrintHint;
+
+  /// No description provided for @labelData.
+  ///
+  /// In en, this message translates to:
+  /// **'Label data'**
+  String get labelData;
+
+  /// No description provided for @labelItem.
+  ///
+  /// In en, this message translates to:
+  /// **'Item'**
+  String get labelItem;
+
+  /// No description provided for @labelSelectItem.
+  ///
+  /// In en, this message translates to:
+  /// **'Select item'**
+  String get labelSelectItem;
+
+  /// No description provided for @labelBatchMaster.
+  ///
+  /// In en, this message translates to:
+  /// **'Batch master'**
+  String get labelBatchMaster;
+
+  /// No description provided for @labelBatchMasterOf.
+  ///
+  /// In en, this message translates to:
+  /// **'Batches of {item}'**
+  String labelBatchMasterOf(String item);
+
+  /// No description provided for @labelNoBatches.
+  ///
+  /// In en, this message translates to:
+  /// **'No batches of this item are in stock. Type a new batch instead.'**
+  String get labelNoBatches;
+
+  /// No description provided for @labelNotBatchManaged.
+  ///
+  /// In en, this message translates to:
+  /// **'Not batch-managed'**
+  String get labelNotBatchManaged;
+
+  /// No description provided for @labelExpiryField.
+  ///
+  /// In en, this message translates to:
+  /// **'Expiry (YYMMDD)'**
+  String get labelExpiryField;
+
+  /// No description provided for @labelExpiryInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a valid date as YYMMDD'**
+  String get labelExpiryInvalid;
+
+  /// No description provided for @labelPickDate.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick date'**
+  String get labelPickDate;
+
+  /// No description provided for @labelReceivedOn.
+  ///
+  /// In en, this message translates to:
+  /// **'Received {date}'**
+  String labelReceivedOn(String date);
+
+  /// No description provided for @labelPrinter.
+  ///
+  /// In en, this message translates to:
+  /// **'Printer'**
+  String get labelPrinter;
+
+  /// No description provided for @labelSelectPrinter.
+  ///
+  /// In en, this message translates to:
+  /// **'Select printer'**
+  String get labelSelectPrinter;
+
+  /// No description provided for @labelNoPrinter.
+  ///
+  /// In en, this message translates to:
+  /// **'No printer available'**
+  String get labelNoPrinter;
+
+  /// No description provided for @labelPrinterOffline.
+  ///
+  /// In en, this message translates to:
+  /// **'Offline'**
+  String get labelPrinterOffline;
+
+  /// No description provided for @labelCopies.
+  ///
+  /// In en, this message translates to:
+  /// **'Copies'**
+  String get labelCopies;
+
+  /// No description provided for @labelPreview.
+  ///
+  /// In en, this message translates to:
+  /// **'Label preview'**
+  String get labelPreview;
+
+  /// No description provided for @labelPreviewEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan or select an item to see the label.'**
+  String get labelPreviewEmpty;
+
+  /// No description provided for @labelPrintAction.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Print label} other{Print {count} labels}}'**
+  String labelPrintAction(int count);
+
+  /// No description provided for @labelPrinted.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 label} other{{count} labels}} sent to {printer} (job {job})'**
+  String labelPrinted(int count, String printer, String job);
+
+  /// No description provided for @labelPrintFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'{printer} is not available. Choose another printer.'**
+  String labelPrintFailed(String printer);
+
+  /// No description provided for @labelLastJob.
+  ///
+  /// In en, this message translates to:
+  /// **'Last job {job} · {printer} · {time}'**
+  String labelLastJob(String job, String printer, String time);
+
+  /// No description provided for @labelIssueItemMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'Select an item first.'**
+  String get labelIssueItemMissing;
+
+  /// No description provided for @labelIssueItemCodeTooLong.
+  ///
+  /// In en, this message translates to:
+  /// **'The item code is longer than 30 characters.'**
+  String get labelIssueItemCodeTooLong;
+
+  /// No description provided for @labelIssueBatchRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'{item} is batch-managed. Enter a batch.'**
+  String labelIssueBatchRequired(String item);
+
+  /// No description provided for @labelIssueBatchTooLong.
+  ///
+  /// In en, this message translates to:
+  /// **'The batch is longer than 20 characters.'**
+  String get labelIssueBatchTooLong;
+
+  /// No description provided for @labelIssueQtyNotPositive.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a quantity greater than 0.'**
+  String get labelIssueQtyNotPositive;
+
+  /// No description provided for @labelIssueQtyNotWhole.
+  ///
+  /// In en, this message translates to:
+  /// **'The quantity must be a whole number.'**
+  String get labelIssueQtyNotWhole;
+
+  /// No description provided for @labelIssueQtyTooLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'The quantity is too large for the label.'**
+  String get labelIssueQtyTooLarge;
+
+  /// No description provided for @noticeLabelFilled.
+  ///
+  /// In en, this message translates to:
+  /// **'Label data loaded for {item}'**
+  String noticeLabelFilled(String item);
+
+  /// No description provided for @noticeScanItemLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan an item or an item label'**
+  String get noticeScanItemLabel;
 }
 
 class _AppLocalizationsDelegate

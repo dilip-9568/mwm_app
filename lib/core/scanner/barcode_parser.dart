@@ -296,7 +296,11 @@ class BarcodeParser {
     return null;
   }
 
-  int? _fixedLength(String ai) {
+  int? _fixedLength(String ai) => fixedLength(ai);
+
+  /// Value length of a fixed-length AI, or null when the AI is variable
+  /// length (and must be followed by GS/FNC1 unless it ends the data).
+  static int? fixedLength(String ai) {
     if (_fixed.containsKey(ai)) return _fixed[ai];
     if (ai.length == 4 && ai.startsWith('3')) return 6;
     return null;

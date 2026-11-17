@@ -780,6 +780,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get fnLocation => 'Location';
 
   @override
+  String get fnPrint => 'Print';
+
+  @override
   String get fnScan => 'Scan';
 
   @override
@@ -1898,4 +1901,141 @@ class AppLocalizationsEn extends AppLocalizations {
   String belowReorder(String qty) {
     return 'Stock is below the reorder level of $qty.';
   }
+
+  @override
+  String get sectionPrinting => 'Printing';
+
+  @override
+  String get moduleLabelPrint => 'Label Printing';
+
+  @override
+  String get moduleLabelPrintSub => 'Item labels with batch and expiry';
+
+  @override
+  String get labelPrintHint => 'Scan an item or label to fill the fields';
+
+  @override
+  String get labelData => 'Label data';
+
+  @override
+  String get labelItem => 'Item';
+
+  @override
+  String get labelSelectItem => 'Select item';
+
+  @override
+  String get labelBatchMaster => 'Batch master';
+
+  @override
+  String labelBatchMasterOf(String item) {
+    return 'Batches of $item';
+  }
+
+  @override
+  String get labelNoBatches =>
+      'No batches of this item are in stock. Type a new batch instead.';
+
+  @override
+  String get labelNotBatchManaged => 'Not batch-managed';
+
+  @override
+  String get labelExpiryField => 'Expiry (YYMMDD)';
+
+  @override
+  String get labelExpiryInvalid => 'Enter a valid date as YYMMDD';
+
+  @override
+  String get labelPickDate => 'Pick date';
+
+  @override
+  String labelReceivedOn(String date) {
+    return 'Received $date';
+  }
+
+  @override
+  String get labelPrinter => 'Printer';
+
+  @override
+  String get labelSelectPrinter => 'Select printer';
+
+  @override
+  String get labelNoPrinter => 'No printer available';
+
+  @override
+  String get labelPrinterOffline => 'Offline';
+
+  @override
+  String get labelCopies => 'Copies';
+
+  @override
+  String get labelPreview => 'Label preview';
+
+  @override
+  String get labelPreviewEmpty => 'Scan or select an item to see the label.';
+
+  @override
+  String labelPrintAction(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Print $count labels',
+      one: 'Print label',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String labelPrinted(int count, String printer, String job) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count labels',
+      one: '1 label',
+    );
+    return '$_temp0 sent to $printer (job $job)';
+  }
+
+  @override
+  String labelPrintFailed(String printer) {
+    return '$printer is not available. Choose another printer.';
+  }
+
+  @override
+  String labelLastJob(String job, String printer, String time) {
+    return 'Last job $job · $printer · $time';
+  }
+
+  @override
+  String get labelIssueItemMissing => 'Select an item first.';
+
+  @override
+  String get labelIssueItemCodeTooLong =>
+      'The item code is longer than 30 characters.';
+
+  @override
+  String labelIssueBatchRequired(String item) {
+    return '$item is batch-managed. Enter a batch.';
+  }
+
+  @override
+  String get labelIssueBatchTooLong =>
+      'The batch is longer than 20 characters.';
+
+  @override
+  String get labelIssueQtyNotPositive => 'Enter a quantity greater than 0.';
+
+  @override
+  String get labelIssueQtyNotWhole => 'The quantity must be a whole number.';
+
+  @override
+  String get labelIssueQtyTooLarge =>
+      'The quantity is too large for the label.';
+
+  @override
+  String noticeLabelFilled(String item) {
+    return 'Label data loaded for $item';
+  }
+
+  @override
+  String get noticeScanItemLabel => 'Scan an item or an item label';
 }

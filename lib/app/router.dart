@@ -11,6 +11,7 @@ import '../features/delivery/presentation/delivery_page.dart';
 import '../features/goods_issue/presentation/goods_issue_page.dart';
 import '../features/goods_receipt/presentation/goods_receipt_page.dart';
 import '../features/goods_receipt_po/presentation/po_list_page.dart';
+import '../features/label_print/presentation/label_print_page.dart';
 import '../features/goods_receipt_po/presentation/po_receipt_page.dart';
 import '../features/picking/presentation/pick_list_page.dart';
 import '../features/picking/presentation/picking_page.dart';
@@ -122,6 +123,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(path: ':itemCode', builder: (_, s) => StockDetailPage(itemCode: s.pathParameters['itemCode']!)),
         ],
       ),
+      GoRoute(path: '/label-print', builder: (_, _) => const LabelPrintPage()),
     ],
   );
 });

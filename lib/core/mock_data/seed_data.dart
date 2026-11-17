@@ -5,6 +5,7 @@
 
 import '../../shared/models/documents.dart';
 import '../../shared/models/item.dart';
+import '../../shared/models/label_printing.dart';
 import '../../shared/models/location.dart';
 import '../../shared/models/user.dart';
 import '../scanner/barcode_parser.dart';
@@ -78,11 +79,13 @@ const seedItems = <SeedItem>[
 /// `41UGB5000M-0132` + `L` → `41UGB5000M-0132-L`. Seeded after every other
 /// item so existing GTINs and stock stay unchanged.
 const seedContainerItems = <SeedItem>[
-  SeedItem('41UGB5000M-0132-L', 'NEWV PACK EB MGA YELLOW (2.5)', 'Inks', 'kg', 0, management: _b, reorder: 20, price: 9.80, decimal: true),
-  SeedItem('41UGB5000M-0132-S', 'NEWV PACK EB MGA YELLOW (1.0)', 'Inks', 'kg', 0, management: _b, reorder: 10, price: 11.20, decimal: true),
-  SeedItem('41UGB5100M-0133-L', 'NEWV PACK EB MGA MAGENTA (2.5)', 'Inks', 'kg', 0, management: _b, reorder: 20, price: 10.40, decimal: true),
-  SeedItem('41UGB5200M-0134-L', 'NEWV PACK EB MGA CYAN (2.5)', 'Inks', 'kg', 0, management: _b, reorder: 20, price: 10.10, decimal: true),
-  SeedItem('41UGB5300M-0135-L', 'NEWV PACK EB MGA BLACK (2.5)', 'Inks', 'kg', 0, management: _b, reorder: 20, price: 8.90, decimal: true),
+  SeedItem('41UGB5000M-0132-L', 'NEWV PACK EB MGA YELLOW (2.5)', 'Inks', 'kg', 0, management: _b, reorder: 20, price: 9.80, decimal: true, shelfLife: 730),
+  SeedItem('41UGB5000M-0132-S', 'NEWV PACK EB MGA YELLOW (1.0)', 'Inks', 'kg', 0, management: _b, reorder: 10, price: 11.20, decimal: true, shelfLife: 730),
+  SeedItem('41UGB5100M-0133-L', 'NEWV PACK EB MGA MAGENTA (2.5)', 'Inks', 'kg', 0, management: _b, reorder: 20, price: 10.40, decimal: true, shelfLife: 730),
+  SeedItem('41UGB5200M-0134-L', 'NEWV PACK EB MGA CYAN (2.5)', 'Inks', 'kg', 0, management: _b, reorder: 20, price: 10.10, decimal: true, shelfLife: 730),
+  SeedItem('41UGB5300M-0135-L', 'NEWV PACK EB MGA BLACK (2.5)', 'Inks', 'kg', 0, management: _b, reorder: 20, price: 8.90, decimal: true, shelfLife: 730),
+  // SAP label add-on example: item code without container suffix.
+  SeedItem('49UEL5010-0132', 'NewV set LED Dense Black (2.5)', 'Inks', 'kg', 0, management: _b, reorder: 10, price: 10.55, decimal: true, shelfLife: 730),
 ];
 
 /// Legacy-style ink bins in warehouse 01 (`MGS9099` …).
@@ -97,6 +100,8 @@ const seedInkStock = <(String, String, double, String, int)>[
   ('41UGB5100M-0133-L', 'MGS9102', 10, '020224-01', 6),
   ('41UGB5200M-0134-L', 'MGS9102', 20, '180923-02', 38),
   ('41UGB5300M-0135-L', 'MGS9103', 35, '250923-05', 31),
+  ('49UEL5010-0132', 'MGS9104', 12.5, '281024-01', 15),
+  ('49UEL5010-0132', 'MGS9104', 7.5, '030225-02', 4),
 ];
 
 /// Identifiers whose container is not part of the item code (legacy
@@ -193,6 +198,14 @@ const seedUsers = <({String username, String password, UserProfile profile})>[
       shiftEnd: 22 * 60,
     ),
   ),
+];
+
+/// Network label printers (fictional addresses).
+const seedPrinters = <LabelPrinter>[
+  LabelPrinter(id: 'PRN-01-GI', name: 'Goods-in labels', model: 'Zebra ZT411', warehouseCode: '01', address: '10.20.1.51:9100', labelSize: '100 × 50 mm'),
+  LabelPrinter(id: 'PRN-01-MX', name: 'Ink mixing room', model: 'Zebra ZD421', warehouseCode: '01', address: '10.20.1.58:9100', labelSize: '100 × 50 mm'),
+  LabelPrinter(id: 'PRN-02-DP', name: 'Dispatch', model: 'Zebra ZT231', warehouseCode: '02', address: '10.30.4.12:9100', labelSize: '100 × 150 mm'),
+  LabelPrinter(id: 'PRN-03-QA', name: 'Quality lab', model: 'Zebra ZD421', warehouseCode: '03', address: '10.20.2.20:9100', labelSize: '100 × 50 mm', online: false),
 ];
 
 const sapServers = <String>['SAPB1-HANA-PROD', 'SAPB1-HANA-QA', 'SAPB1-SQL-TEST'];

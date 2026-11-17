@@ -60,6 +60,10 @@ abstract interface class InventoryRepository {
 
   Future<List<StockRecord>> stockForItem(String itemCode);
 
+  /// Batch master entries of a batch-managed item, earliest expiry first.
+  /// Future implementation: Service Layer `BatchNumberDetails`.
+  Future<List<BatchInfo>> batches(String itemCode);
+
   Future<List<StockRecord>> stockInLocation(String warehouseCode, [String? binCode]);
 
   Future<double> available(String itemCode, LocationRef location, {String? batch, String? serial});

@@ -783,6 +783,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String get fnLocation => 'Platz';
 
   @override
+  String get fnPrint => 'Drucken';
+
+  @override
   String get fnScan => 'Scan';
 
   @override
@@ -1904,4 +1907,141 @@ class AppLocalizationsDe extends AppLocalizations {
   String belowReorder(String qty) {
     return 'Bestand liegt unter dem Meldebestand von $qty.';
   }
+
+  @override
+  String get sectionPrinting => 'Drucken';
+
+  @override
+  String get moduleLabelPrint => 'Etikettendruck';
+
+  @override
+  String get moduleLabelPrintSub => 'Artikeletiketten mit Charge und Verfall';
+
+  @override
+  String get labelPrintHint =>
+      'Artikel oder Etikett scannen, um die Felder zu füllen';
+
+  @override
+  String get labelData => 'Etikettendaten';
+
+  @override
+  String get labelItem => 'Artikel';
+
+  @override
+  String get labelSelectItem => 'Artikel wählen';
+
+  @override
+  String get labelBatchMaster => 'Chargenstamm';
+
+  @override
+  String labelBatchMasterOf(String item) {
+    return 'Chargen von $item';
+  }
+
+  @override
+  String get labelNoBatches =>
+      'Keine Chargen dieses Artikels auf Lager. Neue Charge eintippen.';
+
+  @override
+  String get labelNotBatchManaged => 'Nicht chargengeführt';
+
+  @override
+  String get labelExpiryField => 'Verfall (JJMMTT)';
+
+  @override
+  String get labelExpiryInvalid => 'Gültiges Datum als JJMMTT eingeben';
+
+  @override
+  String get labelPickDate => 'Datum wählen';
+
+  @override
+  String labelReceivedOn(String date) {
+    return 'Eingang $date';
+  }
+
+  @override
+  String get labelPrinter => 'Drucker';
+
+  @override
+  String get labelSelectPrinter => 'Drucker wählen';
+
+  @override
+  String get labelNoPrinter => 'Kein Drucker verfügbar';
+
+  @override
+  String get labelPrinterOffline => 'Offline';
+
+  @override
+  String get labelCopies => 'Kopien';
+
+  @override
+  String get labelPreview => 'Etikettvorschau';
+
+  @override
+  String get labelPreviewEmpty =>
+      'Artikel scannen oder wählen, um das Etikett zu sehen.';
+
+  @override
+  String labelPrintAction(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count Etiketten drucken',
+      one: 'Etikett drucken',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String labelPrinted(int count, String printer, String job) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count Etiketten',
+      one: '1 Etikett',
+    );
+    return '$_temp0 an $printer gesendet (Auftrag $job)';
+  }
+
+  @override
+  String labelPrintFailed(String printer) {
+    return '$printer ist nicht verfügbar. Anderen Drucker wählen.';
+  }
+
+  @override
+  String labelLastJob(String job, String printer, String time) {
+    return 'Letzter Auftrag $job · $printer · $time';
+  }
+
+  @override
+  String get labelIssueItemMissing => 'Zuerst einen Artikel wählen.';
+
+  @override
+  String get labelIssueItemCodeTooLong =>
+      'Der Artikelcode ist länger als 30 Zeichen.';
+
+  @override
+  String labelIssueBatchRequired(String item) {
+    return '$item ist chargengeführt. Charge eingeben.';
+  }
+
+  @override
+  String get labelIssueBatchTooLong => 'Die Charge ist länger als 20 Zeichen.';
+
+  @override
+  String get labelIssueQtyNotPositive => 'Menge größer als 0 eingeben.';
+
+  @override
+  String get labelIssueQtyNotWhole => 'Die Menge muss eine ganze Zahl sein.';
+
+  @override
+  String get labelIssueQtyTooLarge => 'Die Menge ist zu groß für das Etikett.';
+
+  @override
+  String noticeLabelFilled(String item) {
+    return 'Etikettendaten für $item übernommen';
+  }
+
+  @override
+  String get noticeScanItemLabel => 'Artikel oder Artikeletikett scannen';
 }

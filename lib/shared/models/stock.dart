@@ -87,3 +87,18 @@ class ItemStockSummary {
 
   double get available => onHand - committed;
 }
+
+/// One batch of an item from the batch master (SAP OBTN / Service Layer
+/// `BatchNumberDetails`) with the quantity currently in stock.
+@immutable
+class BatchInfo {
+  const BatchInfo({required this.itemCode, required this.batch, required this.onHand, this.expiry, this.admissionDate});
+
+  final String itemCode;
+  final String batch;
+  final double onHand;
+  final DateTime? expiry;
+
+  /// First receipt of the batch (OBTN.InDate).
+  final DateTime? admissionDate;
+}

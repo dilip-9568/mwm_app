@@ -93,6 +93,7 @@ List<String> _routes(ProviderContainer c) {
     '/barcode-info',
     '/stock-info',
     '/stock-info/BRG-2001',
+    '/label-print',
     '/settings',
   ];
 }
@@ -113,7 +114,7 @@ void main() {
 
   testWidgets('dashboard menu fits on screen without scrolling', (tester) async {
     await _boot(tester, language: 'en');
-    final lastTile = find.ancestor(of: find.text('Stock Info'), matching: find.byType(AppCard));
+    final lastTile = find.ancestor(of: find.text('Label Printing'), matching: find.byType(AppCard));
     expect(lastTile, findsOneWidget);
     expect(tester.getRect(lastTile).bottom, lessThanOrEqualTo(760));
     // Header shows the device's battery and network.

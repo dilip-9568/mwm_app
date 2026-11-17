@@ -112,6 +112,29 @@ class MockInventoryRepository implements InventoryRepository {
       );
 
   @override
+  Future<List<BatchInfo>> batches(String itemCode) => simulate(() {
+        final byBatch = <String, BatchInfo>{};
+        for (final r in _store.stockFor(itemCode)) {
+          final b = r.batch;
+          if (b == null) continue;
+          final prev = byBatch[b];
+          DateTime? earliest(DateTime? x, DateTime? y) => x == null ? y : (y == null || x.isBefore(y) ? x : y);
+          byBatch[b] = BatchInfo(
+            itemCode: itemCode,
+            batch: b,
+            onHand: (prev?.onHand ?? 0) + r.quantity,
+            expiry: earliest(prev?.expiry, r.expiry),
+            admissionDate: earliest(prev?.admissionDate, r.receivedOn),
+          );
+        }
+        return byBatch.values.toList()
+          ..sort((a, b) {
+            final e = (a.expiry ?? DateTime(2100)).compareTo(b.expiry ?? DateTime(2100));
+            return e != 0 ? e : a.batch.compareTo(b.batch);
+          });
+      }, ms: 220);
+
+  @override
   Future<List<StockRecord>> stockInLocation(String warehouseCode, [String? binCode]) => simulate(
         () => _store.stockIn(warehouseCode, binCode).toList()
           ..sort((a, b) => '${a.binCode}${a.itemCode}'.compareTo('${b.binCode}${b.itemCode}')),

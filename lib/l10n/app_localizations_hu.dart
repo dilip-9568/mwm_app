@@ -763,6 +763,9 @@ class AppLocalizationsHu extends AppLocalizations {
   String get fnLocation => 'Hely';
 
   @override
+  String get fnPrint => 'Nyomtatás';
+
+  @override
   String get fnScan => 'Szkennel';
 
   @override
@@ -1836,4 +1839,141 @@ class AppLocalizationsHu extends AppLocalizations {
   String belowReorder(String qty) {
     return 'A készlet az újrarendelési szint ($qty) alatt van.';
   }
+
+  @override
+  String get sectionPrinting => 'Nyomtatás';
+
+  @override
+  String get moduleLabelPrint => 'Címkenyomtatás';
+
+  @override
+  String get moduleLabelPrintSub => 'Cikkcímkék tétellel és lejárattal';
+
+  @override
+  String get labelPrintHint =>
+      'Olvasson be cikket vagy címkét a mezők kitöltéséhez';
+
+  @override
+  String get labelData => 'Címkeadatok';
+
+  @override
+  String get labelItem => 'Cikk';
+
+  @override
+  String get labelSelectItem => 'Cikk kiválasztása';
+
+  @override
+  String get labelBatchMaster => 'Tételtörzs';
+
+  @override
+  String labelBatchMasterOf(String item) {
+    return '$item tételei';
+  }
+
+  @override
+  String get labelNoBatches =>
+      'Ennek a cikknek nincs készleten lévő tétele. Írjon be új tételt.';
+
+  @override
+  String get labelNotBatchManaged => 'Nem tételkezelt';
+
+  @override
+  String get labelExpiryField => 'Lejárat (ÉÉHHNN)';
+
+  @override
+  String get labelExpiryInvalid => 'Érvényes dátumot adjon meg ÉÉHHNN formában';
+
+  @override
+  String get labelPickDate => 'Dátum választása';
+
+  @override
+  String labelReceivedOn(String date) {
+    return 'Beérkezett: $date';
+  }
+
+  @override
+  String get labelPrinter => 'Nyomtató';
+
+  @override
+  String get labelSelectPrinter => 'Nyomtató kiválasztása';
+
+  @override
+  String get labelNoPrinter => 'Nincs elérhető nyomtató';
+
+  @override
+  String get labelPrinterOffline => 'Offline';
+
+  @override
+  String get labelCopies => 'Példányszám';
+
+  @override
+  String get labelPreview => 'Címke előnézet';
+
+  @override
+  String get labelPreviewEmpty =>
+      'Olvasson be vagy válasszon cikket a címke megtekintéséhez.';
+
+  @override
+  String labelPrintAction(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count címke nyomtatása',
+      one: 'Címke nyomtatása',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String labelPrinted(int count, String printer, String job) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count címke',
+      one: '1 címke',
+    );
+    return '$_temp0 elküldve: $printer (feladat: $job)';
+  }
+
+  @override
+  String labelPrintFailed(String printer) {
+    return '$printer nem érhető el. Válasszon másik nyomtatót.';
+  }
+
+  @override
+  String labelLastJob(String job, String printer, String time) {
+    return 'Utolsó feladat: $job · $printer · $time';
+  }
+
+  @override
+  String get labelIssueItemMissing => 'Először válasszon cikket.';
+
+  @override
+  String get labelIssueItemCodeTooLong => 'A cikkszám hosszabb 30 karakternél.';
+
+  @override
+  String labelIssueBatchRequired(String item) {
+    return '$item tételkezelt. Adjon meg tételt.';
+  }
+
+  @override
+  String get labelIssueBatchTooLong => 'A tétel hosszabb 20 karakternél.';
+
+  @override
+  String get labelIssueQtyNotPositive => '0-nál nagyobb mennyiséget adjon meg.';
+
+  @override
+  String get labelIssueQtyNotWhole =>
+      'A mennyiségnek egész számnak kell lennie.';
+
+  @override
+  String get labelIssueQtyTooLarge => 'A mennyiség túl nagy a címkéhez.';
+
+  @override
+  String noticeLabelFilled(String item) {
+    return 'Címkeadatok betöltve: $item';
+  }
+
+  @override
+  String get noticeScanItemLabel => 'Olvasson be cikket vagy cikkcímkét';
 }

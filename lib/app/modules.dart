@@ -4,7 +4,7 @@ import '../l10n/app_localizations.dart';
 import '../shared/models/documents.dart';
 
 /// Top-level navigation sections.
-enum NavSection { goodsIn, picking, goodsOut, stockMovement, information }
+enum NavSection { goodsIn, picking, goodsOut, stockMovement, information, printing }
 
 extension NavSectionX on NavSection {
   String title(AppLocalizations l) => switch (this) {
@@ -13,6 +13,7 @@ extension NavSectionX on NavSection {
         NavSection.goodsOut => l.sectionGoodsOut,
         NavSection.stockMovement => l.sectionStockMovement,
         NavSection.information => l.sectionInformation,
+        NavSection.printing => l.sectionPrinting,
       };
 }
 
@@ -29,7 +30,8 @@ enum AppModule {
   transferFromRequest(NavSection.stockMovement, '/transfer-from-request', Icons.move_down_rounded, SapObject.stockTransfer),
   stockTake(NavSection.stockMovement, '/stock-take', Icons.fact_check_rounded, SapObject.inventoryCounting),
   barcodeInfo(NavSection.information, '/barcode-info', Icons.qr_code_2_rounded, null),
-  stockInfo(NavSection.information, '/stock-info', Icons.inventory_2_rounded, null);
+  stockInfo(NavSection.information, '/stock-info', Icons.inventory_2_rounded, null),
+  labelPrint(NavSection.printing, '/label-print', Icons.print_rounded, null);
 
   const AppModule(this.section, this.route, this.icon, this.object);
 
@@ -50,6 +52,7 @@ enum AppModule {
         AppModule.stockTake => l.moduleStockTake,
         AppModule.barcodeInfo => l.moduleBarcodeInfo,
         AppModule.stockInfo => l.moduleStockInfo,
+        AppModule.labelPrint => l.moduleLabelPrint,
       };
 
   String subtitle(AppLocalizations l) => switch (this) {
@@ -64,6 +67,7 @@ enum AppModule {
         AppModule.stockTake => l.moduleStockTakeSub,
         AppModule.barcodeInfo => l.moduleBarcodeInfoSub,
         AppModule.stockInfo => l.moduleStockInfoSub,
+        AppModule.labelPrint => l.moduleLabelPrintSub,
       };
 
   static List<AppModule> of(NavSection s) => values.where((m) => m.section == s).toList();

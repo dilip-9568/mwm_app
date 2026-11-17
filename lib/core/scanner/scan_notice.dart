@@ -44,6 +44,8 @@ enum NoticeCode {
   listCleared,
   rowLocationSet,
   rowLocationMissing,
+  labelFilled,
+  scanItemLabel,
 }
 
 /// A message shown under the scan field after a scan or action.
