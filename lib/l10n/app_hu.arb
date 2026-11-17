@@ -297,6 +297,7 @@
   "noticeCounted": "{item} megszámolva: {qty}",
   "noticeUnexpectedItem": "{item} nem várt ezen a tárhelyen – hozzáadva",
   "noticeWrongWarehouse": "A helynek a(z) {warehouse} raktárban kell lennie",
+  "noticeNoDefaultBin": "A(z) {warehouse} raktárt olvasta be, de az SAP B1-ben nincs hozzá alapértelmezett tárhely. Olvasson be egy tárhelyet.",
   "noticeInfoResult": "{kind, select, item{Cikk} bin{Tárhely} warehouse{Raktár} pallet{Raklap / NVE} serial{Sorozatszám} other{Vonalkód}} azonosítva – csak információ",
   "noticeLineRemoved": "{item} eltávolítva",
   "noticeListCleared": "Lista törölve",

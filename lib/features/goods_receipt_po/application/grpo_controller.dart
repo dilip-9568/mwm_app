@@ -97,8 +97,13 @@ class GrpoController extends AsyncNotifier<GrpoState> {
   void _setDraft(int lineNum, ReceiptLineDraft d) => _emit(_s.copyWith(receipt: {..._s.receipt, lineNum: d}, selected: lineNum));
 
   Future<ScanTone> handleScan(String raw) async {
-    final res = await ref.read(inventoryRepositoryProvider).resolve(raw, ref.read(barcodeParserProvider));
+    final scanned = await ref.read(inventoryRepositoryProvider).resolve(raw, ref.read(barcodeParserProvider));
     if (!ref.mounted) return ScanTone.error;
+    // Legacy rule: a warehouse code stands for its default bin.
+    if (scanned.lacksDefaultBin) {
+      return _say(ScanTone.error, NoticeCode.noDefaultBin, {'warehouse': scanned.warehouse!.code});
+    }
+    final res = scanned.asLocationScan;
     final s = _s;
     switch (res.target) {
       case ScanTarget.bin:

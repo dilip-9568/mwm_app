@@ -39,8 +39,14 @@ class _CountingBinsPageState extends ConsumerState<CountingBinsPage> {
   ScanNotice? _notice = ScanNotice(ScanTone.info, NoticeCode.ready);
 
   Future<ScanTone> _onScan(InventoryCounting c, String raw) async {
-    final res = await ref.read(inventoryRepositoryProvider).resolve(raw, ref.read(barcodeParserProvider));
+    final scanned = await ref.read(inventoryRepositoryProvider).resolve(raw, ref.read(barcodeParserProvider));
     if (!mounted) return ScanTone.error;
+    // Legacy rule: a warehouse code stands for its default bin.
+    if (scanned.lacksDefaultBin) {
+      setState(() => _notice = ScanNotice(ScanTone.error, NoticeCode.noDefaultBin, {'warehouse': scanned.warehouse!.code}));
+      return ScanTone.error;
+    }
+    final res = scanned.asLocationScan;
     if (res.target == ScanTarget.bin && c.bins.contains(res.bin!.code)) {
       setState(() => _notice = ScanNotice(ScanTone.success, NoticeCode.binConfirmed, {'bin': res.bin!.code}));
       _open(res.bin!.code);

@@ -39,6 +39,7 @@ enum NoticeCode {
   counted,
   unexpectedItem,
   wrongWarehouse,
+  noDefaultBin,
   infoResult,
   lineRemoved,
   listCleared,

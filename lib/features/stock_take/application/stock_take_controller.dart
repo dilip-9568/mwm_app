@@ -118,8 +118,13 @@ class BinCountController extends AsyncNotifier<BinCountState> {
   }
 
   Future<ScanTone> handleScan(String raw) async {
-    final res = await ref.read(inventoryRepositoryProvider).resolve(raw, ref.read(barcodeParserProvider));
+    final scanned = await ref.read(inventoryRepositoryProvider).resolve(raw, ref.read(barcodeParserProvider));
     if (!ref.mounted) return ScanTone.error;
+    // Legacy rule: a warehouse code stands for its default bin.
+    if (scanned.lacksDefaultBin) {
+      return _say(ScanTone.error, NoticeCode.noDefaultBin, {'warehouse': scanned.warehouse!.code});
+    }
+    final res = scanned.asLocationScan;
     switch (res.target) {
       case ScanTarget.bin:
         if (res.bin!.code == _s.bin) return _say(ScanTone.info, NoticeCode.binConfirmed, {'bin': _s.bin});

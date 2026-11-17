@@ -78,7 +78,14 @@ class MockInventoryRepository implements InventoryRepository {
           case BarcodeFormat.plain:
             final code = parsed.normalized.toUpperCase();
             final whs = _store.warehouses[code];
-            if (whs != null) return ScanResolution(parsed: parsed, target: ScanTarget.warehouse, warehouse: whs);
+            if (whs != null) {
+              return ScanResolution(
+                parsed: parsed,
+                target: ScanTarget.warehouse,
+                warehouse: whs,
+                defaultBin: _store.bins[whs.defaultBin],
+              );
+            }
             final bin = _store.bins[code];
             if (bin != null) {
               return ScanResolution(

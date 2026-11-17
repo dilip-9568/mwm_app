@@ -962,6 +962,11 @@ class AppLocalizationsHu extends AppLocalizations {
   }
 
   @override
+  String noticeNoDefaultBin(String warehouse) {
+    return 'A(z) $warehouse raktárt olvasta be, de az SAP B1-ben nincs hozzá alapértelmezett tárhely. Olvasson be egy tárhelyet.';
+  }
+
+  @override
   String noticeInfoResult(String kind) {
     String _temp0 = intl.Intl.selectLogic(kind, {
       'item': 'Cikk',

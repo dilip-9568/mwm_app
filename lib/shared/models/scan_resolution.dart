@@ -18,6 +18,7 @@ class ScanResolution {
     this.warehouse,
     this.pallet,
     this.serialRecord,
+    this.defaultBin,
   });
 
   final ParsedBarcode parsed;
@@ -29,6 +30,19 @@ class ScanResolution {
 
   /// Where a scanned serial number currently is in stock.
   final StockRecord? serialRecord;
+
+  /// The scanned warehouse's default bin, if it has one.
+  final BinLocation? defaultBin;
+
+  /// Legacy rule on scan pages: a warehouse code stands for its default bin.
+  /// Other scans, and warehouses without one, are returned unchanged.
+  ScanResolution get asLocationScan => target == ScanTarget.warehouse && defaultBin != null
+      ? ScanResolution(parsed: parsed, target: ScanTarget.bin, bin: defaultBin, warehouse: warehouse)
+      : this;
+
+  /// A warehouse that uses bins was scanned, but it has no default bin, so
+  /// the scan cannot stand for a bin location.
+  bool get lacksDefaultBin => target == ScanTarget.warehouse && defaultBin == null && (warehouse?.binManaged ?? false);
 
   String? get batch => parsed.batch;
   String? get serial => parsed.serial ?? serialRecord?.serial;

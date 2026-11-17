@@ -161,8 +161,14 @@ class TxSessionController extends Notifier<TxSessionState> {
   // ---------------------------------------------------------------------------
 
   Future<ScanTone> handleScan(String raw) async {
-    final res = await ref.read(inventoryRepositoryProvider).resolve(raw, ref.read(barcodeParserProvider));
+    final scanned = await ref.read(inventoryRepositoryProvider).resolve(raw, ref.read(barcodeParserProvider));
     if (!ref.mounted) return ScanTone.error;
+    // Legacy rule on bin-level documents: a warehouse code stands for its
+    // default bin. Warehouse-level documents keep the plain warehouse.
+    if (kind.binLevel && scanned.lacksDefaultBin) {
+      return _say(ScanTone.error, NoticeCode.noDefaultBin, {'warehouse': scanned.warehouse!.code});
+    }
+    final res = kind.binLevel ? scanned.asLocationScan : scanned;
 
     return switch (res.target) {
       ScanTarget.warehouse => await _scanLocation(LocationRef(res.warehouse!.code)),

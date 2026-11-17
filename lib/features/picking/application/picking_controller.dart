@@ -103,8 +103,13 @@ class PickingController extends AsyncNotifier<PickingState> {
   String binOf(int lineNum) => _s.bins[lineNum]!;
 
   Future<ScanTone> handleScan(String raw) async {
-    final res = await ref.read(inventoryRepositoryProvider).resolve(raw, ref.read(barcodeParserProvider));
+    final scanned = await ref.read(inventoryRepositoryProvider).resolve(raw, ref.read(barcodeParserProvider));
     if (!ref.mounted) return ScanTone.error;
+    // Legacy rule: a warehouse code stands for its default bin.
+    if (scanned.lacksDefaultBin) {
+      return _say(ScanTone.error, NoticeCode.noDefaultBin, {'warehouse': scanned.warehouse!.code});
+    }
+    final res = scanned.asLocationScan;
     final current = _s.currentLine;
     switch (res.target) {
       case ScanTarget.bin:

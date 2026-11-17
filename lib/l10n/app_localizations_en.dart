@@ -978,6 +978,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String noticeNoDefaultBin(String warehouse) {
+    return 'You scanned warehouse $warehouse, but no default bin is set for it in SAP B1. Scan a bin location.';
+  }
+
+  @override
   String noticeInfoResult(String kind) {
     String _temp0 = intl.Intl.selectLogic(kind, {
       'item': 'Item',

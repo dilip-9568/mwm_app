@@ -981,6 +981,11 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
+  String noticeNoDefaultBin(String warehouse) {
+    return 'Sie haben Lager $warehouse gescannt, aber in SAP B1 ist dafür kein Standard-Lagerplatz hinterlegt. Bitte einen Lagerplatz scannen.';
+  }
+
+  @override
   String noticeInfoResult(String kind) {
     String _temp0 = intl.Intl.selectLogic(kind, {
       'item': 'Artikel',

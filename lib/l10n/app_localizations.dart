@@ -1804,6 +1804,12 @@ abstract class AppLocalizations {
   /// **'Location must be in warehouse {warehouse}'**
   String noticeWrongWarehouse(String warehouse);
 
+  /// No description provided for @noticeNoDefaultBin.
+  ///
+  /// In en, this message translates to:
+  /// **'You scanned warehouse {warehouse}, but no default bin is set for it in SAP B1. Scan a bin location.'**
+  String noticeNoDefaultBin(String warehouse);
+
   /// No description provided for @noticeInfoResult.
   ///
   /// In en, this message translates to:

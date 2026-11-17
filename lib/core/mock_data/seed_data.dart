@@ -133,10 +133,11 @@ List<SeedItem> generatedFasteners() {
 }
 
 const seedWarehouses = <Warehouse>[
-  Warehouse(code: '01', name: 'Main Warehouse', city: 'Hamburg', country: 'DE'),
-  Warehouse(code: '02', name: 'Distribution Center', city: 'Budapest', country: 'HU'),
+  Warehouse(code: '01', name: 'Main Warehouse', city: 'Hamburg', country: 'DE', defaultBin: '01-RECV'),
+  Warehouse(code: '02', name: 'Distribution Center', city: 'Budapest', country: 'HU', defaultBin: '02-RECV'),
+  // No default bin: scanning "03" on a scan page shows the legacy error.
   Warehouse(code: '03', name: 'Quality Inspection', city: 'Hamburg', country: 'DE'),
-  Warehouse(code: '04', name: 'Production Supply', city: 'Győr', country: 'HU'),
+  Warehouse(code: '04', name: 'Production Supply', city: 'Győr', country: 'HU', defaultBin: '04-RECV'),
 ];
 
 /// Bin layout per warehouse: zones × racks × levels.

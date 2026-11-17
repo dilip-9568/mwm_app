@@ -7,6 +7,8 @@ class Warehouse {
     required this.name,
     required this.city,
     required this.country,
+    this.binManaged = true,
+    this.defaultBin,
   });
 
   /// SAP WhsCode (OWHS).
@@ -14,6 +16,13 @@ class Warehouse {
   final String name;
   final String city;
   final String country;
+
+  /// Bin locations are active (Service Layer `EnableBinLocations`).
+  final bool binManaged;
+
+  /// Default bin code (Service Layer `DefaultBin`). On scan pages a scanned
+  /// warehouse code stands for this bin, as on the legacy terminal.
+  final String? defaultBin;
 }
 
 enum BinType { storage, receiving, shipping, quality }

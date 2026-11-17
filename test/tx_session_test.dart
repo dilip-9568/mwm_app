@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mwm_app/core/mock_data/demo_barcodes.dart';
 import 'package:mwm_app/core/scanner/scan_notice.dart';
+import 'package:mwm_app/shared/models/location.dart';
 import 'package:mwm_app/shared/models/transaction.dart';
 import 'package:mwm_app/shared/repositories/settings_repository.dart';
 import 'package:mwm_app/shared/transaction/tx_session_controller.dart';
@@ -172,5 +173,30 @@ void main() {
     expect(s.locked || s.fromLocked || s.toLocked, isFalse);
     ctrl.toggleLock();
     expect(c.read(provider).fromLocked && c.read(provider).toLocked, isTrue);
+  });
+
+  test('warehouse scan stands for its default bin; no default bin is an error', () async {
+    final c = await _container();
+
+    // Goods receipt (bin level): "01" means its default bin 01-RECV.
+    final gr = txSessionProvider(TxKind.goodsReceipt);
+    final grSub = c.listen(gr, (_, _) {});
+    addTearDown(grSub.close);
+    expect(await c.read(gr.notifier).handleScan('01'), ScanTone.success);
+    expect(c.read(gr).to, const LocationRef('01', '01-RECV'));
+
+    // Warehouse 03 uses bins but has no default bin: legacy error, the
+    // location stays as it was.
+    expect(await c.read(gr.notifier).handleScan('03'), ScanTone.error);
+    expect(c.read(gr).notice?.code, NoticeCode.noDefaultBin);
+    expect(c.read(gr).to, const LocationRef('01', '01-RECV'));
+
+    // Transfer requests are planned per warehouse, so "03" stays a warehouse.
+    final tr = txSessionProvider(TxKind.transferRequest);
+    final trSub = c.listen(tr, (_, _) {});
+    addTearDown(trSub.close);
+    expect(await c.read(tr.notifier).handleScan('03'), ScanTone.success);
+    // (The source starts as the user's warehouse 01, so 03 is the target.)
+    expect(c.read(tr).to, const LocationRef('03'));
   });
 }

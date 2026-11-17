@@ -39,6 +39,7 @@ String noticeText(AppLocalizations l, ScanNotice n) {
     NoticeCode.counted => l.noticeCounted(a('item'), a('qty')),
     NoticeCode.unexpectedItem => l.noticeUnexpectedItem(a('item')),
     NoticeCode.wrongWarehouse => l.noticeWrongWarehouse(a('warehouse')),
+    NoticeCode.noDefaultBin => l.noticeNoDefaultBin(a('warehouse')),
     NoticeCode.infoResult => l.noticeInfoResult(a('kind')),
     NoticeCode.lineRemoved => l.noticeLineRemoved(a('item')),
     NoticeCode.listCleared => l.noticeListCleared,

@@ -297,6 +297,7 @@
   "noticeCounted": "{item} gezählt: {qty}",
   "noticeUnexpectedItem": "{item} war auf diesem Platz nicht erwartet – hinzugefügt",
   "noticeWrongWarehouse": "Platz muss in Lager {warehouse} liegen",
+  "noticeNoDefaultBin": "Sie haben Lager {warehouse} gescannt, aber in SAP B1 ist dafür kein Standard-Lagerplatz hinterlegt. Bitte einen Lagerplatz scannen.",
   "noticeInfoResult": "{kind, select, item{Artikel} bin{Lagerplatz} warehouse{Lager} pallet{Palette / NVE} serial{Seriennummer} other{Barcode}} erkannt – nur Information",
   "noticeLineRemoved": "{item} entfernt",
   "noticeListCleared": "Liste geleert",

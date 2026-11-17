@@ -336,6 +336,8 @@
   "@noticeUnexpectedItem": {"placeholders": {"item": {"type": "String"}}},
   "noticeWrongWarehouse": "Location must be in warehouse {warehouse}",
   "@noticeWrongWarehouse": {"placeholders": {"warehouse": {"type": "String"}}},
+  "noticeNoDefaultBin": "You scanned warehouse {warehouse}, but no default bin is set for it in SAP B1. Scan a bin location.",
+  "@noticeNoDefaultBin": {"placeholders": {"warehouse": {"type": "String"}}},
   "noticeInfoResult": "{kind, select, item{Item} bin{Bin} warehouse{Warehouse} pallet{Pallet / NVE} serial{Serial number} other{Barcode}} identified – information only",
   "@noticeInfoResult": {"placeholders": {"kind": {"type": "String"}}},
   "noticeLineRemoved": "{item} removed",
