@@ -1,7 +1,8 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../app/theme/app_theme.dart';
@@ -9,6 +10,7 @@ import '../../app/theme/tokens.dart';
 import '../../shared/models/documents.dart';
 import '../../shared/models/transaction.dart';
 import '../../shared/validation/validators.dart';
+import '../scanner/scan_feedback.dart';
 import '../utilities/context_ext.dart';
 import '../utilities/formatters.dart';
 import '../utilities/labels.dart';
@@ -210,10 +212,11 @@ class _TransactionReviewPageState extends State<TransactionReviewPage> {
     );
     if (!ok || !mounted) return;
     setState(() => _posting = true);
+    final feedback = ProviderScope.containerOf(context, listen: false).read(scanFeedbackProvider);
     try {
       final result = await widget.onPost();
       if (!mounted) return;
-      HapticFeedback.mediumImpact();
+      unawaited(feedback.signal(FeedbackSignal.success));
       await Navigator.of(context).pushReplacement(
         PageRouteBuilder<void>(
           transitionDuration: AppDurations.slow,
@@ -225,6 +228,7 @@ class _TransactionReviewPageState extends State<TransactionReviewPage> {
         ),
       );
     } catch (_) {
+      unawaited(feedback.signal(FeedbackSignal.failed));
       if (!mounted) return;
       setState(() => _posting = false);
       showToast(context, l.postingFailed, tone: Tone.danger);

@@ -37,7 +37,7 @@ class AppCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: color ?? (selected ? p.accentSoft.withValues(alpha: 0.55) : p.surface),
         borderRadius: br,
-        border: Border.all(color: borderColor ?? (selected ? p.accent : p.border), width: selected ? 1.4 : 1),
+        border: Border.all(color: borderColor ?? (selected ? p.accent : p.cardBorder), width: selected ? 1.4 : 1),
       ),
       child: Material(
         type: MaterialType.transparency,

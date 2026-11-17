@@ -15,6 +15,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
     required this.surfaceSunken,
     required this.border,
     required this.borderStrong,
+    required this.cardBorder,
     required this.textPrimary,
     required this.textSecondary,
     required this.textTertiary,
@@ -40,6 +41,10 @@ class AppPalette extends ThemeExtension<AppPalette> {
   final Color surfaceSunken;
   final Color border;
   final Color borderStrong;
+
+  /// Outline of cards. In dark mode a faint light edge replaces the grey
+  /// outline so cards read by shade, not by box lines.
+  final Color cardBorder;
   final Color textPrimary;
   final Color textSecondary;
   final Color textTertiary;
@@ -65,6 +70,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
     surfaceSunken: Color(0xFFE9EDF3),
     border: Color(0xFFE2E6EC),
     borderStrong: Color(0xFFCCD3DD),
+    cardBorder: Color(0xFFE2E6EC),
     textPrimary: BrandColors.navy,
     textSecondary: Color(0xFF526074),
     textTertiary: Color(0xFF8A95A8),
@@ -84,29 +90,34 @@ class AppPalette extends ThemeExtension<AppPalette> {
     shadow: Color(0x140B1A33),
   );
 
+  // Soft slate-grey dark mode: neutral greys instead of blue-black, lifted in
+  // clear tonal steps (background < surface < surfaceAlt < surfaceSunken).
+  // "Sunken" is the lightest tone here so progress tracks, disabled buttons
+  // and switch tracks stay visible on cards.
   static const dark = AppPalette(
-    background: Color(0xFF070B14),
-    surface: Color(0xFF0F1522),
-    surfaceAlt: Color(0xFF151C2B),
-    surfaceSunken: Color(0xFF0A0F1A),
-    border: Color(0xFF1E2737),
-    borderStrong: Color(0xFF2C3749),
-    textPrimary: Color(0xFFE9EDF5),
-    textSecondary: Color(0xFFA4AEC0),
-    textTertiary: Color(0xFF6C788D),
+    background: Color(0xFF111418),
+    surface: Color(0xFF1E232B),
+    surfaceAlt: Color(0xFF262C36),
+    surfaceSunken: Color(0xFF2F3641),
+    border: Color(0xFF2E3540),
+    borderStrong: Color(0xFF414A57),
+    cardBorder: Color(0x12FFFFFF),
+    textPrimary: Color(0xFFEDF0F4),
+    textSecondary: Color(0xFFB0B7C2),
+    textTertiary: Color(0xFF858E9B),
     accent: BrandColors.electricBright,
-    accentSoft: Color(0xFF16223F),
+    accentSoft: Color(0xFF253252),
     onAccent: Colors.white,
-    success: Color(0xFF2CC46F),
-    successSoft: Color(0xFF0E271B),
-    warning: Color(0xFFF2A325),
-    warningSoft: Color(0xFF2B2010),
-    danger: Color(0xFFF2575C),
-    dangerSoft: Color(0xFF2D1416),
-    info: Color(0xFF3DBDF5),
-    infoSoft: Color(0xFF0C2533),
-    heroStart: Color(0xFF0C1630),
-    heroEnd: Color(0xFF132A55),
+    success: Color(0xFF3DCF7E),
+    successSoft: Color(0xFF1A3328),
+    warning: Color(0xFFF4AB33),
+    warningSoft: Color(0xFF3A2F1A),
+    danger: Color(0xFFF4686E),
+    dangerSoft: Color(0xFF3D2225),
+    info: Color(0xFF52C6F7),
+    infoSoft: Color(0xFF183544),
+    heroStart: Color(0xFF1F2632),
+    heroEnd: Color(0xFF283550),
     shadow: Color(0x66000000),
   );
 
@@ -124,6 +135,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
       surfaceSunken: l(surfaceSunken, other.surfaceSunken),
       border: l(border, other.border),
       borderStrong: l(borderStrong, other.borderStrong),
+      cardBorder: l(cardBorder, other.cardBorder),
       textPrimary: l(textPrimary, other.textPrimary),
       textSecondary: l(textSecondary, other.textSecondary),
       textTertiary: l(textTertiary, other.textTertiary),

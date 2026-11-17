@@ -83,7 +83,7 @@ abstract final class AppTheme {
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadius.lg),
-          side: BorderSide(color: p.border),
+          side: BorderSide(color: p.cardBorder),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
@@ -204,7 +204,7 @@ abstract final class AppTheme {
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        backgroundColor: isDark ? p.surfaceAlt : BrandColors.navy,
+        backgroundColor: isDark ? p.surfaceSunken : BrandColors.navy,
         contentTextStyle: text.bodyMedium?.copyWith(color: Colors.white),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppRadius.md)),
         insetPadding: const EdgeInsets.all(AppSpace.md),
@@ -227,7 +227,7 @@ abstract final class AppTheme {
       ),
       tooltipTheme: TooltipThemeData(
         decoration: BoxDecoration(
-          color: isDark ? p.surfaceAlt : BrandColors.navy,
+          color: isDark ? p.surfaceSunken : BrandColors.navy,
           borderRadius: BorderRadius.circular(AppRadius.sm),
         ),
         textStyle: text.labelMedium?.copyWith(color: Colors.white),
