@@ -209,4 +209,3 @@ const seedPrinters = <LabelPrinter>[
   LabelPrinter(id: 'PRN-03-QA', name: 'Quality lab', model: 'Zebra ZD421', warehouseCode: '03', address: '10.20.2.20:9100', labelSize: '100 × 50 mm', online: false),
 ];
 
-const sapServers = <String>['SAPB1-HANA-PROD', 'SAPB1-HANA-QA', 'SAPB1-SQL-TEST'];

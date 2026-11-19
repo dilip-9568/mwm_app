@@ -15,7 +15,7 @@ import '../../../core/widgets/status_badge.dart';
 import '../../../core/widgets/surfaces.dart';
 import '../../../core/widgets/workflow_scaffold.dart';
 import '../../../shared/models/app_settings.dart';
-import '../../../shared/repositories/providers.dart';
+import '../../../shared/repositories/service_layer/sl_auth_repository.dart';
 import '../../../shared/repositories/settings_repository.dart';
 import '../../../shared/state/settings_controller.dart';
 
@@ -33,6 +33,7 @@ class _ServerSettingsPageState extends ConsumerState<ServerSettingsPage> {
   late AppSettings _draft = ref.read(settingsProvider);
   late final _host = TextEditingController(text: _draft.serverHost);
   late final _url = TextEditingController(text: _draft.serviceUrl);
+  late final _companies = TextEditingController(text: _draft.companyDbs.join(', '));
   late final _prefix = TextEditingController(text: _draft.barcodePrefix);
   late final _suffix = TextEditingController(text: _draft.barcodeSuffix);
   late final _fnc1 = TextEditingController(text: _draft.fnc1Replacement);
@@ -43,7 +44,7 @@ class _ServerSettingsPageState extends ConsumerState<ServerSettingsPage> {
 
   @override
   void dispose() {
-    for (final c in [_host, _url, _prefix, _suffix, _fnc1, _preview]) {
+    for (final c in [_host, _url, _companies, _prefix, _suffix, _fnc1, _preview]) {
       c.dispose();
     }
     super.dispose();
@@ -57,8 +58,7 @@ class _ServerSettingsPageState extends ConsumerState<ServerSettingsPage> {
       _testing = true;
       _check = null;
     });
-    final result = await ref
-        .read(connectionRepositoryProvider)
+    final result = await SlConnectionRepository(_draft.trustServerCertificate)
         .test(host: _host.text, url: _url.text, sapServer: _draft.sapServer);
     if (!mounted) return;
     setState(() {
@@ -73,6 +73,7 @@ class _ServerSettingsPageState extends ConsumerState<ServerSettingsPage> {
           configured: true,
           serverHost: _host.text.trim(),
           serviceUrl: _url.text.trim(),
+          companyDbs: _parseCompanies(_companies.text),
           barcodePrefix: _prefix.text,
           barcodeSuffix: _suffix.text,
           fnc1Replacement: _fnc1.text,
@@ -89,7 +90,6 @@ class _ServerSettingsPageState extends ConsumerState<ServerSettingsPage> {
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
-    final servers = ref.watch(connectionRepositoryProvider).sapServers();
 
     final body = Form(
       key: _form,
@@ -97,12 +97,6 @@ class _ServerSettingsPageState extends ConsumerState<ServerSettingsPage> {
         padding: const EdgeInsets.fromLTRB(AppSpace.md, AppSpace.xs, AppSpace.md, AppSpace.xxl),
         children: [
           if (widget.onboarding) const _OnboardingHeader(),
-          InfoBanner(
-            title: l.demoModeTitle,
-            message: l.demoConnectivityNote,
-            tone: Tone.warning,
-            icon: Icons.science_rounded,
-          ),
           SectionHeader(title: l.settingsConnection, padding: _sectionPadding),
           AppCard(
             child: Column(
@@ -129,11 +123,21 @@ class _ServerSettingsPageState extends ConsumerState<ServerSettingsPage> {
                   onChanged: (_) => setState(() => _check = null),
                 ),
                 const SizedBox(height: AppSpace.sm),
-                DropdownButtonFormField<String>(
-                  initialValue: servers.contains(_draft.sapServer) ? _draft.sapServer : servers.first,
-                  decoration: InputDecoration(labelText: l.sapServer, prefixIcon: const Icon(Icons.storage_rounded, size: 20)),
-                  items: [for (final s in servers) DropdownMenuItem(value: s, child: Text(s))],
-                  onChanged: (v) => _set((d) => d.copyWith(sapServer: v)),
+                TextFormField(
+                  controller: _companies,
+                  decoration: InputDecoration(
+                    labelText: l.companyDatabases,
+                    helperText: l.companyDatabasesHint,
+                    prefixIcon: const Icon(Icons.storage_rounded, size: 20),
+                  ),
+                  validator: (v) => _parseCompanies(v ?? '').isEmpty ? l.fieldRequired : null,
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(l.trustCertificate, style: context.text.bodyMedium),
+                  subtitle: Text(l.trustCertificateHint, style: context.text.bodySmall),
+                  value: _draft.trustServerCertificate,
+                  onChanged: (v) => _set((d) => d.copyWith(trustServerCertificate: v)),
                 ),
                 const SizedBox(height: AppSpace.md),
                 SizedBox(
@@ -379,6 +383,9 @@ class _OnboardingHeader extends StatelessWidget {
   }
 }
 
+List<String> _parseCompanies(String text) =>
+    [for (final c in text.split(RegExp(r'[,;\s]+'))) if (c.trim().isNotEmpty) c.trim()];
+
 class _ConnectionResult extends StatelessWidget {
   const _ConnectionResult({required this.check});
   final ConnectionCheck check;
@@ -405,22 +412,20 @@ class _ConnectionResult extends StatelessWidget {
                     children: [
                       Icon(Icons.check_circle_rounded, color: p.success, size: 18),
                       const SizedBox(width: AppSpace.xs),
-                      Expanded(child: Text(l.simulatedResponseOk, style: context.text.titleSmall?.copyWith(color: p.success))),
-                      const DemoBadge(),
+                      Expanded(child: Text(l.connectionOk, style: context.text.titleSmall?.copyWith(color: p.success))),
                     ],
                   ),
                   const SizedBox(height: AppSpace.xs),
                   KeyValueRow(label: l.serviceVersion, value: check.serviceVersion ?? '-'),
-                  KeyValueRow(label: 'SAP Business One', value: check.sapVersion ?? '-'),
                   KeyValueRow(label: l.latency, value: '${check.latencyMs} ms'),
                   const SizedBox(height: 2),
-                  Text(l.noRequestMade, style: context.text.bodySmall),
+                  Text(l.connectionOkHint, style: context.text.bodySmall),
                 ],
               ),
             )
           : InfoBanner(
-              title: l.simulatedResponseFail,
-              message: l.simulatedResponseFailHint,
+              title: l.connectionFailed,
+              message: check.error ?? l.connectionFailed,
               tone: Tone.danger,
               icon: Icons.cloud_off_rounded,
             ),

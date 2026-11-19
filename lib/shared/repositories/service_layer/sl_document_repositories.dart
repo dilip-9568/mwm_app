@@ -1,0 +1,764 @@
+import '../../models/documents.dart';
+import '../../models/location.dart';
+import '../../models/transaction.dart';
+import '../document_repositories.dart';
+import 'local_activity_repository.dart';
+import 'service_layer_client.dart';
+import 'sl_inventory_repository.dart';
+import 'sl_session.dart';
+
+// Document workflows on SAP Business One Service Layer. Payload shapes were
+// verified against 10.0 FP 2111 (SBODEMOGB): bin allocations use
+// BinAbsEntry and SerialAndBatchNumbersBaseLine (-1 = no batch/serial),
+// transfers add BinActionType, base documents use BaseType/BaseEntry/BaseLine.
+
+/// Shared helpers for building and recording postings.
+class _Docs {
+  _Docs(this.session, this.activity, this.inventory);
+
+  final SlSession session;
+  final LocalActivityRepository activity;
+  final SlInventoryRepository inventory;
+
+  ServiceLayerClient get sl => session.client;
+
+  /// DocDate/TaxDate when the session fixes the posting date.
+  Json get dates {
+    final d = session.postingDate;
+    return d == null ? const {} : {'DocDate': sapDate(d), 'TaxDate': sapDate(d)};
+  }
+
+  Future<PostingResult> record(
+    SapObject object,
+    int docNum,
+    Iterable<double> quantities,
+    String summary,
+    String user,
+  ) =>
+      activity.record(
+        PostingResult(
+          object: object,
+          docNum: docNum,
+          postedAt: DateTime.now(),
+          lineCount: quantities.length,
+          quantity: quantities.fold(0, (s, q) => s + q),
+          summary: summary,
+        ),
+        user,
+      );
+
+  /// Batches, serials and bin allocations of one document line. [to] is the
+  /// receiving (or, for issues, the issuing) location; transfers pass both.
+  Future<Json> details(List<_Part> parts, {LocationRef? to, LocationRef? from, bool transfer = false}) async {
+    final md = await session.master;
+    final batches = <String, ({double qty, DateTime? expiry})>{};
+    final serials = <String>[];
+    var plain = 0.0;
+    for (final p in parts) {
+      if (p.serial != null) {
+        serials.add(p.serial!);
+      } else if (p.batch != null) {
+        final prev = batches[p.batch!];
+        batches[p.batch!] = (qty: (prev?.qty ?? 0) + p.qty, expiry: prev?.expiry ?? p.expiry);
+      } else {
+        plain += p.qty;
+      }
+    }
+    final entries = <({int baseLine, double qty})>[
+      for (final (i, b) in batches.values.indexed) (baseLine: i, qty: b.qty),
+      for (var i = 0; i < serials.length; i++) (baseLine: i, qty: 1),
+      if (plain > 0) (baseLine: -1, qty: plain),
+    ];
+    List<Json> alloc(LocationRef? loc, String? action) {
+      final abs = loc == null ? null : md.binAbs(loc.warehouseCode, loc.binCode);
+      if (abs == null) return const [];
+      return [
+        for (final e in entries)
+          {
+            'BinAbsEntry': abs,
+            'Quantity': e.qty,
+            'SerialAndBatchNumbersBaseLine': e.baseLine,
+            'BinActionType': ?action,
+          },
+      ];
+    }
+
+    return {
+      if (batches.isNotEmpty)
+        'BatchNumbers': [
+          for (final e in batches.entries)
+            {
+              'BatchNumber': e.key,
+              'Quantity': e.value.qty,
+              if (e.value.expiry != null) 'ExpiryDate': sapDate(e.value.expiry!),
+            },
+        ],
+      if (serials.isNotEmpty)
+        'SerialNumbers': [
+          for (final s in serials) {'InternalSerialNumber': s, 'Quantity': 1},
+        ],
+      if (transfer)
+        'StockTransferLinesBinAllocations': [...alloc(from, 'batFromWarehouse'), ...alloc(to, 'batToWarehouse')]
+      else
+        'DocumentLinesBinAllocations': alloc(to ?? from, null),
+    };
+  }
+
+  /// Splits [qty] of an item at [from] into batches (first expiry first)
+  /// or serials when the caller did not choose them.
+  Future<List<_Part>> allocate(String itemCode, LocationRef from, double qty) async {
+    final md = await session.master;
+    final item = md.items[itemCode];
+    if (item == null || (!item.isBatch && !item.isSerial)) return [_Part(qty)];
+    final bin = md.binManaged(from.warehouseCode) ? from.binCode : null;
+    final rows = (await inventory.stockRows(item: itemCode, whs: from.warehouseCode, withDates: true))
+        .where((r) => bin == null || r.binCode == bin)
+        .toList()
+      ..sort((a, b) => (a.expiry ?? DateTime(2100)).compareTo(b.expiry ?? DateTime(2100)));
+    final parts = <_Part>[];
+    var left = qty;
+    for (final r in rows) {
+      if (left <= 0) break;
+      if (item.isSerial) {
+        parts.add(_Part(1, serial: r.serial));
+        left -= 1;
+      } else {
+        final take = left < r.quantity ? left : r.quantity;
+        parts.add(_Part(take, batch: r.batch));
+        left -= take;
+      }
+    }
+    if (left > 1e-9) {
+      throw SapException('Not enough stock of $itemCode in ${from.label} to allocate batches or serial numbers.');
+    }
+    return parts;
+  }
+}
+
+class _Part {
+  const _Part(this.qty, {this.batch, this.serial, this.expiry});
+  final double qty;
+  final String? batch;
+  final String? serial;
+  final DateTime? expiry;
+}
+
+String sapDate(DateTime d) =>
+    '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+String _comments(Iterable<String?> parts) {
+  final s = parts.where((p) => p != null && p.trim().isNotEmpty).join(' · ');
+  return s.length > 250 ? s.substring(0, 250) : s;
+}
+
+double _num(Object? v) => (v as num?)?.toDouble() ?? 0;
+int _int(Object? v) => (v as num?)?.toInt() ?? 0;
+List<Json> _list(Object? v) => ((v as List?) ?? const []).cast<Json>();
+String _since(int days) => sapDate(DateTime.now().subtract(Duration(days: days)));
+
+// ---------------------------------------------------------------------------
+// Goods Receipt PO (OPDN) against purchase orders (OPOR)
+// ---------------------------------------------------------------------------
+
+class SlPurchaseOrderRepository implements PurchaseOrderRepository {
+  SlPurchaseOrderRepository(SlSession s, LocalActivityRepository a, SlInventoryRepository i) : _d = _Docs(s, a, i);
+  final _Docs _d;
+
+  static const _select = 'DocEntry,DocNum,CardCode,CardName,DocDate,DocDueDate,NumAtCard,DocumentLines';
+
+  @override
+  Future<List<PurchaseOrder>> openOrders() async {
+    final rows = await _d.sl.getAll('PurchaseOrders', query: {
+      r'$select': _select,
+      r'$filter': "DocumentStatus eq 'bost_Open'",
+      r'$orderby': 'DocDueDate,DocEntry',
+    });
+    final md = await _d.session.master;
+    return [
+      for (final r in rows)
+        if (_po(r, md) case final po when po.lines.isNotEmpty && po.status != PoStatus.received) po,
+    ];
+  }
+
+  @override
+  Future<PurchaseOrder> order(int docEntry) async =>
+      _po(await _d.sl.get('PurchaseOrders($docEntry)', query: {r'$select': _select}), await _d.session.master);
+
+  PurchaseOrder _po(Json j, SlMasterData md) {
+    final lines = [
+      for (final l in _list(j['DocumentLines']))
+        if (md.items.containsKey(l['ItemCode']))
+          PoLine(
+            lineNum: _int(l['LineNum']),
+            itemCode: '${l['ItemCode']}',
+            orderedQty: _num(l['Quantity']),
+            receivedQty: _num(l['Quantity']) - _num(l['RemainingOpenQuantity']),
+          ),
+    ];
+    final firstLine = _list(j['DocumentLines']).firstOrNull;
+    return PurchaseOrder(
+      docEntry: _int(j['DocEntry']),
+      docNum: _int(j['DocNum']),
+      vendor: BusinessPartner(cardCode: '${j['CardCode']}', name: '${j['CardName'] ?? ''}', city: ''),
+      docDate: parseSapDate(j['DocDate']) ?? DateTime.now(),
+      dueDate: parseSapDate(j['DocDueDate']) ?? DateTime.now(),
+      warehouseCode: '${firstLine?['WarehouseCode'] ?? ''}',
+      lines: lines,
+      vendorRef: j['NumAtCard'] as String?,
+    );
+  }
+
+  @override
+  Future<PostingResult> postReceipt(int docEntry, LocationRef destination, List<ReceiptLineInput> lines,
+      {required String user}) async {
+    final po = await order(docEntry);
+    final byLine = <int, List<_Part>>{};
+    for (final input in lines) {
+      byLine.putIfAbsent(input.lineNum, () => []).addAll(input.serials.isNotEmpty
+          ? [for (final s in input.serials) _Part(1, serial: s)]
+          : [_Part(input.quantity, batch: input.batch, expiry: input.expiry)]);
+    }
+    final docLines = <Json>[
+      for (final e in byLine.entries)
+        {
+          'BaseType': SapObject.purchaseOrder.objType,
+          'BaseEntry': docEntry,
+          'BaseLine': e.key,
+          'Quantity': e.value.fold<double>(0, (s, p) => s + p.qty),
+          'WarehouseCode': destination.warehouseCode,
+          ...await _d.details(e.value, to: destination),
+        },
+    ];
+    final res = await _d.sl.post('PurchaseDeliveryNotes', {
+      ..._d.dates,
+      'CardCode': po.vendor.cardCode,
+      'Comments': _comments(['CIT MWM', 'PO ${po.docNum}']),
+      'DocumentLines': docLines,
+    });
+    return _d.record(SapObject.goodsReceiptPo, _int(res['DocNum']), [for (final l in lines) l.quantity], po.vendor.name, user);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Pick lists (OPKL) and deliveries (ODLN)
+// ---------------------------------------------------------------------------
+
+/// Reads pick lists together with the sales orders / reserve invoices they
+/// were released from (item, warehouse and customer live there).
+class _PickLists {
+  _PickLists(this._d);
+  final _Docs _d;
+
+  Future<Json> raw(int absEntry) => _d.sl.get('PickLists($absEntry)');
+
+  Future<List<Json>> rawOpen() => _d.sl.getAll('PickLists', query: {r'$filter': "Status ne 'ps_Closed'"});
+
+  /// Base documents keyed by `objType:docEntry`.
+  Future<Map<String, Json>> bases(Iterable<Json> pickLists) async {
+    final keys = <String>{
+      for (final p in pickLists)
+        for (final l in _list(p['PickListsLines'])) '${l['BaseObjectType']}:${l['OrderEntry']}',
+    };
+    final docs = await Future.wait([
+      for (final k in keys)
+        _d.sl.get(
+          '${k.startsWith('13:') ? 'Invoices' : 'Orders'}(${k.split(':')[1]})',
+          query: {r'$select': 'DocEntry,DocNum,CardCode,CardName,Address2,DocumentLines'},
+        ),
+    ]);
+    return {for (final (i, k) in keys.indexed) k: docs[i]};
+  }
+
+  static Json? baseLine(Json pickLine, Map<String, Json> bases) {
+    final doc = bases['${pickLine['BaseObjectType']}:${pickLine['OrderEntry']}'];
+    return _list(doc?['DocumentLines']).where((l) => l['LineNum'] == pickLine['OrderRowID']).firstOrNull;
+  }
+
+  Future<PickList> toModel(Json p, Map<String, Json> bases) async {
+    final md = await _d.session.master;
+    final pickLines = _list(p['PickListsLines']);
+    final first = pickLines.firstOrNull;
+    final base = first == null ? null : bases['${first['BaseObjectType']}:${first['OrderEntry']}'];
+    final lines = <PickLine>[];
+    String? warehouse;
+    for (final l in pickLines) {
+      final bl = baseLine(l, bases);
+      if (bl == null) continue;
+      final whs = '${bl['WarehouseCode']}';
+      warehouse ??= whs;
+      final allocs = _list(l['DocumentLinesBinAllocations']);
+      final suggested = allocs.isEmpty ? null : md.binCodeByAbs[_int(allocs.first['BinAbsEntry'])];
+      final bin = md.binManaged(whs) ? suggested ?? md.warehouses[whs]?.defaultBin ?? '' : whs;
+      final picked = _num(l['PickedQuantity']);
+      final released = _num(l['PreviouslyReleasedQuantity']);
+      lines.add(PickLine(
+        lineNum: _int(l['LineNumber']),
+        itemCode: '${bl['ItemCode']}',
+        binCode: bin,
+        requiredQty: released > 0 ? released : _num(l['ReleasedQuantity']) + picked,
+        pickedQty: picked,
+        batch: _list(l['BatchNumbers']).map((b) => b['BatchNumber'] as String?).nonNulls.firstOrNull,
+        serials: [
+          for (final s in _list(l['SerialNumbers']))
+            if ((s['InternalSerialNumber'] ?? s['ManufacturerSerialNumber']) case final String v) v,
+        ],
+      ));
+    }
+    final fromInvoice = first?['BaseObjectType'] == SapObject.reserveInvoice.objType ||
+        '${first?['BaseObjectType']}' == '${SapObject.reserveInvoice.objType}';
+    return PickList(
+      absEntry: _int(p['Absoluteentry'] ?? p['AbsoluteEntry']),
+      salesOrderNum: _int(base?['DocNum']),
+      reserveInvoiceNum: fromInvoice ? _int(base?['DocNum']) : null,
+      customer: BusinessPartner(cardCode: '${base?['CardCode'] ?? ''}', name: '${base?['CardName'] ?? ''}', city: ''),
+      shipTo: '${base?['Address2'] ?? ''}'.replaceAll('\r', ', '),
+      pickDate: parseSapDate(p['PickDate']) ?? DateTime.now(),
+      warehouseCode: warehouse ?? '',
+      lines: lines,
+      delivered: p['Status'] == 'ps_Closed',
+    );
+  }
+
+  Future<List<PickList>> open() async {
+    final raws = await rawOpen();
+    final b = await bases(raws);
+    return [for (final p in raws) await toModel(p, b)];
+  }
+}
+
+class SlPickListRepository implements PickListRepository {
+  SlPickListRepository(SlSession s, LocalActivityRepository a, SlInventoryRepository i)
+      : _d = _Docs(s, a, i),
+        _p = _PickLists(_Docs(s, a, i));
+  final _Docs _d;
+  final _PickLists _p;
+
+  @override
+  Future<List<PickList>> openPickLists() async => (await _p.open())
+      .where((p) => p.status == PickStatus.released || p.status == PickStatus.partiallyPicked)
+      .toList()
+    ..sort((a, b) => a.absEntry.compareTo(b.absEntry));
+
+  @override
+  Future<PickList> pickList(int absEntry) async {
+    final raw = await _p.raw(absEntry);
+    return _p.toModel(raw, await _p.bases([raw]));
+  }
+
+  @override
+  Future<PostingResult> savePick(int absEntry, List<PickInput> picks, {required String user}) async {
+    final md = await _d.session.master;
+    final pl = await pickList(absEntry);
+    final lines = <Json>[];
+    for (final pick in picks) {
+      final line = pl.lines.firstWhere((l) => l.lineNum == pick.lineNum);
+      final from = LocationRef(pl.warehouseCode, pick.binCode.isEmpty ? null : pick.binCode);
+      final List<_Part> parts;
+      if (pick.pickedQty <= 0) {
+        parts = const [];
+      } else if (pick.serials.isNotEmpty) {
+        parts = [for (final s in pick.serials) _Part(1, serial: s)];
+      } else if (line.batch != null) {
+        parts = [_Part(pick.pickedQty, batch: line.batch)];
+      } else {
+        parts = await _d.allocate(line.itemCode, from, pick.pickedQty);
+      }
+      final details = await _d.details(parts, to: from);
+      final abs = md.binAbs(from.warehouseCode, from.binCode);
+      lines.add({
+        'LineNumber': pick.lineNum,
+        'PickedQuantity': pick.pickedQty,
+        if (abs != null)
+          'DocumentLinesBinAllocations': [
+            for (final a in _list(details['DocumentLinesBinAllocations']))
+              {...a, 'AllowNegativeQuantity': 'tNO', 'BaseLineNumber': pick.lineNum},
+          ],
+        if (details['BatchNumbers'] != null)
+          'BatchNumbers': [for (final b in _list(details['BatchNumbers'])) {...b, 'BaseLineNumber': pick.lineNum}],
+        if (details['SerialNumbers'] != null)
+          'SerialNumbers': [for (final s in _list(details['SerialNumbers'])) {...s, 'BaseLineNumber': pick.lineNum}],
+      });
+    }
+    await _d.sl.patch('PickLists($absEntry)', {'PickListsLines': lines});
+    return _d.record(SapObject.pickList, absEntry, [for (final p in picks) p.pickedQty], pl.customer.name, user);
+  }
+}
+
+class SlDeliveryRepository implements DeliveryRepository {
+  SlDeliveryRepository(SlSession s, LocalActivityRepository a, SlInventoryRepository i)
+      : _d = _Docs(s, a, i),
+        _p = _PickLists(_Docs(s, a, i));
+  final _Docs _d;
+  final _PickLists _p;
+
+  @override
+  Future<List<PickList>> deliverable() async =>
+      (await _p.open()).where((p) => !p.delivered && p.pickedTotal > 0).toList()
+        ..sort((a, b) => b.progress.compareTo(a.progress));
+
+  @override
+  Future<PostingResult> postDelivery(int absEntry, {required String user}) async {
+    final raw = await _p.raw(absEntry);
+    final bases = await _p.bases([raw]);
+    final pl = await _p.toModel(raw, bases);
+    // One delivery per customer; a pick list normally holds one.
+    final byCard = <String, List<Json>>{};
+    final quantities = <double>[];
+    for (final l in _list(raw['PickListsLines'])) {
+      final picked = _num(l['PickedQuantity']);
+      final bl = _PickLists.baseLine(l, bases);
+      if (picked <= 0 || bl == null) continue;
+      final base = bases['${l['BaseObjectType']}:${l['OrderEntry']}']!;
+      quantities.add(picked);
+      byCard.putIfAbsent('${base['CardCode']}', () => []).add({
+        'BaseType': _int(l['BaseObjectType']),
+        'BaseEntry': _int(l['OrderEntry']),
+        'BaseLine': _int(l['OrderRowID']),
+        'Quantity': picked,
+        if (_list(l['BatchNumbers']).isNotEmpty)
+          'BatchNumbers': [
+            for (final b in _list(l['BatchNumbers'])) {'BatchNumber': b['BatchNumber'], 'Quantity': b['Quantity']},
+          ],
+        if (_list(l['SerialNumbers']).isNotEmpty)
+          'SerialNumbers': [
+            for (final s in _list(l['SerialNumbers']))
+              {'InternalSerialNumber': s['InternalSerialNumber'], 'Quantity': 1},
+          ],
+        if (_list(l['DocumentLinesBinAllocations']).isNotEmpty)
+          'DocumentLinesBinAllocations': [
+            for (final a in _list(l['DocumentLinesBinAllocations']))
+              {
+                'BinAbsEntry': a['BinAbsEntry'],
+                'Quantity': a['Quantity'],
+                'SerialAndBatchNumbersBaseLine': a['SerialAndBatchNumbersBaseLine'] ?? -1,
+              },
+          ],
+      });
+    }
+    if (byCard.isEmpty) throw const SapException('Nothing has been picked on this pick list yet.');
+    var docNum = 0;
+    for (final e in byCard.entries) {
+      final res = await _d.sl.post('DeliveryNotes', {
+        ..._d.dates,
+        'CardCode': e.key,
+        'Comments': _comments(['CIT MWM', 'Pick list $absEntry']),
+        'DocumentLines': e.value,
+      });
+      docNum = _int(res['DocNum']);
+    }
+    return _d.record(SapObject.delivery, docNum, quantities, pl.customer.name, user);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Inventory transfer requests (OWTQ) and transfers based on them (OWTR)
+// ---------------------------------------------------------------------------
+
+class SlTransferRequestRepository implements TransferRequestRepository {
+  SlTransferRequestRepository(SlSession s, LocalActivityRepository a, SlInventoryRepository i) : _d = _Docs(s, a, i);
+  final _Docs _d;
+
+  static const _select = 'DocEntry,DocNum,FromWarehouse,ToWarehouse,DocDate,DueDate,Comments,StockTransferLines';
+
+  @override
+  Future<List<TransferRequest>> requests() async {
+    final rows = await _d.sl.getAll('InventoryTransferRequests', query: {
+      r'$select': _select,
+      r'$filter': "DocumentStatus eq 'bost_Open' or DocDate ge '${_since(30)}'",
+      r'$orderby': 'DocEntry desc',
+    });
+    final mine = await _createdHere();
+    final md = await _d.session.master;
+    return [for (final r in rows) _model(r, md, mine)];
+  }
+
+  @override
+  Future<TransferRequest> request(int docEntry) async => _model(
+        await _d.sl.get('InventoryTransferRequests($docEntry)', query: {r'$select': _select}),
+        await _d.session.master,
+        await _createdHere(),
+      );
+
+  Future<Set<int>> _createdHere() async => {
+        for (final a in await _d.activity.recent(limit: 200))
+          if (a.object == SapObject.transferRequest) a.docNum,
+      };
+
+  TransferRequest _model(Json j, SlMasterData md, Set<int> createdHere) => TransferRequest(
+        docEntry: _int(j['DocEntry']),
+        docNum: _int(j['DocNum']),
+        fromWarehouse: '${j['FromWarehouse'] ?? ''}',
+        toWarehouse: '${j['ToWarehouse'] ?? ''}',
+        docDate: parseSapDate(j['DocDate']) ?? DateTime.now(),
+        dueDate: parseSapDate(j['DueDate']) ?? parseSapDate(j['DocDate']) ?? DateTime.now(),
+        requester: '',
+        remarks: '${j['Comments'] ?? ''}',
+        createdOnDevice: createdHere.contains(_int(j['DocNum'])),
+        lines: [
+          for (final l in _list(j['StockTransferLines']))
+            if (md.items.containsKey(l['ItemCode']))
+              TransferRequestLine(
+                lineNum: _int(l['LineNum']),
+                itemCode: '${l['ItemCode']}',
+                quantity: _num(l['Quantity']),
+                transferredQty: _num(l['Quantity']) - _num(l['RemainingOpenQuantity']),
+              ),
+        ],
+      );
+
+  @override
+  Future<PostingResult> create(TxDraft draft, {required String user}) async {
+    final totals = <String, double>{};
+    for (final l in draft.lines) {
+      totals[l.item.code] = (totals[l.item.code] ?? 0) + l.quantity;
+    }
+    final from = draft.lines.firstOrNull?.from ?? draft.from!;
+    final to = draft.lines.firstOrNull?.to ?? draft.to!;
+    final res = await _d.sl.post('InventoryTransferRequests', {
+      ..._d.dates,
+      'FromWarehouse': from.warehouseCode,
+      'ToWarehouse': to.warehouseCode,
+      'DueDate': ?(draft.dueDate == null ? null : sapDate(draft.dueDate!)),
+      'Comments': _comments(['CIT MWM', draft.remarks]),
+      'StockTransferLines': [
+        for (final e in totals.entries)
+          {
+            'ItemCode': e.key,
+            'Quantity': e.value,
+            'FromWarehouseCode': from.warehouseCode,
+            'WarehouseCode': to.warehouseCode,
+          },
+      ],
+    });
+    return _d.record(SapObject.transferRequest, _int(res['DocNum']), totals.values,
+        '${from.warehouseCode} → ${to.warehouseCode}', user);
+  }
+
+  @override
+  Future<PostingResult> transferFromRequest(int docEntry, String destinationBin, List<RequestTransferInput> lines,
+      {required String user}) async {
+    final req = await request(docEntry);
+    final to = LocationRef(req.toWarehouse, destinationBin.isEmpty ? null : destinationBin);
+    final docLines = <Json>[];
+    for (final input in lines) {
+      final line = req.lines.firstWhere((l) => l.lineNum == input.lineNum);
+      final from = LocationRef(req.fromWarehouse, input.fromBin.isEmpty ? null : input.fromBin);
+      final parts = await _d.allocate(line.itemCode, from, input.quantity);
+      docLines.add({
+        'ItemCode': line.itemCode,
+        'Quantity': input.quantity,
+        'FromWarehouseCode': req.fromWarehouse,
+        'WarehouseCode': req.toWarehouse,
+        'BaseType': 'InventoryTransferRequest',
+        'BaseEntry': docEntry,
+        'BaseLine': input.lineNum,
+        ...await _d.details(parts, from: from, to: to, transfer: true),
+      });
+    }
+    final res = await _d.sl.post('StockTransfers', {
+      ..._d.dates,
+      'FromWarehouse': req.fromWarehouse,
+      'ToWarehouse': req.toWarehouse,
+      'Comments': _comments(['CIT MWM', 'Request ${req.docNum}']),
+      'StockTransferLines': docLines,
+    });
+    return _d.record(SapObject.stockTransfer, _int(res['DocNum']), [for (final l in lines) l.quantity],
+        'OWTQ ${req.docNum} · ${req.fromWarehouse} → ${to.label}', user);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Inventory counting (OINC) and posting the differences (OIQR)
+// ---------------------------------------------------------------------------
+
+class SlCountingRepository implements CountingRepository {
+  SlCountingRepository(SlSession s, LocalActivityRepository a, SlInventoryRepository i) : _d = _Docs(s, a, i);
+  final _Docs _d;
+
+  @override
+  Future<List<InventoryCounting>> countings() async {
+    final rows = await _d.sl.getAll('InventoryCountings', query: {
+      r'$filter': "DocumentStatus eq 'cdsOpen' or CountDate ge '${_since(30)}'",
+      r'$orderby': 'DocumentEntry desc',
+    });
+    final md = await _d.session.master;
+    return [for (final r in rows) _model(r, md)]
+      ..sort((a, b) {
+        final byStatus = a.completed == b.completed ? 0 : (a.completed ? 1 : -1);
+        return byStatus != 0 ? byStatus : b.docNum.compareTo(a.docNum);
+      });
+  }
+
+  @override
+  Future<InventoryCounting> counting(int docEntry) async =>
+      _model(await _d.sl.get('InventoryCountings($docEntry)'), await _d.session.master);
+
+  InventoryCounting _model(Json j, SlMasterData md) {
+    final lines = <CountLine>[];
+    final countedByBin = <String, bool>{};
+    String? warehouse;
+    for (final l in _list(j['InventoryCountingLines'])) {
+      if (!md.items.containsKey(l['ItemCode'])) continue;
+      final whs = '${l['WarehouseCode']}';
+      warehouse ??= whs;
+      final binEntry = _int(l['BinEntry']);
+      final bin = binEntry > 0 ? md.binCodeByAbs[binEntry] ?? whs : whs;
+      final counted = l['Counted'] == 'tYES';
+      final expected = _num(l['InWarehouseQuantity']);
+      countedByBin[bin] = (countedByBin[bin] ?? true) && counted;
+      lines.add(CountLine(
+        lineNum: _int(l['LineNumber']),
+        itemCode: '${l['ItemCode']}',
+        binCode: bin,
+        expectedQty: expected,
+        countedQty: counted ? _num(l['CountedQuantity']) : null,
+        batch: _list(l['InventoryCountingBatchNumbers']).map((b) => b['BatchNumber'] as String?).nonNulls.firstOrNull,
+        unexpected: counted && expected == 0,
+      ));
+    }
+    final docNum = _int(j['DocumentNumber']);
+    final remarks = '${j['Remarks'] ?? ''}'.trim();
+    return InventoryCounting(
+      docEntry: _int(j['DocumentEntry']),
+      docNum: docNum,
+      warehouseCode: warehouse ?? '',
+      title: remarks.isEmpty ? 'Inventory counting $docNum' : remarks,
+      countDate: parseSapDate(j['CountDate']) ?? DateTime.now(),
+      lines: lines,
+      countedBins: {for (final e in countedByBin.entries) if (e.value) e.key},
+      completed: j['DocumentStatus'] == 'cdsClosed',
+    );
+  }
+
+  @override
+  Future<void> saveBinCount(int docEntry, String binCode, Map<int, double> counts, List<CountLine> unexpected) async {
+    final md = await _d.session.master;
+    final c = await counting(docEntry);
+    final abs = md.binAbs(c.warehouseCode, binCode);
+    await _d.sl.patch('InventoryCountings($docEntry)', {
+      'InventoryCountingLines': [
+        for (final e in counts.entries) {'LineNumber': e.key, 'CountedQuantity': e.value, 'Counted': 'tYES'},
+        for (final u in unexpected)
+          {
+            'ItemCode': u.itemCode,
+            'WarehouseCode': c.warehouseCode,
+            'BinEntry': ?abs,
+            'CountedQuantity': u.countedQty ?? 0,
+            'Counted': 'tYES',
+            if (u.batch != null)
+              'InventoryCountingBatchNumbers': [
+                {'BatchNumber': u.batch, 'Quantity': u.countedQty ?? 0},
+              ],
+          },
+      ],
+    });
+  }
+
+  @override
+  Future<PostingResult> complete(int docEntry, {required String user}) async {
+    final raw = await _d.sl.get('InventoryCountings($docEntry)');
+    final c = _model(raw, await _d.session.master);
+    final variances = [
+      for (final l in _list(raw['InventoryCountingLines']))
+        if (l['Counted'] == 'tYES' && l['LineStatus'] != 'clsClosed' && _num(l['Variance']) != 0) l,
+    ];
+    if (variances.isNotEmpty) {
+      final postingLines = <Json>[];
+      for (final l in variances) {
+        // SAP needs a positive price for stock gains of items without cost.
+        final price = _num(l['Variance']) > 0 ? await _fallbackPrice('${l['ItemCode']}') : null;
+        postingLines.add({
+          'BaseType': '${SapObject.inventoryCounting.objType}',
+          'BaseEntry': docEntry,
+          'BaseLine': _int(l['LineNumber']),
+          'Price': ?price,
+        });
+      }
+      await _d.sl.post('InventoryPostings', {
+        if (_d.session.postingDate != null) 'PostingDate': sapDate(_d.session.postingDate!),
+        'Remarks': _comments(['CIT MWM', 'Counting ${c.docNum}']),
+        'InventoryPostingLines': postingLines,
+      });
+    }
+    // Posting closes the counting by itself once every line is posted;
+    // close it explicitly only when lines without variance are left open.
+    final after = await _d.sl.get('InventoryCountings($docEntry)', query: {r'$select': 'DocumentStatus'});
+    if (after['DocumentStatus'] != 'cdsClosed') await _d.sl.postNoContent('InventoryCountings($docEntry)/Close');
+    final counted = c.lines.where((l) => l.isCounted).toList();
+    return _d.record(SapObject.inventoryCounting, c.docNum, [for (final l in counted) l.countedQty!],
+        '${c.warehouseCode} · ${c.title}', user);
+  }
+
+  /// A price only for items that have no cost yet; null keeps SAP's cost.
+  Future<double?> _fallbackPrice(String itemCode) async {
+    final j = await _d.sl.get("Items('${itemCode.replaceAll("'", "''")}')", query: {r'$select': 'AvgStdPrice,ItemPrices'});
+    if (_num(j['AvgStdPrice']) > 0) return null;
+    return _list(j['ItemPrices']).map((p) => _num(p['Price'])).where((p) => p > 0).firstOrNull ?? 0.01;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Free-entry Goods Receipt (OIGN), Goods Issue (OIGE), Stock Transfer (OWTR)
+// ---------------------------------------------------------------------------
+
+class SlTransactionRepository implements TransactionRepository {
+  SlTransactionRepository(SlSession s, LocalActivityRepository a, SlInventoryRepository i) : _d = _Docs(s, a, i);
+  final _Docs _d;
+
+  @override
+  Future<PostingResult> post(TxDraft draft, {required String user}) async {
+    final docLines = <Json>[];
+    for (final l in draft.lines) {
+      final from = l.from ?? draft.from;
+      final to = l.to ?? draft.to;
+      final parts = [_Part(l.quantity, batch: l.batch, serial: l.serial, expiry: l.expiry)];
+      docLines.add(switch (draft.kind) {
+        TxKind.goodsReceipt => {
+            'ItemCode': l.item.code,
+            'Quantity': l.quantity,
+            'WarehouseCode': to!.warehouseCode,
+            ...await _d.details(parts, to: to),
+          },
+        TxKind.goodsIssue => {
+            'ItemCode': l.item.code,
+            'Quantity': l.quantity,
+            'WarehouseCode': from!.warehouseCode,
+            ...await _d.details(parts, from: from),
+          },
+        TxKind.stockTransfer => {
+            'ItemCode': l.item.code,
+            'Quantity': l.quantity,
+            'FromWarehouseCode': from!.warehouseCode,
+            'WarehouseCode': to!.warehouseCode,
+            ...await _d.details(parts, from: from, to: to, transfer: true),
+          },
+        TxKind.transferRequest => throw UnsupportedError('Transfer requests are created via TransferRequestRepository'),
+      });
+    }
+    final firstFrom = draft.lines.firstOrNull?.from ?? draft.from;
+    final firstTo = draft.lines.firstOrNull?.to ?? draft.to;
+    final comments = _comments(['CIT MWM', draft.reference, draft.reason, draft.remarks]);
+    final (path, body) = switch (draft.kind) {
+      TxKind.goodsReceipt => ('InventoryGenEntries', {..._d.dates, 'Comments': comments, 'DocumentLines': docLines}),
+      TxKind.goodsIssue => ('InventoryGenExits', {..._d.dates, 'Comments': comments, 'DocumentLines': docLines}),
+      TxKind.stockTransfer => (
+          'StockTransfers',
+          {
+            ..._d.dates,
+            'FromWarehouse': firstFrom!.warehouseCode,
+            'ToWarehouse': firstTo!.warehouseCode,
+            'Comments': comments,
+            'StockTransferLines': docLines,
+          }
+        ),
+      TxKind.transferRequest => throw UnsupportedError('Transfer requests are created via TransferRequestRepository'),
+    };
+    final res = await _d.sl.post(path, body);
+    final summary = switch (draft.kind) {
+      TxKind.goodsReceipt => draft.reference.isNotEmpty ? draft.reference : '→ ${firstTo!.label}',
+      TxKind.goodsIssue => draft.reason ?? firstFrom!.label,
+      _ => '${firstFrom!.label} → ${firstTo!.label}',
+    };
+    return _d.record(draft.kind.sapObject, _int(res['DocNum']), [for (final l in draft.lines) l.quantity], summary, user);
+  }
+}

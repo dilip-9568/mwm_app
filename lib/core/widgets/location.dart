@@ -309,6 +309,7 @@ class _LocationPickerSheetState extends ConsumerState<_LocationPickerSheet> {
       value: bins,
       data: (list) {
         final filtered = list.where((b) => _query.isEmpty || b.code.contains(_query)).toList();
+        final binless = list.length == 1 && list.first.code == list.first.warehouseCode;
         final zones = <String, List<BinLocation>>{};
         for (final b in filtered) {
           zones.putIfAbsent(b.zone, () => []).add(b);
@@ -317,19 +318,25 @@ class _LocationPickerSheetState extends ConsumerState<_LocationPickerSheet> {
           controller: scroll,
           padding: const EdgeInsets.fromLTRB(AppSpace.md, AppSpace.xs, AppSpace.md, AppSpace.xl),
           children: [
-            for (final zone in zones.entries) ...[
+            if (binless)
               Padding(
-                padding: const EdgeInsets.only(top: AppSpace.sm, bottom: AppSpace.xs),
-                child: Text(
-                  switch (zone.value.first.type) {
-                    BinType.receiving => context.l10n.zoneReceiving,
-                    BinType.shipping => context.l10n.zoneShipping,
-                    _ => context.l10n.zoneLabel(zone.key),
-                  }
-                      .toUpperCase(),
-                  style: context.text.labelSmall,
-                ),
+                padding: const EdgeInsets.symmetric(vertical: AppSpace.sm),
+                child: Text(context.l10n.binlessWarehouseHint, style: context.text.bodySmall),
               ),
+            for (final zone in zones.entries) ...[
+              if (zone.key.isNotEmpty || zone.value.first.type != BinType.storage)
+                Padding(
+                  padding: const EdgeInsets.only(top: AppSpace.sm, bottom: AppSpace.xs),
+                  child: Text(
+                    switch (zone.value.first.type) {
+                      BinType.receiving => context.l10n.zoneReceiving,
+                      BinType.shipping => context.l10n.zoneShipping,
+                      _ => context.l10n.zoneLabel(zone.key),
+                    }
+                        .toUpperCase(),
+                    style: context.text.labelSmall,
+                  ),
+                ),
               Wrap(
                 spacing: AppSpace.xs,
                 runSpacing: AppSpace.xs,
@@ -375,7 +382,12 @@ class _BinChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final short = bin.code.substring(bin.warehouseCode.length + 1);
+    // Bin codes start with the warehouse code and a separator ("05-A-01").
+    // A warehouse without bins is offered as one bin named after itself ("01").
+    final prefix = bin.warehouseCode;
+    final short = bin.code.length > prefix.length + 1 && bin.code.startsWith(prefix)
+        ? bin.code.substring(prefix.length + 1)
+        : bin.code;
     final bg = selected ? p.accent : (highlighted ? p.successSoft : p.surfaceAlt);
     final fg = selected ? Colors.white : (highlighted ? p.success : p.textPrimary);
     return Material(

@@ -46,17 +46,19 @@ class ConnectionCheck {
     required this.latencyMs,
     this.serviceVersion,
     this.sapVersion,
+    this.error,
   });
 
   final bool success;
   final int latencyMs;
   final String? serviceVersion;
   final String? sapVersion;
+
+  /// Why the test failed, e.g. a TLS or network error.
+  final String? error;
 }
 
-/// Connectivity to the CIT_EWS service.
+/// Connectivity to SAP Business One Service Layer.
 abstract interface class ConnectionRepository {
-  List<String> sapServers();
-
   Future<ConnectionCheck> test({required String host, required String url, required String sapServer});
 }

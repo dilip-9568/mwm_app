@@ -425,7 +425,7 @@ class AppLocalizationsHu extends AppLocalizations {
   String get saveAndContinue => 'Mentés és tovább';
 
   @override
-  String get serverHost => 'EWS szerver hosztnév';
+  String get serverHost => 'Szerver hosztnév';
 
   @override
   String get serviceUrl => 'Szolgáltatás URL';
@@ -739,6 +739,10 @@ class AppLocalizationsHu extends AppLocalizations {
 
   @override
   String get noBinsFound => 'Nincs egyező tárhely';
+
+  @override
+  String get binlessWarehouseHint =>
+      'Ebben a raktárban nincsenek tárhelyek. A készlet közvetlenül a raktárra könyvelődik.';
 
   @override
   String get zoneReceiving => 'Beérkezés';
@@ -1981,4 +1985,46 @@ class AppLocalizationsHu extends AppLocalizations {
 
   @override
   String get noticeScanItemLabel => 'Olvasson be cikket vagy cikkcímkét';
+
+  @override
+  String get ok => 'OK';
+
+  @override
+  String get connectionOk => 'A Service Layer elérhető';
+
+  @override
+  String get connectionOkHint =>
+      'Jelentkezzen be a cégadatbázis és a felhasználó ellenőrzéséhez.';
+
+  @override
+  String get connectionFailed => 'A kapcsolat sikertelen';
+
+  @override
+  String get companyDatabases => 'Cégadatbázisok';
+
+  @override
+  String get companyDatabasesHint =>
+      'A bejelentkezéskor felkínált adatbázisnevek, vesszővel elválasztva';
+
+  @override
+  String get trustCertificate =>
+      'A szerver saját aláírású tanúsítványának elfogadása';
+
+  @override
+  String get trustCertificateHint =>
+      'Csak ehhez a szerverhez. Kapcsolja ki, ha CA által aláírt tanúsítvány van telepítve.';
+
+  @override
+  String sapUnreachable(String message) {
+    return 'Az SAP Business One szerver nem érhető el. $message';
+  }
+
+  @override
+  String sapLoginFailed(String message) {
+    return 'Az SAP Business One elutasította a bejelentkezést: $message';
+  }
+
+  @override
+  String get postingRejectedTitle =>
+      'Az SAP Business One elutasította a könyvelést';
 }

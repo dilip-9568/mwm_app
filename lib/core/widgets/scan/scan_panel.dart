@@ -567,7 +567,7 @@ class _DemoPickerSheet extends StatelessWidget {
             child: Row(
               children: [
                 Expanded(child: Text(l.demoBarcodes, style: context.text.titleLarge)),
-                const DemoBadge(),
+                const DemoBadge(always: true),
               ],
             ),
           ),

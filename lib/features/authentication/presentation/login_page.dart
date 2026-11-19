@@ -11,6 +11,7 @@ import '../../../core/widgets/status_badge.dart';
 import '../../../core/widgets/surfaces.dart';
 import '../../../shared/models/user.dart';
 import '../../../shared/state/settings_controller.dart';
+import '../../../shared/repositories/auth_repository.dart';
 import '../application/login_controller.dart';
 
 class LoginPage extends ConsumerStatefulWidget {
@@ -72,8 +73,14 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     final companies = ref.watch(companiesProvider);
     final busy = state.busy || state.demoBusy;
 
+    // The list is re-fetched whenever settings change; keep the selection
+    // only while its database is still offered.
     companies.whenData((list) {
-      _company ??= list.firstWhere((c) => c.dbName == settings.rememberedCompany, orElse: () => list.first);
+      if (list.isEmpty) {
+        _company = null;
+      } else if (!list.contains(_company)) {
+        _company = list.firstWhere((c) => c.dbName == settings.rememberedCompany, orElse: () => list.first);
+      }
     });
 
     final card = AppCard(
@@ -90,6 +97,9 @@ class _LoginPageState extends ConsumerState<LoginPage> {
               const SizedBox(height: AppSpace.lg),
               companies.when(
                 data: (list) => DropdownButtonFormField<Company>(
+                  // initialValue is only read once; a new key re-seeds it
+                  // when the offered databases change.
+                  key: ValueKey(list.map((c) => c.dbName).join('|')),
                   initialValue: _company,
                   isExpanded: true,
                   decoration: InputDecoration(labelText: l.company, prefixIcon: const Icon(Icons.apartment_rounded, size: 20)),
@@ -143,7 +153,14 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     ? const SizedBox(width: double.infinity)
                     : Padding(
                         padding: const EdgeInsets.only(top: AppSpace.sm),
-                        child: InfoBanner(message: l.invalidCredentials, tone: Tone.danger),
+                        child: InfoBanner(
+                          message: switch (state.error!) {
+                            AuthError.invalidCredentials => l.invalidCredentials,
+                            AuthError.unreachable => l.sapUnreachable(state.message ?? ''),
+                            AuthError.server => l.sapLoginFailed(state.message ?? ''),
+                          },
+                          tone: Tone.danger,
+                        ),
                       ),
               ),
               const SizedBox(height: AppSpace.xs),

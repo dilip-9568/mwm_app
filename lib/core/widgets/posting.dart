@@ -9,6 +9,8 @@ import '../../app/theme/app_theme.dart';
 import '../../app/theme/tokens.dart';
 import '../../shared/models/documents.dart';
 import '../../shared/models/transaction.dart';
+import '../../shared/repositories/providers.dart';
+import '../../shared/repositories/service_layer/service_layer_client.dart';
 import '../../shared/validation/validators.dart';
 import '../scanner/scan_feedback.dart';
 import '../utilities/context_ext.dart';
@@ -202,13 +204,14 @@ class _TransactionReviewPageState extends State<TransactionReviewPage> {
 
   Future<void> _post() async {
     final l = context.l10n;
+    final live = ProviderScope.containerOf(context, listen: false).read(liveDataProvider);
     final ok = await showConfirmDialog(
       context,
       title: l.confirmPostTitle,
       message: widget.confirmMessage ?? l.confirmPostMessage(widget.object.label(l)),
       confirmLabel: widget.postLabel ?? l.post,
       icon: Icons.cloud_upload_rounded,
-      extra: InfoBanner(message: l.simulatedPostingNote, tone: Tone.warning, icon: Icons.science_rounded),
+      extra: live ? null : InfoBanner(message: l.simulatedPostingNote, tone: Tone.warning, icon: Icons.science_rounded),
     );
     if (!ok || !mounted) return;
     setState(() => _posting = true);
@@ -225,6 +228,19 @@ class _TransactionReviewPageState extends State<TransactionReviewPage> {
             opacity: a,
             child: ScaleTransition(scale: Tween(begin: 0.96, end: 1.0).animate(a), child: child),
           ),
+        ),
+      );
+    } on SapException catch (e) {
+      unawaited(feedback.signal(FeedbackSignal.failed));
+      if (!mounted) return;
+      setState(() => _posting = false);
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          icon: Icon(Icons.error_rounded, color: context.palette.danger),
+          title: Text(l.postingRejectedTitle),
+          content: SelectableText(e.message),
+          actions: [FilledButton(onPressed: () => Navigator.pop(context), child: Text(l.ok))],
         ),
       );
     } catch (_) {
@@ -425,8 +441,10 @@ class _PostingSuccessPageState extends State<PostingSuccessPage> with SingleTick
                               ],
                             ),
                           ),
-                          const SizedBox(height: AppSpace.md),
-                          InfoBanner(message: l.simulatedPostingNote, tone: Tone.warning, icon: Icons.science_rounded),
+                          if (!ProviderScope.containerOf(context, listen: false).read(liveDataProvider)) ...[
+                            const SizedBox(height: AppSpace.md),
+                            InfoBanner(message: l.simulatedPostingNote, tone: Tone.warning, icon: Icons.science_rounded),
+                          ],
                         ],
                       ),
                     ),

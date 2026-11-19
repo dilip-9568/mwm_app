@@ -7,6 +7,14 @@ class Company {
   final String dbName;
   final String name;
   final String country;
+
+  // Same database = same company, so a re-fetched list still matches the
+  // login dropdown's current selection.
+  @override
+  bool operator ==(Object other) => other is Company && other.dbName == dbName;
+
+  @override
+  int get hashCode => dbName.hashCode;
 }
 
 @immutable
@@ -43,8 +51,11 @@ class UserProfile {
 
 @immutable
 class Session {
-  const Session({required this.user, required this.company, required this.startedAt});
+  const Session({required this.user, required this.company, required this.startedAt, this.demo = false});
   final UserProfile user;
   final Company company;
   final DateTime startedAt;
+
+  /// Offline demo session on local sample data; no SAP connection.
+  final bool demo;
 }

@@ -9,10 +9,13 @@ import '../../../shared/state/settings_controller.dart';
 
 @immutable
 class LoginState {
-  const LoginState({this.busy = false, this.demoBusy = false, this.error});
+  const LoginState({this.busy = false, this.demoBusy = false, this.error, this.message});
   final bool busy;
   final bool demoBusy;
   final AuthError? error;
+
+  /// SAP's error text for [AuthError.server] / [AuthError.unreachable].
+  final String? message;
 }
 
 class LoginController extends Notifier<LoginState> {
@@ -35,7 +38,7 @@ class LoginController extends Notifier<LoginState> {
       state = const LoginState();
       return true;
     } on AuthException catch (e) {
-      state = LoginState(error: e.error);
+      state = LoginState(error: e.error, message: e.message);
       return false;
     }
   }

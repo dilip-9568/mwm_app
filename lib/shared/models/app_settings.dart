@@ -7,9 +7,11 @@ enum ScannerType { simulated, keyboardWedge, honeywell, zebra }
 class AppSettings {
   const AppSettings({
     this.configured = false,
-    this.serverHost = 'cit-ews.demo.local',
-    this.serviceUrl = 'https://cit-ews.demo.local/CIT_EWS/Service.svc',
-    this.sapServer = 'SAPB1-HANA-PROD',
+    this.serverHost = '103.30.154.175',
+    this.serviceUrl = 'https://103.30.154.175:50000/b1s/v1',
+    this.sapServer = 'SAP Business One Service Layer',
+    this.companyDbs = const ['SBODEMOGB'],
+    this.trustServerCertificate = true,
     this.languageCode = 'en',
     this.themeMode = ThemeMode.system,
     this.scannerType = ScannerType.simulated,
@@ -27,6 +29,14 @@ class AppSettings {
   final String serverHost;
   final String serviceUrl;
   final String sapServer;
+
+  /// Company databases offered at login (Service Layer cannot list them).
+  final List<String> companyDbs;
+
+  /// Accept the self-signed certificate Service Layer is installed with,
+  /// for the configured host only. Turn off once a CA-signed certificate
+  /// is in place.
+  final bool trustServerCertificate;
   final String languageCode;
   final ThemeMode themeMode;
   final ScannerType scannerType;
@@ -48,6 +58,8 @@ class AppSettings {
     String? serverHost,
     String? serviceUrl,
     String? sapServer,
+    List<String>? companyDbs,
+    bool? trustServerCertificate,
     String? languageCode,
     ThemeMode? themeMode,
     ScannerType? scannerType,
@@ -66,6 +78,8 @@ class AppSettings {
         serverHost: serverHost ?? this.serverHost,
         serviceUrl: serviceUrl ?? this.serviceUrl,
         sapServer: sapServer ?? this.sapServer,
+        companyDbs: companyDbs ?? this.companyDbs,
+        trustServerCertificate: trustServerCertificate ?? this.trustServerCertificate,
         languageCode: languageCode ?? this.languageCode,
         themeMode: themeMode ?? this.themeMode,
         scannerType: scannerType ?? this.scannerType,
@@ -84,6 +98,8 @@ class AppSettings {
         'serverHost': serverHost,
         'serviceUrl': serviceUrl,
         'sapServer': sapServer,
+        'companyDbs': companyDbs,
+        'trustServerCertificate': trustServerCertificate,
         'languageCode': languageCode,
         'themeMode': themeMode.name,
         'scannerType': scannerType.name,
@@ -99,12 +115,19 @@ class AppSettings {
 
   factory AppSettings.fromJson(Map<String, Object?> j) {
     const d = AppSettings();
+    // Settings saved before the Service Layer switch pointed at the retired
+    // CIT_EWS demo service; fall back to the Service Layer defaults.
+    if ('${j['serviceUrl']}'.contains('CIT_EWS')) {
+      j = {...j}..remove('serviceUrl')..remove('serverHost')..remove('sapServer');
+    }
     T pick<T>(String k, T fallback) => j[k] is T ? j[k] as T : fallback;
     return AppSettings(
       configured: pick('configured', d.configured),
       serverHost: pick('serverHost', d.serverHost),
       serviceUrl: pick('serviceUrl', d.serviceUrl),
       sapServer: pick('sapServer', d.sapServer),
+      companyDbs: j['companyDbs'] is List ? [for (final c in j['companyDbs']! as List) '$c'] : d.companyDbs,
+      trustServerCertificate: pick('trustServerCertificate', d.trustServerCertificate),
       languageCode: pick('languageCode', d.languageCode),
       themeMode: ThemeMode.values.asNameMap()[j['themeMode']] ?? d.themeMode,
       scannerType: ScannerType.values.asNameMap()[j['scannerType']] ?? d.scannerType,

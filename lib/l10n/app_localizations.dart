@@ -895,7 +895,7 @@ abstract class AppLocalizations {
   /// No description provided for @serverHost.
   ///
   /// In en, this message translates to:
-  /// **'EWS server hostname'**
+  /// **'Server hostname'**
   String get serverHost;
 
   /// No description provided for @serviceUrl.
@@ -1491,6 +1491,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No bins match'**
   String get noBinsFound;
+
+  /// No description provided for @binlessWarehouseHint.
+  ///
+  /// In en, this message translates to:
+  /// **'This warehouse has no bin locations. Stock is booked to the warehouse itself.'**
+  String get binlessWarehouseHint;
 
   /// No description provided for @zoneReceiving.
   ///
@@ -3501,6 +3507,72 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Scan an item or an item label'**
   String get noticeScanItemLabel;
+
+  /// No description provided for @ok.
+  ///
+  /// In en, this message translates to:
+  /// **'OK'**
+  String get ok;
+
+  /// No description provided for @connectionOk.
+  ///
+  /// In en, this message translates to:
+  /// **'Service Layer is reachable'**
+  String get connectionOk;
+
+  /// No description provided for @connectionOkHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign in to check the company database and user.'**
+  String get connectionOkHint;
+
+  /// No description provided for @connectionFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Connection failed'**
+  String get connectionFailed;
+
+  /// No description provided for @companyDatabases.
+  ///
+  /// In en, this message translates to:
+  /// **'Company databases'**
+  String get companyDatabases;
+
+  /// No description provided for @companyDatabasesHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Database names offered at sign-in, separated by commas'**
+  String get companyDatabasesHint;
+
+  /// No description provided for @trustCertificate.
+  ///
+  /// In en, this message translates to:
+  /// **'Trust the server\'s self-signed certificate'**
+  String get trustCertificate;
+
+  /// No description provided for @trustCertificateHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Only for this server. Turn off once a CA-signed certificate is installed.'**
+  String get trustCertificateHint;
+
+  /// No description provided for @sapUnreachable.
+  ///
+  /// In en, this message translates to:
+  /// **'The SAP Business One server is not reachable. {message}'**
+  String sapUnreachable(String message);
+
+  /// No description provided for @sapLoginFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'SAP Business One refused the sign-in: {message}'**
+  String sapLoginFailed(String message);
+
+  /// No description provided for @postingRejectedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'SAP Business One rejected the posting'**
+  String get postingRejectedTitle;
 }
 
 class _AppLocalizationsDelegate

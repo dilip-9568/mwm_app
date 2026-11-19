@@ -1,0 +1,288 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+
+import 'sl_queries.dart';
+
+/// An error returned by SAP Business One Service Layer, or a transport
+/// failure on the way to it. [message] is SAP's own text and is shown to
+/// the user as is.
+class SapException implements Exception {
+  const SapException(this.message, {this.code, this.status});
+
+  /// SAP error code, e.g. `-5002` or `301` (session timeout).
+  final int? code;
+
+  /// HTTP status, or null when the server was not reached.
+  final int? status;
+  final String message;
+
+  bool get unreachable => status == null;
+
+  @override
+  String toString() => message;
+}
+
+/// What a successful `POST /Login` returns.
+@immutable
+class SlLogin {
+  const SlLogin({required this.sessionId, required this.version, required this.timeoutMinutes});
+  final String sessionId;
+  final String version;
+  final int timeoutMinutes;
+}
+
+typedef Json = Map<String, Object?>;
+
+/// Thin client for SAP Business One Service Layer (OData v3 flavour, `/b1s/v1`).
+///
+/// Holds the `B1SESSION`/`ROUTEID` cookies of one signed-in user. The
+/// password is kept in memory only, so an expired session (Service Layer
+/// default: 30 minutes idle) is renewed transparently once per request.
+class ServiceLayerClient {
+  ServiceLayerClient({required String baseUrl, bool trustSelfSigned = false, HttpClient? http})
+      : baseUri = Uri.parse(baseUrl.endsWith('/') ? baseUrl : '$baseUrl/'),
+        _http = http ?? HttpClient() {
+    _http.connectionTimeout = const Duration(seconds: 15);
+    if (trustSelfSigned) {
+      // Service Layer ships with a self-signed certificate. Accept it for the
+      // configured host only, never for other hosts.
+      _http.badCertificateCallback = (_, host, _) => host == baseUri.host;
+    }
+  }
+
+  final Uri baseUri;
+  final HttpClient _http;
+  static const _timeout = Duration(seconds: 60);
+  static const _pageSize = 500;
+
+  String? _cookie;
+  ({String companyDb, String user, String password})? _credentials;
+  final _ensuredQueries = <String>{};
+
+  bool get signedIn => _cookie != null;
+
+  // -------------------------------------------------------------------------
+  // Session
+  // -------------------------------------------------------------------------
+
+  Future<SlLogin> login({required String companyDb, required String user, required String password}) async {
+    _cookie = null;
+    final res = await _raw('POST', 'Login', body: {'CompanyDB': companyDb, 'UserName': user, 'Password': password});
+    final cookies = <String>[
+      for (final h in res.setCookies)
+        if (h.split(';').first.contains('=')) h.split(';').first.trim(),
+    ];
+    _cookie = cookies.join('; ');
+    _credentials = (companyDb: companyDb, user: user, password: password);
+    final j = res.json!;
+    return SlLogin(
+      sessionId: '${j['SessionId']}',
+      version: '${j['Version'] ?? ''}',
+      timeoutMinutes: (j['SessionTimeout'] as num?)?.toInt() ?? 30,
+    );
+  }
+
+  Future<void> logout() async {
+    if (_cookie == null) return;
+    try {
+      await _raw('POST', 'Logout');
+    } on SapException {
+      // The session may already have expired; nothing to undo.
+    } finally {
+      _cookie = null;
+      _credentials = null;
+      _ensuredQueries.clear();
+    }
+  }
+
+  /// Checks that Service Layer answers at [baseUri] without signing in.
+  /// Any JSON reply (normally 401 "Invalid session") counts as reachable.
+  Future<int> ping() async {
+    final watch = Stopwatch()..start();
+    try {
+      await _raw('GET', '');
+    } on SapException catch (e) {
+      if (e.unreachable || e.code == null) rethrow;
+    }
+    return watch.elapsedMilliseconds;
+  }
+
+  void close() => _http.close(force: true);
+
+  // -------------------------------------------------------------------------
+  // OData
+  // -------------------------------------------------------------------------
+
+  Future<Json> get(String path, {Map<String, String>? query}) async =>
+      (await _send('GET', path, query: query)).json ?? const {};
+
+  /// Reads every page of an entity set by following `odata.nextLink`.
+  Future<List<Json>> getAll(String path, {Map<String, String>? query}) async {
+    final out = <Json>[];
+    String? next = _withQuery(path, query);
+    while (next != null) {
+      final res = await _send('GET', next, maxPageSize: _pageSize);
+      final j = res.json ?? const {};
+      out.addAll(((j['value'] as List?) ?? const []).cast<Json>());
+      final link = j['odata.nextLink'] as String?;
+      next = link?.replaceAll(' ', '%20');
+    }
+    return out;
+  }
+
+  /// Creates an entity. Returns the created entity (Service Layer default).
+  Future<Json> post(String path, Object body) async => (await _send('POST', path, body: body)).json ?? const {};
+
+  /// Calls an action or creates an entity without reading the reply.
+  Future<void> postNoContent(String path, [Object? body]) => _send('POST', path, body: body, noContent: true);
+
+  Future<void> patch(String path, Object body) => _send('PATCH', path, body: body);
+
+  /// Runs a saved query from [SlQueries], creating it on the server the
+  /// first time it is missing. [params] values are passed as strings.
+  Future<List<Json>> sql(SlQuery query, Map<String, String> params) async {
+    final body = {
+      'ParamList': [
+        for (final e in params.entries) "${e.key}='${Uri.encodeComponent(e.value.replaceAll("'", "''"))}'",
+      ].join('&'),
+    };
+    final path = "SQLQueries('${query.code}')/List";
+    Future<List<Json>> run() async {
+      final out = <Json>[];
+      String? next = path;
+      while (next != null) {
+        final res = await _send('POST', next, body: body, maxPageSize: 0);
+        final j = res.json ?? const {};
+        out.addAll(((j['value'] as List?) ?? const []).cast<Json>());
+        next = (j['odata.nextLink'] as String?)?.replaceAll(' ', '%20');
+      }
+      return out;
+    }
+
+    if (!_ensuredQueries.contains(query.code)) {
+      try {
+        await _send('GET', "SQLQueries('${query.code}')", query: {r'$select': 'SqlCode'});
+      } on SapException catch (e) {
+        if (e.status != 404) rethrow;
+        await _send('POST', 'SQLQueries', body: query.toJson(), noContent: true);
+      }
+      _ensuredQueries.add(query.code);
+    }
+    return run();
+  }
+
+  // -------------------------------------------------------------------------
+  // Transport
+  // -------------------------------------------------------------------------
+
+  String _withQuery(String path, Map<String, String>? query) {
+    if (query == null || query.isEmpty) return path;
+    final qs = [for (final e in query.entries) '${e.key}=${Uri.encodeComponent(e.value)}'].join('&');
+    return '$path${path.contains('?') ? '&' : '?'}$qs';
+  }
+
+  Future<_Response> _send(
+    String method,
+    String path, {
+    Map<String, String>? query,
+    Object? body,
+    int? maxPageSize,
+    bool noContent = false,
+  }) async {
+    final target = _withQuery(path, query);
+    try {
+      return await _raw(method, target, body: body, maxPageSize: maxPageSize, noContent: noContent);
+    } on SapException catch (e) {
+      // 301 = "Invalid session or session already timeout."
+      final expired = e.status == 401 && e.code == 301;
+      final creds = _credentials;
+      if (!expired || creds == null) rethrow;
+      await login(companyDb: creds.companyDb, user: creds.user, password: creds.password);
+      return _raw(method, target, body: body, maxPageSize: maxPageSize, noContent: noContent);
+    }
+  }
+
+  /// Service Layer handles one request per session at a time; parallel
+  /// requests on one B1SESSION were measured 40× slower (5 lists: 21 s vs
+  /// 0.5 s). Requests are therefore queued.
+  Future<void> _queue = Future.value();
+
+  Future<_Response> _raw(
+    String method,
+    String target, {
+    Object? body,
+    int? maxPageSize,
+    bool noContent = false,
+  }) {
+    final run = _queue.then((_) => _rawNow(method, target, body: body, maxPageSize: maxPageSize, noContent: noContent));
+    _queue = run.then((_) {}, onError: (_) {});
+    return run;
+  }
+
+  Future<_Response> _rawNow(
+    String method,
+    String target, {
+    Object? body,
+    int? maxPageSize,
+    bool noContent = false,
+  }) async {
+    final uri = Uri.parse('$baseUri$target');
+    try {
+      final req = await _http.openUrl(method, uri).timeout(_timeout);
+      req.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      if (_cookie != null) req.headers.set(HttpHeaders.cookieHeader, _cookie!);
+      if (maxPageSize != null) req.headers.add('Prefer', 'odata.maxpagesize=$maxPageSize');
+      if (noContent) req.headers.add('Prefer', 'return-no-content');
+      if (body != null) {
+        final bytes = utf8.encode(jsonEncode(body));
+        req.headers.contentType = ContentType.json;
+        req.contentLength = bytes.length;
+        req.add(bytes);
+      }
+      final res = await req.close().timeout(_timeout);
+      final text = await res.transform(utf8.decoder).join().timeout(_timeout);
+      final json = _tryJson(text);
+      if (res.statusCode < 200 || res.statusCode >= 300) throw _error(res.statusCode, json, text);
+      return _Response(text, json, res.headers[HttpHeaders.setCookieHeader] ?? const []);
+    } on SapException {
+      rethrow;
+    } on TimeoutException {
+      throw const SapException('Service Layer did not answer in time.');
+    } on HandshakeException catch (e) {
+      throw SapException('TLS handshake failed: ${e.message}');
+    } on IOException catch (e) {
+      throw SapException('Service Layer is not reachable: $e');
+    }
+  }
+
+  static Json? _tryJson(String text) {
+    if (text.isEmpty) return null;
+    try {
+      final v = jsonDecode(text);
+      return v is Map<String, Object?> ? v : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  static SapException _error(int status, Json? json, String text) {
+    final err = json?['error'];
+    if (err is Map) {
+      final msg = err['message'];
+      final value = msg is Map ? '${msg['value']}' : '$msg';
+      final code = err['code'];
+      return SapException(value.trim(), code: code is num ? code.toInt() : int.tryParse('$code'), status: status);
+    }
+    return SapException('Service Layer returned HTTP $status.', status: status);
+  }
+}
+
+class _Response {
+  const _Response(this.text, this.json, this.setCookies);
+  final String text;
+  final Json? json;
+  final List<String> setCookies;
+}

@@ -438,7 +438,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get saveAndContinue => 'Save and continue';
 
   @override
-  String get serverHost => 'EWS server hostname';
+  String get serverHost => 'Server hostname';
 
   @override
   String get serviceUrl => 'Service URL';
@@ -750,6 +750,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get noBinsFound => 'No bins match';
+
+  @override
+  String get binlessWarehouseHint =>
+      'This warehouse has no bin locations. Stock is booked to the warehouse itself.';
 
   @override
   String get zoneReceiving => 'Receiving';
@@ -2043,4 +2047,44 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get noticeScanItemLabel => 'Scan an item or an item label';
+
+  @override
+  String get ok => 'OK';
+
+  @override
+  String get connectionOk => 'Service Layer is reachable';
+
+  @override
+  String get connectionOkHint =>
+      'Sign in to check the company database and user.';
+
+  @override
+  String get connectionFailed => 'Connection failed';
+
+  @override
+  String get companyDatabases => 'Company databases';
+
+  @override
+  String get companyDatabasesHint =>
+      'Database names offered at sign-in, separated by commas';
+
+  @override
+  String get trustCertificate => 'Trust the server\'s self-signed certificate';
+
+  @override
+  String get trustCertificateHint =>
+      'Only for this server. Turn off once a CA-signed certificate is installed.';
+
+  @override
+  String sapUnreachable(String message) {
+    return 'The SAP Business One server is not reachable. $message';
+  }
+
+  @override
+  String sapLoginFailed(String message) {
+    return 'SAP Business One refused the sign-in: $message';
+  }
+
+  @override
+  String get postingRejectedTitle => 'SAP Business One rejected the posting';
 }

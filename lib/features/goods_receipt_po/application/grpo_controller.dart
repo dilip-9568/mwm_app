@@ -77,11 +77,19 @@ class GrpoController extends AsyncNotifier<GrpoState> {
   Future<GrpoState> build() async {
     final po = await ref.read(purchaseOrderRepositoryProvider).order(docEntry);
     final items = await ref.read(itemCatalogProvider.future);
+    final whs = (await ref.read(inventoryRepositoryProvider).warehouses())
+        .where((w) => w.code == po.warehouseCode)
+        .firstOrNull;
     return GrpoState(
       po: po,
       items: items,
       receipt: const {},
-      destination: LocationRef(po.warehouseCode, '${po.warehouseCode}-RECV'),
+      // Receive into the warehouse's default (receiving) bin. Warehouses
+      // without bins use the warehouse code, which postings ignore.
+      destination: LocationRef(
+        po.warehouseCode,
+        whs == null || whs.binManaged ? whs?.defaultBin : po.warehouseCode,
+      ),
       notice: ScanNotice(ScanTone.info, NoticeCode.ready),
     );
   }

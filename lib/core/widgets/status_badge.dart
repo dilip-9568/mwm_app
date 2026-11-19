@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/theme/app_palette.dart';
 import '../../app/theme/tokens.dart';
+import '../../shared/repositories/providers.dart';
 import '../../shared/models/documents.dart';
 import '../utilities/context_ext.dart';
 
@@ -70,12 +72,16 @@ class StatusBadge extends StatelessWidget {
 }
 
 /// Marks content as demo/simulated data.
-class DemoBadge extends StatelessWidget {
-  const DemoBadge({super.key, this.label});
+/// Marks demo data. Hidden while signed in to SAP unless [always] is set
+/// (e.g. for the simulated scanner, which stays a demo feature).
+class DemoBadge extends ConsumerWidget {
+  const DemoBadge({super.key, this.label, this.always = false});
   final String? label;
+  final bool always;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (!always && ref.watch(liveDataProvider)) return const SizedBox.shrink();
     final p = context.palette;
     return Tooltip(
       message: context.l10n.demoTooltip,

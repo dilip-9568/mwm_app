@@ -12,6 +12,7 @@ import '../../../core/widgets/device_status_icons.dart';
 import '../../../core/widgets/skeleton.dart';
 import '../../../core/widgets/status_badge.dart';
 import '../../../core/widgets/surfaces.dart';
+import '../../../shared/repositories/providers.dart';
 import '../../../shared/state/data_providers.dart';
 import '../application/dashboard_providers.dart';
 import 'widgets/activity_widgets.dart';
@@ -110,7 +111,7 @@ class _DashboardContent extends ConsumerWidget {
                       ),
                     ),
                   ),
-                  Padding(
+                  if (!ref.watch(liveDataProvider)) Padding(
                     padding: const EdgeInsets.fromLTRB(AppSpace.md, AppSpace.lg, AppSpace.md, AppSpace.xxl),
                     child: Text(
                       l.demoDataFootnote,

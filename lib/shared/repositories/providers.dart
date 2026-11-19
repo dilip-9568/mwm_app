@@ -1,28 +1,35 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/mock_data/mock_store.dart';
+import '../state/settings_controller.dart';
 import 'auth_repository.dart';
 import 'document_repositories.dart';
 import 'inventory_repository.dart';
 import 'label_print_repository.dart';
-import 'mock/mock_auth_repository.dart';
 import 'mock/mock_document_repositories.dart';
 import 'mock/mock_inventory_repository.dart';
 import 'mock/mock_label_print_repository.dart';
-import 'mock/simulated_connection_repository.dart';
+import 'service_layer/local_activity_repository.dart';
+import 'service_layer/sl_auth_repository.dart';
+import 'service_layer/sl_document_repositories.dart';
+import 'service_layer/sl_inventory_repository.dart';
+import 'service_layer/sl_session.dart';
 import 'settings_repository.dart';
 
 // ============================================================================
 // Data layer injection point.
 //
-// Every screen depends only on the repository interfaces below. To connect
-// the real CIT_EWS service later, implement the interfaces (e.g.
-// `EwsPurchaseOrderRepository`) and return them here, or override the
-// providers in `ProviderScope(overrides: [...])`. No widget changes needed.
+// Every screen depends only on the repository interfaces below. A signed-in
+// SAP session ([slSessionProvider] not null) gets the Service Layer
+// implementations; demo access keeps the offline mock store. No widget
+// knows which one it talks to.
 // ============================================================================
 
-/// Shared in-memory demo database. Remove once all repositories are real.
+/// Shared in-memory demo database for demo access.
 final mockStoreProvider = Provider<MockStore>((ref) => MockStore());
+
+/// The live Service Layer session, or null for demo mode / signed out.
+final _live = Provider<SlSession?>((ref) => ref.watch(slSessionProvider));
 
 /// Item identifiers whose GS1 container (AI 91) is not part of the item
 /// code. The legacy app loads this at login (`Info_GetIdentifiersNoContainer`);
@@ -32,32 +39,56 @@ final noContainerPrefixesProvider = Provider<List<String>>((ref) => ref.watch(mo
 final settingsRepositoryProvider =
     Provider<SettingsRepository>((ref) => PrefsSettingsRepository(ref.watch(sharedPreferencesProvider)));
 
-final connectionRepositoryProvider = Provider<ConnectionRepository>((ref) => SimulatedConnectionRepository());
+final connectionRepositoryProvider = Provider<ConnectionRepository>(
+  (ref) => SlConnectionRepository(ref.watch(settingsProvider.select((s) => s.trustServerCertificate))),
+);
 
-final authRepositoryProvider = Provider<AuthRepository>((ref) => MockAuthRepository());
+final authRepositoryProvider = Provider<AuthRepository>((ref) => SlAuthRepository(ref, ref.watch(settingsProvider)));
 
-final inventoryRepositoryProvider =
-    Provider<InventoryRepository>((ref) => MockInventoryRepository(ref.watch(mockStoreProvider)));
+final _slInventoryProvider = Provider<SlInventoryRepository?>((ref) {
+  final s = ref.watch(_live);
+  return s == null ? null : SlInventoryRepository(s);
+});
+
+final _activityLogProvider = Provider<LocalActivityRepository?>((ref) {
+  final s = ref.watch(_live);
+  return s == null ? null : LocalActivityRepository(ref.watch(sharedPreferencesProvider), companyDb: s.companyDb);
+});
+
+T _either<T>(Ref ref, T Function(SlSession s, LocalActivityRepository a, SlInventoryRepository i) live, T Function() demo) {
+  final s = ref.watch(_live);
+  if (s == null) return demo();
+  return live(s, ref.watch(_activityLogProvider)!, ref.watch(_slInventoryProvider)!);
+}
+
+final inventoryRepositoryProvider = Provider<InventoryRepository>(
+  (ref) => ref.watch(_slInventoryProvider) ?? MockInventoryRepository(ref.watch(mockStoreProvider)),
+);
 
 final labelPrintRepositoryProvider = Provider<LabelPrintRepository>((ref) => MockLabelPrintRepository());
 
-final purchaseOrderRepositoryProvider =
-    Provider<PurchaseOrderRepository>((ref) => MockPurchaseOrderRepository(ref.watch(mockStoreProvider)));
+final purchaseOrderRepositoryProvider = Provider<PurchaseOrderRepository>((ref) =>
+    _either(ref, SlPurchaseOrderRepository.new, () => MockPurchaseOrderRepository(ref.watch(mockStoreProvider))));
 
-final pickListRepositoryProvider =
-    Provider<PickListRepository>((ref) => MockPickListRepository(ref.watch(mockStoreProvider)));
+final pickListRepositoryProvider = Provider<PickListRepository>(
+    (ref) => _either(ref, SlPickListRepository.new, () => MockPickListRepository(ref.watch(mockStoreProvider))));
 
-final deliveryRepositoryProvider =
-    Provider<DeliveryRepository>((ref) => MockDeliveryRepository(ref.watch(mockStoreProvider)));
+final deliveryRepositoryProvider = Provider<DeliveryRepository>(
+    (ref) => _either(ref, SlDeliveryRepository.new, () => MockDeliveryRepository(ref.watch(mockStoreProvider))));
 
-final transferRequestRepositoryProvider =
-    Provider<TransferRequestRepository>((ref) => MockTransferRequestRepository(ref.watch(mockStoreProvider)));
+final transferRequestRepositoryProvider = Provider<TransferRequestRepository>((ref) =>
+    _either(ref, SlTransferRequestRepository.new, () => MockTransferRequestRepository(ref.watch(mockStoreProvider))));
 
-final countingRepositoryProvider =
-    Provider<CountingRepository>((ref) => MockCountingRepository(ref.watch(mockStoreProvider)));
+final countingRepositoryProvider = Provider<CountingRepository>(
+    (ref) => _either(ref, SlCountingRepository.new, () => MockCountingRepository(ref.watch(mockStoreProvider))));
 
-final transactionRepositoryProvider =
-    Provider<TransactionRepository>((ref) => MockTransactionRepository(ref.watch(mockStoreProvider)));
+final transactionRepositoryProvider = Provider<TransactionRepository>(
+    (ref) => _either(ref, SlTransactionRepository.new, () => MockTransactionRepository(ref.watch(mockStoreProvider))));
 
-final activityRepositoryProvider =
-    Provider<ActivityRepository>((ref) => MockActivityRepository(ref.watch(mockStoreProvider)));
+final activityRepositoryProvider = Provider<ActivityRepository>(
+  (ref) => ref.watch(_activityLogProvider) ?? MockActivityRepository(ref.watch(mockStoreProvider)),
+);
+
+/// True while signed in to SAP (not demo access). Screens use it only to
+/// hide "simulated" notices.
+final liveDataProvider = Provider<bool>((ref) => ref.watch(_live) != null);

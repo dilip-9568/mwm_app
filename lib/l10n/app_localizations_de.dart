@@ -438,7 +438,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get saveAndContinue => 'Speichern und weiter';
 
   @override
-  String get serverHost => 'EWS-Server-Hostname';
+  String get serverHost => 'Server-Hostname';
 
   @override
   String get serviceUrl => 'Service-URL';
@@ -753,6 +753,10 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get noBinsFound => 'Keine passenden Plätze';
+
+  @override
+  String get binlessWarehouseHint =>
+      'Dieses Lager hat keine Lagerplätze. Der Bestand wird direkt auf das Lager gebucht.';
 
   @override
   String get zoneReceiving => 'Wareneingang';
@@ -2049,4 +2053,45 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get noticeScanItemLabel => 'Artikel oder Artikeletikett scannen';
+
+  @override
+  String get ok => 'OK';
+
+  @override
+  String get connectionOk => 'Service Layer ist erreichbar';
+
+  @override
+  String get connectionOkHint =>
+      'Melden Sie sich an, um Firmendatenbank und Benutzer zu prüfen.';
+
+  @override
+  String get connectionFailed => 'Verbindung fehlgeschlagen';
+
+  @override
+  String get companyDatabases => 'Firmendatenbanken';
+
+  @override
+  String get companyDatabasesHint =>
+      'Datenbanknamen für die Anmeldung, durch Kommas getrennt';
+
+  @override
+  String get trustCertificate => 'Selbstsigniertem Serverzertifikat vertrauen';
+
+  @override
+  String get trustCertificateHint =>
+      'Nur für diesen Server. Ausschalten, sobald ein CA-signiertes Zertifikat installiert ist.';
+
+  @override
+  String sapUnreachable(String message) {
+    return 'Der SAP-Business-One-Server ist nicht erreichbar. $message';
+  }
+
+  @override
+  String sapLoginFailed(String message) {
+    return 'SAP Business One hat die Anmeldung abgelehnt: $message';
+  }
+
+  @override
+  String get postingRejectedTitle =>
+      'SAP Business One hat die Buchung abgelehnt';
 }
