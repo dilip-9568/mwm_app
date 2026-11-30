@@ -16,7 +16,7 @@ import '../../../shared/models/documents.dart';
 import '../../../shared/state/data_providers.dart';
 import '../application/grpo_controller.dart';
 
-enum _PoFilter { all, due, partial, whs01, whs02 }
+enum _PoFilter { all, due, partial }
 
 enum _PoSort { due, vendor, number }
 
@@ -42,8 +42,6 @@ class _PoListPageState extends ConsumerState<PoListPage> {
         _PoFilter.all => true,
         _PoFilter.due => po.dueDate.isBefore(endOfToday),
         _PoFilter.partial => po.status == PoStatus.partiallyReceived,
-        _PoFilter.whs01 => po.warehouseCode == '01',
-        _PoFilter.whs02 => po.warehouseCode == '02',
       };
       if (!keep) return false;
       return q.isEmpty ||
@@ -97,8 +95,6 @@ class _PoListPageState extends ConsumerState<PoListPage> {
               _PoFilter.all => l.filterAll,
               _PoFilter.due => l.filterDue,
               _PoFilter.partial => l.statusPartiallyReceived,
-              _PoFilter.whs01 => '${l.warehouse} 01',
-              _PoFilter.whs02 => '${l.warehouse} 02',
             },
           ),
           Expanded(
@@ -122,7 +118,9 @@ class _PoListPageState extends ConsumerState<PoListPage> {
                         object: SapObject.purchaseOrder,
                         docNum: po.docNum,
                         title: po.vendor.name,
-                        subtitle: '${po.vendor.cardCode} · ${po.vendor.city}${po.vendorRef == null ? '' : ' · ${po.vendorRef}'}',
+                        subtitle: [po.vendor.cardCode, po.vendor.city, po.vendorRef ?? '']
+                            .where((s) => s.isNotEmpty)
+                            .join(' · '),
                         status: StatusBadge(label: po.status.label(l), tone: po.status.tone, dot: true),
                         flags: [DueBadge(due: po.dueDate)],
                         progress: po.progress,

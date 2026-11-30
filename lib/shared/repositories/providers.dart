@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/mock_data/mock_store.dart';
 import '../state/settings_controller.dart';
 import 'auth_repository.dart';
+import 'dashboard_repository.dart';
 import 'document_repositories.dart';
 import 'inventory_repository.dart';
 import 'label_print_repository.dart';
@@ -84,6 +85,19 @@ final countingRepositoryProvider = Provider<CountingRepository>(
 
 final transactionRepositoryProvider = Provider<TransactionRepository>(
     (ref) => _either(ref, SlTransactionRepository.new, () => MockTransactionRepository(ref.watch(mockStoreProvider))));
+
+final dashboardRepositoryProvider = Provider<DashboardRepository>((ref) {
+  final s = ref.watch(_live);
+  if (s != null) return SlDashboardRepository(s, ref.watch(_slInventoryProvider)!);
+  return ListDashboardRepository(
+    orders: ref.watch(purchaseOrderRepositoryProvider),
+    pickLists: ref.watch(pickListRepositoryProvider),
+    deliveries: ref.watch(deliveryRepositoryProvider),
+    requests: ref.watch(transferRequestRepositoryProvider),
+    countings: ref.watch(countingRepositoryProvider),
+    inventory: ref.watch(inventoryRepositoryProvider),
+  );
+});
 
 final activityRepositoryProvider = Provider<ActivityRepository>(
   (ref) => ref.watch(_activityLogProvider) ?? MockActivityRepository(ref.watch(mockStoreProvider)),

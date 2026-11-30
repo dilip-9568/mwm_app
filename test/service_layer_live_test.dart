@@ -13,6 +13,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mwm_app/core/scanner/barcode_parser.dart';
+import 'package:mwm_app/shared/models/documents.dart';
 import 'package:mwm_app/shared/models/location.dart';
 import 'package:mwm_app/shared/models/scan_resolution.dart';
 import 'package:mwm_app/shared/models/transaction.dart';
@@ -56,7 +57,10 @@ void main() {
     expect(whs.map((w) => w.code), containsAll(['01', '05']));
     expect(whs.firstWhere((w) => w.code == '05').binManaged, isTrue);
     expect(whs.firstWhere((w) => w.code == '01').binManaged, isFalse);
-    expect(await inv.bins('05'), isNotEmpty);
+    final bins05 = await inv.bins('05');
+    expect(bins05, isNotEmpty);
+    expect(bins05.where((b) => b.type == BinType.receiving).map((b) => b.code), contains('05-A1-S1-L1'));
+    expect(bins05.firstWhere((b) => b.code == '05-A2-S1-L1').type, BinType.storage);
     expect((await inv.bins('01')).single.code, '01', reason: 'non-bin warehouse is one pseudo bin');
     expect((await inv.itemCatalog()).length, greaterThan(10));
 
@@ -88,11 +92,32 @@ void main() {
     final po = SlPurchaseOrderRepository(session, activity, inv);
     final orders = await po.openOrders();
     expect(orders, isNotEmpty);
-    expect((await po.order(orders.first.docEntry)).lines, isNotEmpty);
-    await SlPickListRepository(session, activity, inv).openPickLists();
-    await SlDeliveryRepository(session, activity, inv).deliverable();
-    await SlTransferRequestRepository(session, activity, inv).requests();
-    await SlCountingRepository(session, activity, inv).countings();
+    expect(orders.where((o) => o.vendor.city.isNotEmpty), isNotEmpty, reason: 'vendor city from BusinessPartners');
+    final first = await po.order(orders.first.docEntry);
+    expect(first.lines, isNotEmpty);
+    expect(first.vendor.city, orders.first.vendor.city);
+    final picks = await SlPickListRepository(session, activity, inv).openPickLists();
+    final deliverable = await SlDeliveryRepository(session, activity, inv).deliverable();
+    final requests = await SlTransferRequestRepository(session, activity, inv).requests();
+    final countings = await SlCountingRepository(session, activity, inv).countings();
+
+    // The $batch counters agree with the lists the screens show.
+    final stats = await SlDashboardRepository(session, inv).summary();
+    expect(stats.openOrders, greaterThanOrEqualTo(orders.length));
+    expect(stats.openPickLists, picks.length);
+    expect(stats.deliverable, deliverable.length);
+    expect(stats.openRequests, requests.where((r) => r.status != RequestStatus.closed).length);
+    expect(stats.openCounts, countings.where((c) => !c.completed).length);
+    expect(stats.overview.itemCount, greaterThan(10));
+
+    // A receipt above the open quantity is refused before anything is posted.
+    final line = first.lines.firstWhere((l) => l.openQty > 0);
+    await expectLater(
+      po.postReceipt(first.docEntry, LocationRef(first.warehouseCode), [
+        ReceiptLineInput(lineNum: line.lineNum, quantity: line.openQty + 1),
+      ], user: 'test'),
+      throwsA(isA<SapException>().having((e) => e.message, 'message', contains('reload it'))),
+    );
   }, skip: skip);
 
   test('postings', () async {

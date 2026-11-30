@@ -527,8 +527,9 @@ class _LineEditorSheetState extends ConsumerState<_LineEditorSheet> {
                   ),
                 ),
                 const SizedBox(width: AppSpace.sm),
+                // Equal widths: at 1:2 the Remove label ("Entfernen",
+                // "Eltávolítás") wrapped onto two lines on phone screens.
                 Expanded(
-                  flex: 2,
                   child: FilledButton.icon(
                     onPressed: () => Navigator.pop(context, _LineEdit.update(_line)),
                     icon: const Icon(Icons.check_rounded, size: 18),

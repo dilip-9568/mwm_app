@@ -46,7 +46,6 @@ class _BarcodeInfoPageState extends ConsumerState<BarcodeInfoPage> {
 
     final keys = [
       FnKey(LogicalKeyboardKey.f2, 'F2', l.fnScan, Icons.sensors_rounded, () => _scanKey.currentState?.scan()),
-      FnKey(LogicalKeyboardKey.f3, 'F3', l.chooseDemoBarcode, Icons.list_rounded, () => _scanKey.currentState?.openDemoPicker()),
       FnKey(LogicalKeyboardKey.delete, 'Del', l.clear, Icons.backspace_outlined, s.current == null ? null : ctrl.clear),
     ];
 
@@ -108,11 +107,6 @@ class _BarcodeInfoPageState extends ConsumerState<BarcodeInfoPage> {
                           icon: Icons.qr_code_2_rounded,
                           title: l.barcodeInfoEmptyTitle,
                           message: l.barcodeInfoEmptyMessage,
-                          action: OutlinedButton.icon(
-                            onPressed: () => _scanKey.currentState?.openDemoPicker(),
-                            icon: const Icon(Icons.list_rounded, size: 18),
-                            label: Text(l.chooseDemoBarcode),
-                          ),
                         )
                       : ScanResultView(key: ValueKey(s.current!.parsed.raw), result: s.current!),
                 ),

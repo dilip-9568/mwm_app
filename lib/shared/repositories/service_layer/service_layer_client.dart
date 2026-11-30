@@ -174,6 +174,46 @@ class ServiceLayerClient {
     return run();
   }
 
+  /// Runs several GETs (path plus query, as [get] takes them) in one
+  /// `$batch` request and returns each reply body as text, in order.
+  /// Throws the first failing part's error.
+  Future<List<String>> batchGet(List<(String, Map<String, String>?)> paths) async {
+    const boundary = 'mwm_batch';
+    final body = StringBuffer();
+    for (final (path, query) in paths) {
+      body.write('--$boundary\r\nContent-Type: application/http\r\nContent-Transfer-Encoding: binary\r\n\r\n'
+          'GET ${baseUri.path}${_withQuery(path, query)} HTTP/1.1\r\n\r\n');
+    }
+    body.write('--$boundary--\r\n');
+    final res = await _send('POST', r'$batch', body: body.toString(), contentType: 'multipart/mixed;boundary=$boundary');
+    final parts = parseBatch(res.text, res.boundary ?? '');
+    if (parts.length != paths.length) {
+      throw SapException('Service Layer \$batch returned ${parts.length} of ${paths.length} replies.');
+    }
+    for (final p in parts) {
+      if (p.status < 200 || p.status >= 300) throw _error(p.status, _tryJson(p.body), p.body);
+    }
+    return [for (final p in parts) p.body];
+  }
+
+  /// Splits a `multipart/mixed` `$batch` reply into HTTP status and body
+  /// per part.
+  @visibleForTesting
+  static List<({int status, String body})> parseBatch(String text, String boundary) {
+    if (boundary.isEmpty) return const [];
+    final out = <({int status, String body})>[];
+    for (final part in text.split('--$boundary').skip(1)) {
+      if (part.startsWith('--')) break;
+      final status = RegExp(r'HTTP/1\.1 (\d{3})').firstMatch(part);
+      if (status == null) continue;
+      // Part headers, blank line, status line + headers, blank line, body.
+      final rest = part.substring(status.start);
+      final bodyStart = rest.indexOf('\r\n\r\n');
+      out.add((status: int.parse(status[1]!), body: bodyStart < 0 ? '' : rest.substring(bodyStart + 4).trim()));
+    }
+    return out;
+  }
+
   // -------------------------------------------------------------------------
   // Transport
   // -------------------------------------------------------------------------
@@ -184,6 +224,7 @@ class ServiceLayerClient {
     return '$path${path.contains('?') ? '&' : '?'}$qs';
   }
 
+  /// [contentType] sends [body] as is (a String) instead of as JSON.
   Future<_Response> _send(
     String method,
     String path, {
@@ -191,17 +232,20 @@ class ServiceLayerClient {
     Object? body,
     int? maxPageSize,
     bool noContent = false,
+    String? contentType,
   }) async {
     final target = _withQuery(path, query);
+    Future<_Response> go() =>
+        _raw(method, target, body: body, maxPageSize: maxPageSize, noContent: noContent, contentType: contentType);
     try {
-      return await _raw(method, target, body: body, maxPageSize: maxPageSize, noContent: noContent);
+      return await go();
     } on SapException catch (e) {
       // 301 = "Invalid session or session already timeout."
       final expired = e.status == 401 && e.code == 301;
       final creds = _credentials;
       if (!expired || creds == null) rethrow;
       await login(companyDb: creds.companyDb, user: creds.user, password: creds.password);
-      return _raw(method, target, body: body, maxPageSize: maxPageSize, noContent: noContent);
+      return go();
     }
   }
 
@@ -216,8 +260,10 @@ class ServiceLayerClient {
     Object? body,
     int? maxPageSize,
     bool noContent = false,
+    String? contentType,
   }) {
-    final run = _queue.then((_) => _rawNow(method, target, body: body, maxPageSize: maxPageSize, noContent: noContent));
+    final run = _queue.then((_) => _rawNow(method, target,
+        body: body, maxPageSize: maxPageSize, noContent: noContent, contentType: contentType));
     _queue = run.then((_) {}, onError: (_) {});
     return run;
   }
@@ -228,6 +274,7 @@ class ServiceLayerClient {
     Object? body,
     int? maxPageSize,
     bool noContent = false,
+    String? contentType,
   }) async {
     final uri = Uri.parse('$baseUri$target');
     try {
@@ -237,8 +284,8 @@ class ServiceLayerClient {
       if (maxPageSize != null) req.headers.add('Prefer', 'odata.maxpagesize=$maxPageSize');
       if (noContent) req.headers.add('Prefer', 'return-no-content');
       if (body != null) {
-        final bytes = utf8.encode(jsonEncode(body));
-        req.headers.contentType = ContentType.json;
+        final bytes = utf8.encode(contentType == null ? jsonEncode(body) : '$body');
+        req.headers.set(HttpHeaders.contentTypeHeader, contentType ?? ContentType.json.toString());
         req.contentLength = bytes.length;
         req.add(bytes);
       }
@@ -246,7 +293,12 @@ class ServiceLayerClient {
       final text = await res.transform(utf8.decoder).join().timeout(_timeout);
       final json = _tryJson(text);
       if (res.statusCode < 200 || res.statusCode >= 300) throw _error(res.statusCode, json, text);
-      return _Response(text, json, res.headers[HttpHeaders.setCookieHeader] ?? const []);
+      return _Response(
+        text,
+        json,
+        res.headers[HttpHeaders.setCookieHeader] ?? const [],
+        boundary: res.headers.contentType?.parameters['boundary'],
+      );
     } on SapException {
       rethrow;
     } on TimeoutException {
@@ -281,8 +333,11 @@ class ServiceLayerClient {
 }
 
 class _Response {
-  const _Response(this.text, this.json, this.setCookies);
+  const _Response(this.text, this.json, this.setCookies, {this.boundary});
   final String text;
   final Json? json;
   final List<String> setCookies;
+
+  /// Multipart boundary of a `$batch` reply.
+  final String? boundary;
 }

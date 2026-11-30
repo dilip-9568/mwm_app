@@ -72,6 +72,30 @@ class SlSession {
   /// Drops cached master data, e.g. after the item catalogue changed.
   void refreshMaster() => _master = null;
 
+  final _partnerCity = <String, String>{};
+
+  /// City of each business partner (`BusinessPartners.City`), cached for
+  /// the session. Unknown partners map to ''.
+  Future<Map<String, String>> partnerCities(Iterable<String> cardCodes) async {
+    final codes = cardCodes.toSet();
+    final missing = codes.where((c) => !_partnerCity.containsKey(c)).toList();
+    // Short `or` filters keep the URL well below server limits.
+    for (var i = 0; i < missing.length; i += 20) {
+      final chunk = missing.skip(i).take(20).toList();
+      final rows = await client.getAll('BusinessPartners', query: {
+        r'$select': 'CardCode,City',
+        r'$filter': chunk.map((c) => "CardCode eq '${c.replaceAll("'", "''")}'").join(' or '),
+      });
+      for (final r in rows) {
+        _partnerCity['${r['CardCode']}'] = '${r['City'] ?? ''}'.trim();
+      }
+      for (final c in chunk) {
+        _partnerCity.putIfAbsent(c, () => '');
+      }
+    }
+    return {for (final c in codes) c: _partnerCity[c] ?? ''};
+  }
+
   Future<SlMasterData> _loadMaster() async {
     final results = await Future.wait([
       client.getAll('Warehouses', query: {
@@ -79,7 +103,7 @@ class SlSession {
         r'$filter': "Inactive eq 'tNO'",
       }),
       client.getAll('BinLocations', query: {
-        r'$select': 'AbsEntry,BinCode,Warehouse,Sublevel1',
+        r'$select': 'AbsEntry,BinCode,Warehouse,Sublevel1,ReceivingBinLocation',
         r'$filter': "Inactive eq 'tNO'",
       }),
       client.getAll('Items', query: {
@@ -97,7 +121,13 @@ class SlSession {
     for (final b in binRows) {
       final code = '${b['BinCode']}';
       binCodeByAbs[(b['AbsEntry'] as num).toInt()] = code;
-      bins[code] = BinLocation(code: code, warehouseCode: '${b['Warehouse']}', zone: '${b['Sublevel1'] ?? ''}');
+      bins[code] = BinLocation(
+        code: code,
+        warehouseCode: '${b['Warehouse']}',
+        zone: '${b['Sublevel1'] ?? ''}',
+        // SAP has no shipping or quality flag; those need a bin attribute.
+        type: b['ReceivingBinLocation'] == 'tYES' ? BinType.receiving : BinType.storage,
+      );
     }
 
     final warehouses = <String, Warehouse>{

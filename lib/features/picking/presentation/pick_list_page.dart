@@ -14,7 +14,7 @@ import '../../../core/widgets/workflow_scaffold.dart';
 import '../../../shared/models/documents.dart';
 import '../application/picking_controller.dart';
 
-enum _PickFilter { all, high, partial, whs01, whs02 }
+enum _PickFilter { all, high, partial }
 
 class PickListPage extends ConsumerStatefulWidget {
   const PickListPage({super.key});
@@ -32,8 +32,6 @@ class _PickListPageState extends ConsumerState<PickListPage> {
       _PickFilter.all => true,
       _PickFilter.high => p.priority == Priority.high,
       _PickFilter.partial => p.status == PickStatus.partiallyPicked,
-      _PickFilter.whs01 => p.warehouseCode == '01',
-      _PickFilter.whs02 => p.warehouseCode == '02',
     };
     final q = _query.trim().toLowerCase();
     return keep &&
@@ -66,8 +64,6 @@ class _PickListPageState extends ConsumerState<PickListPage> {
               _PickFilter.all => l.filterAll,
               _PickFilter.high => l.priorityHigh,
               _PickFilter.partial => l.statusPartiallyPicked,
-              _PickFilter.whs01 => '${l.warehouse} 01',
-              _PickFilter.whs02 => '${l.warehouse} 02',
             },
           ),
           Expanded(

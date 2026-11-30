@@ -281,8 +281,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                       ),
                       const SizedBox(height: AppSpace.xl),
                       card,
-                      const SizedBox(height: AppSpace.md),
-                      _ServerFooter(host: settings.serverHost, server: settings.sapServer),
                     ],
                   ),
                 ),
@@ -290,47 +288,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _ServerFooter extends StatelessWidget {
-  const _ServerFooter({required this.host, required this.server});
-  final String host;
-  final String server;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    return InkWell(
-      borderRadius: BorderRadius.circular(AppRadius.md),
-      onTap: () => context.push('/settings'),
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpace.xs),
-        child: Column(
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Container(width: 7, height: 7, decoration: BoxDecoration(color: p.warning, shape: BoxShape.circle)),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    '$host · $server',
-                    overflow: TextOverflow.ellipsis,
-                    style: context.text.bodySmall?.copyWith(fontFamily: 'monospace'),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 2),
-            Text(
-              '${context.l10n.offlineDemoMode} · v${AppInfo.version}',
-              style: context.text.bodySmall?.copyWith(color: p.textTertiary, fontSize: 11),
-            ),
-          ],
-        ),
       ),
     );
   }

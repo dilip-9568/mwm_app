@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../app/theme/app_theme.dart';
 import '../../../app/theme/tokens.dart';
 import '../../../core/mock_data/demo_barcodes.dart';
 import '../../../core/utilities/context_ext.dart';
@@ -12,7 +11,6 @@ import '../../../core/widgets/document_card.dart';
 import '../../../core/widgets/item_line_tile.dart';
 import '../../../core/widgets/location.dart';
 import '../../../core/widgets/posting.dart';
-import '../../../core/widgets/progress.dart';
 import '../../../core/widgets/quantity.dart';
 import '../../../core/widgets/scan/function_keys.dart';
 import '../../../core/widgets/scan/scan_indicator.dart';
@@ -192,17 +190,7 @@ class _PickingPageState extends ConsumerState<PickingPage> {
                   ],
                 ),
               ),
-              SliverToBoxAdapter(
-                child: current == null
-                    ? const _AllPickedCard()
-                    : _TaskCard(
-                        state: s,
-                        line: current,
-                        onChangeBin: () => _changeBin(s, current),
-                        onSkip: _ctrl.skip,
-                        onQty: () => _enterQty(s, current),
-                      ),
-              ),
+              if (current == null) const SliverToBoxAdapter(child: _AllPickedCard()),
               SliverToBoxAdapter(
                 child: ScanPanel(
                   key: _scanKey,
@@ -267,175 +255,6 @@ class _PickingPageState extends ConsumerState<PickingPage> {
                 onRemoveAll: s.pickedTotal > 0 ? _removeAll : null,
                 onRemoveSelected: current != null && s.pickedOf(current.lineNum) > 0 ? () => _removeSelected(current) : null,
               ),
-      ),
-    );
-  }
-}
-
-class _TaskCard extends StatelessWidget {
-  const _TaskCard({
-    required this.state,
-    required this.line,
-    required this.onChangeBin,
-    required this.onSkip,
-    required this.onQty,
-  });
-
-  final PickingState state;
-  final PickLine line;
-  final VoidCallback onChangeBin;
-  final VoidCallback onSkip;
-  final VoidCallback onQty;
-
-  @override
-  Widget build(BuildContext context) {
-    final l = context.l10n;
-    final p = context.palette;
-    final item = state.items[line.itemCode];
-    final bin = state.bins[line.lineNum]!;
-    final picked = state.pickedOf(line.lineNum);
-    final confirmed = state.binConfirmed;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(AppSpace.md, AppSpace.sm, AppSpace.md, 0),
-      child: AnimatedContainer(
-        duration: AppDurations.base,
-        padding: const EdgeInsets.all(AppSpace.md),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(AppRadius.lg),
-          gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [p.heroStart, p.heroEnd]),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Text(l.nextPick.toUpperCase(), style: context.text.labelSmall?.copyWith(color: Colors.white60)),
-                const SizedBox(width: AppSpace.sm),
-                Expanded(
-                  child: Align(
-                    alignment: Alignment.centerRight,
-                    child: AnimatedSwitcher(
-                      duration: AppDurations.base,
-                      child: confirmed
-                          ? Row(
-                              key: const ValueKey('ok'),
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(Icons.verified_rounded, size: 15, color: p.success),
-                                const SizedBox(width: 4),
-                                Flexible(
-                                  child: Text(
-                                    l.binConfirmedLabel,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: context.text.labelMedium?.copyWith(color: p.success),
-                                  ),
-                                ),
-                              ],
-                            )
-                          : Text(
-                              l.scanBinToConfirm,
-                              key: const ValueKey('pending'),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: context.text.labelMedium?.copyWith(color: p.warning),
-                            ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: AppSpace.xs),
-            Row(
-              children: [
-                Icon(Icons.place_rounded, color: confirmed ? p.success : Colors.white, size: 28),
-                const SizedBox(width: AppSpace.xs),
-                Expanded(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      bin,
-                      style: context.text.displaySmall?.copyWith(color: Colors.white, fontFamily: 'monospace', fontSize: 30),
-                    ),
-                  ),
-                ),
-                TextButton(
-                  onPressed: onChangeBin,
-                  style: TextButton.styleFrom(foregroundColor: Colors.white70),
-                  child: Text(l.changeBin),
-                ),
-              ],
-            ),
-            const SizedBox(height: AppSpace.sm),
-            Container(height: 1, color: Colors.white12),
-            const SizedBox(height: AppSpace.sm),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(line.itemCode, style: context.text.labelMedium?.copyWith(color: BrandColors.cyan, fontFamily: 'monospace')),
-                      Text(
-                        item?.description ?? '',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: context.text.titleMedium?.copyWith(color: Colors.white),
-                      ),
-                      if (line.batch != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 4),
-                          child: Text(
-                            '${l.batch}: ${line.batch}',
-                            style: context.text.bodySmall?.copyWith(color: Colors.white70, fontFamily: 'monospace'),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                InkWell(
-                  onTap: onQty,
-                  borderRadius: BorderRadius.circular(AppRadius.sm),
-                  child: Padding(
-                    padding: const EdgeInsets.all(4),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: [
-                        RichText(
-                          text: TextSpan(
-                            style: context.text.headlineMedium?.copyWith(color: Colors.white, fontFeatures: AppTheme.tabular),
-                            children: [
-                              TextSpan(text: Fmt.qty(picked)),
-                              TextSpan(
-                                text: ' / ${Fmt.qty(line.requiredQty)}',
-                                style: const TextStyle(color: Colors.white54, fontWeight: FontWeight.w500, fontSize: 18),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Text(item?.uom ?? '', style: context.text.bodySmall?.copyWith(color: Colors.white60)),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: AppSpace.sm),
-            ThinProgress(value: line.requiredQty == 0 ? 0 : picked / line.requiredQty, color: BrandColors.cyan, height: 4),
-            const SizedBox(height: AppSpace.xs),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton.icon(
-                onPressed: onSkip,
-                style: TextButton.styleFrom(foregroundColor: Colors.white70),
-                icon: const Icon(Icons.skip_next_rounded, size: 18),
-                label: Text(l.skipLine),
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

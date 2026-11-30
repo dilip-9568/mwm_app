@@ -45,9 +45,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get networkOffline => 'No network connection';
 
   @override
-  String get offlineDemoMode => 'Offline demo mode';
-
-  @override
   String get demoModeTitle => 'Demo mode';
 
   @override
@@ -694,37 +691,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get cameraUnavailable => 'The camera could not be started.';
 
   @override
-  String get chooseDemoBarcode => 'Choose demo barcode';
-
-  @override
-  String get demoBarcodes => 'Demo barcodes';
-
-  @override
-  String get demoBarcodesHint =>
-      'Sample codes that resolve against the local demo data. Pick one to simulate a scan.';
-
-  @override
-  String get demoKindItem => 'Item · EAN-13';
-
-  @override
-  String get demoKindGs1 => 'GS1-128';
-
-  @override
-  String get demoKindSerial => 'Serial number';
-
-  @override
-  String get demoKindPallet => 'Pallet · SSCC / NVE';
-
-  @override
-  String get demoKindBin => 'Bin location';
-
-  @override
-  String get demoKindWarehouse => 'Warehouse';
-
-  @override
-  String get demoKindInvalid => 'Invalid';
-
-  @override
   String get scanInformation => 'Scan information';
 
   @override
@@ -1360,27 +1326,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get postedTitle => 'Posted successfully';
 
   @override
-  String postedSubtitle(String document) {
-    return '$document created in the local demo data.';
-  }
-
-  @override
-  String get postedAt => 'Posted at';
-
-  @override
   String get postedBy => 'User';
 
   @override
   String get postingDate => 'Posting date';
-
-  @override
-  String get reference => 'Reference';
-
-  @override
-  String get toDashboard => 'Dashboard';
-
-  @override
-  String get continueWorking => 'Continue';
 
   @override
   String get baseDocument => 'Base document';
@@ -1478,21 +1427,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get noPickListsHint =>
       'All pick lists are picked. New lists appear when sales orders are released.';
-
-  @override
-  String get nextPick => 'Next pick';
-
-  @override
-  String get binConfirmedLabel => 'Bin confirmed';
-
-  @override
-  String get scanBinToConfirm => 'Scan bin to confirm';
-
-  @override
-  String get changeBin => 'Change';
-
-  @override
-  String get skipLine => 'Skip';
 
   @override
   String get pickLines => 'Pick lines';

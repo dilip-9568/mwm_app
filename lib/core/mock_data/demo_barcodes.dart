@@ -28,17 +28,19 @@ class DemoBarcodes {
 
   static const gs = BarcodeParser.gs;
 
-  String ean(String itemCode) => _store.items[itemCode]!.gtin;
-
+  /// Items from a live SAP company are not in the demo dataset: their demo
+  /// barcode is then the plain item code, which resolves against SAP.
   DemoBarcode item(String itemCode) {
-    final i = _store.items[itemCode]!;
+    final i = _store.items[itemCode];
+    if (i == null) return DemoBarcode(itemCode, DemoKind.item, itemCode);
     return DemoBarcode(i.gtin, DemoKind.item, '${i.code} · ${i.description}');
   }
 
   /// GS1-128 with AIM identifier `]C1`. Variable-length fields are
   /// terminated with GS where another field follows.
   DemoBarcode gs1(String itemCode, {String? batch, String? serial, DateTime? expiry, int? count}) {
-    final i = _store.items[itemCode]!;
+    final i = _store.items[itemCode];
+    if (i == null) return item(itemCode);
     final b = StringBuffer(']C1')..write('01${i.gtin.padLeft(14, '0')}');
     if (expiry != null) {
       b.write('17${(expiry.year % 100).toString().padLeft(2, '0')}'

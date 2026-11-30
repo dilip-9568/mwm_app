@@ -45,9 +45,6 @@ class AppLocalizationsDe extends AppLocalizations {
   String get networkOffline => 'Keine Netzwerkverbindung';
 
   @override
-  String get offlineDemoMode => 'Offline-Demomodus';
-
-  @override
   String get demoModeTitle => 'Demomodus';
 
   @override
@@ -697,37 +694,6 @@ class AppLocalizationsDe extends AppLocalizations {
   String get cameraUnavailable => 'Die Kamera konnte nicht gestartet werden.';
 
   @override
-  String get chooseDemoBarcode => 'Demo-Barcode wählen';
-
-  @override
-  String get demoBarcodes => 'Demo-Barcodes';
-
-  @override
-  String get demoBarcodesHint =>
-      'Beispielcodes, die in den lokalen Demodaten gefunden werden. Wählen Sie einen, um einen Scan zu simulieren.';
-
-  @override
-  String get demoKindItem => 'Artikel · EAN-13';
-
-  @override
-  String get demoKindGs1 => 'GS1-128';
-
-  @override
-  String get demoKindSerial => 'Seriennummer';
-
-  @override
-  String get demoKindPallet => 'Palette · SSCC / NVE';
-
-  @override
-  String get demoKindBin => 'Lagerplatz';
-
-  @override
-  String get demoKindWarehouse => 'Lager';
-
-  @override
-  String get demoKindInvalid => 'Ungültig';
-
-  @override
   String get scanInformation => 'Scan-Information';
 
   @override
@@ -1363,27 +1329,10 @@ class AppLocalizationsDe extends AppLocalizations {
   String get postedTitle => 'Erfolgreich gebucht';
 
   @override
-  String postedSubtitle(String document) {
-    return '$document in den lokalen Demodaten erstellt.';
-  }
-
-  @override
-  String get postedAt => 'Gebucht am';
-
-  @override
   String get postedBy => 'Benutzer';
 
   @override
   String get postingDate => 'Buchungsdatum';
-
-  @override
-  String get reference => 'Referenz';
-
-  @override
-  String get toDashboard => 'Übersicht';
-
-  @override
-  String get continueWorking => 'Weiter';
 
   @override
   String get baseDocument => 'Basisbeleg';
@@ -1482,21 +1431,6 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get noPickListsHint =>
       'Alle Picklisten sind gepickt. Neue Listen erscheinen, sobald Aufträge freigegeben werden.';
-
-  @override
-  String get nextPick => 'Nächster Pick';
-
-  @override
-  String get binConfirmedLabel => 'Platz bestätigt';
-
-  @override
-  String get scanBinToConfirm => 'Platz zur Bestätigung scannen';
-
-  @override
-  String get changeBin => 'Ändern';
-
-  @override
-  String get skipLine => 'Überspringen';
 
   @override
   String get pickLines => 'Pickzeilen';

@@ -160,12 +160,6 @@ abstract class AppLocalizations {
   /// **'No network connection'**
   String get networkOffline;
 
-  /// No description provided for @offlineDemoMode.
-  ///
-  /// In en, this message translates to:
-  /// **'Offline demo mode'**
-  String get offlineDemoMode;
-
   /// No description provided for @demoModeTitle.
   ///
   /// In en, this message translates to:
@@ -1378,66 +1372,6 @@ abstract class AppLocalizations {
   /// **'The camera could not be started.'**
   String get cameraUnavailable;
 
-  /// No description provided for @chooseDemoBarcode.
-  ///
-  /// In en, this message translates to:
-  /// **'Choose demo barcode'**
-  String get chooseDemoBarcode;
-
-  /// No description provided for @demoBarcodes.
-  ///
-  /// In en, this message translates to:
-  /// **'Demo barcodes'**
-  String get demoBarcodes;
-
-  /// No description provided for @demoBarcodesHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Sample codes that resolve against the local demo data. Pick one to simulate a scan.'**
-  String get demoBarcodesHint;
-
-  /// No description provided for @demoKindItem.
-  ///
-  /// In en, this message translates to:
-  /// **'Item · EAN-13'**
-  String get demoKindItem;
-
-  /// No description provided for @demoKindGs1.
-  ///
-  /// In en, this message translates to:
-  /// **'GS1-128'**
-  String get demoKindGs1;
-
-  /// No description provided for @demoKindSerial.
-  ///
-  /// In en, this message translates to:
-  /// **'Serial number'**
-  String get demoKindSerial;
-
-  /// No description provided for @demoKindPallet.
-  ///
-  /// In en, this message translates to:
-  /// **'Pallet · SSCC / NVE'**
-  String get demoKindPallet;
-
-  /// No description provided for @demoKindBin.
-  ///
-  /// In en, this message translates to:
-  /// **'Bin location'**
-  String get demoKindBin;
-
-  /// No description provided for @demoKindWarehouse.
-  ///
-  /// In en, this message translates to:
-  /// **'Warehouse'**
-  String get demoKindWarehouse;
-
-  /// No description provided for @demoKindInvalid.
-  ///
-  /// In en, this message translates to:
-  /// **'Invalid'**
-  String get demoKindInvalid;
-
   /// No description provided for @scanInformation.
   ///
   /// In en, this message translates to:
@@ -2380,18 +2314,6 @@ abstract class AppLocalizations {
   /// **'Posted successfully'**
   String get postedTitle;
 
-  /// No description provided for @postedSubtitle.
-  ///
-  /// In en, this message translates to:
-  /// **'{document} created in the local demo data.'**
-  String postedSubtitle(String document);
-
-  /// No description provided for @postedAt.
-  ///
-  /// In en, this message translates to:
-  /// **'Posted at'**
-  String get postedAt;
-
   /// No description provided for @postedBy.
   ///
   /// In en, this message translates to:
@@ -2403,24 +2325,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Posting date'**
   String get postingDate;
-
-  /// No description provided for @reference.
-  ///
-  /// In en, this message translates to:
-  /// **'Reference'**
-  String get reference;
-
-  /// No description provided for @toDashboard.
-  ///
-  /// In en, this message translates to:
-  /// **'Dashboard'**
-  String get toDashboard;
-
-  /// No description provided for @continueWorking.
-  ///
-  /// In en, this message translates to:
-  /// **'Continue'**
-  String get continueWorking;
 
   /// No description provided for @baseDocument.
   ///
@@ -2601,36 +2505,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'All pick lists are picked. New lists appear when sales orders are released.'**
   String get noPickListsHint;
-
-  /// No description provided for @nextPick.
-  ///
-  /// In en, this message translates to:
-  /// **'Next pick'**
-  String get nextPick;
-
-  /// No description provided for @binConfirmedLabel.
-  ///
-  /// In en, this message translates to:
-  /// **'Bin confirmed'**
-  String get binConfirmedLabel;
-
-  /// No description provided for @scanBinToConfirm.
-  ///
-  /// In en, this message translates to:
-  /// **'Scan bin to confirm'**
-  String get scanBinToConfirm;
-
-  /// No description provided for @changeBin.
-  ///
-  /// In en, this message translates to:
-  /// **'Change'**
-  String get changeBin;
-
-  /// No description provided for @skipLine.
-  ///
-  /// In en, this message translates to:
-  /// **'Skip'**
-  String get skipLine;
 
   /// No description provided for @pickLines.
   ///

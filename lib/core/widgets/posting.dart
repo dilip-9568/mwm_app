@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -169,8 +168,8 @@ class _HeroMetric extends StatelessWidget {
 /// Generic posting preview used by every workflow.
 ///
 /// Shows the summary, validation issues and lines, then runs [onPost]
-/// behind a confirmation. On success it is replaced by
-/// [PostingSuccessPage]; "New transaction" pops back to the workflow.
+/// behind a confirmation. On success it returns to the dashboard with a
+/// toast naming the created document.
 class TransactionReviewPage extends StatefulWidget {
   const TransactionReviewPage({
     super.key,
@@ -220,16 +219,14 @@ class _TransactionReviewPageState extends State<TransactionReviewPage> {
       final result = await widget.onPost();
       if (!mounted) return;
       unawaited(feedback.signal(FeedbackSignal.success));
-      await Navigator.of(context).pushReplacement(
-        PageRouteBuilder<void>(
-          transitionDuration: AppDurations.slow,
-          pageBuilder: (_, _, _) => PostingSuccessPage(result: result),
-          transitionsBuilder: (_, a, _, child) => FadeTransition(
-            opacity: a,
-            child: ScaleTransition(scale: Tween(begin: 0.96, end: 1.0).animate(a), child: child),
-          ),
-        ),
+      // The toast lives on the app-wide messenger, so it stays up on the dashboard.
+      showToast(
+        context,
+        '${l.postedTitle} · ${Fmt.doc(result.object, result.docNum)}',
+        tone: Tone.success,
+        icon: Icons.check_circle_rounded,
       );
+      context.go('/home');
     } on SapException catch (e) {
       unawaited(feedback.signal(FeedbackSignal.failed));
       if (!mounted) return;
@@ -347,181 +344,4 @@ class _PostingOverlay extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Confirmation screen after a simulated posting.
-class PostingSuccessPage extends StatefulWidget {
-  const PostingSuccessPage({super.key, required this.result});
-  final PostingResult result;
-
-  @override
-  State<PostingSuccessPage> createState() => _PostingSuccessPageState();
-}
-
-class _PostingSuccessPageState extends State<PostingSuccessPage> with SingleTickerProviderStateMixin {
-  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100))
-    ..forward();
-
-  @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    final l = context.l10n;
-    final r = widget.result;
-    final fade = CurvedAnimation(parent: _c, curve: const Interval(0.45, 1, curve: Curves.easeOut));
-    return Scaffold(
-      body: Container(
-        decoration: BoxDecoration(
-          gradient: RadialGradient(
-            center: const Alignment(0, -0.55),
-            radius: 1.1,
-            colors: [p.success.withValues(alpha: 0.12), p.background],
-          ),
-        ),
-        child: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 480),
-              child: Padding(
-                padding: const EdgeInsets.all(AppSpace.lg),
-                child: Column(
-                  children: [
-                    const Spacer(),
-                    SizedBox(
-                      width: 104,
-                      height: 104,
-                      child: AnimatedBuilder(
-                        animation: _c,
-                        builder: (_, _) => CustomPaint(painter: _CheckPainter(_c.value, p.success)),
-                      ),
-                    ),
-                    const SizedBox(height: AppSpace.lg),
-                    FadeTransition(
-                      opacity: fade,
-                      child: Column(
-                        children: [
-                          Text(l.postedTitle, style: context.text.headlineSmall, textAlign: TextAlign.center),
-                          const SizedBox(height: AppSpace.xs),
-                          Text(l.postedSubtitle(r.object.label(l)), style: context.text.bodyMedium?.copyWith(color: p.textSecondary), textAlign: TextAlign.center),
-                          const SizedBox(height: AppSpace.lg),
-                          AppCard(
-                            child: Column(
-                              children: [
-                                Row(
-                                  children: [
-                                    IconTile(icon: r.object.icon, tone: Tone.success),
-                                    const SizedBox(width: AppSpace.sm),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          Text(r.object.label(l), style: context.text.bodySmall),
-                                          Text(
-                                            Fmt.doc(r.object, r.docNum),
-                                            style: context.text.titleLarge?.copyWith(fontFamily: 'monospace'),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    const DemoBadge(),
-                                  ],
-                                ),
-                                const SizedBox(height: AppSpace.sm),
-                                const Divider(),
-                                const SizedBox(height: AppSpace.xxs),
-                                KeyValueRow(label: l.postedAt, value: Fmt.dateTime(r.postedAt)),
-                                KeyValueRow(label: l.lines, value: '${r.lineCount}'),
-                                KeyValueRow(label: l.totalQuantity, value: Fmt.qty(r.quantity)),
-                                if (r.summary.isNotEmpty) KeyValueRow(label: l.reference, value: r.summary),
-                              ],
-                            ),
-                          ),
-                          if (!ProviderScope.containerOf(context, listen: false).read(liveDataProvider)) ...[
-                            const SizedBox(height: AppSpace.md),
-                            InfoBanner(message: l.simulatedPostingNote, tone: Tone.warning, icon: Icons.science_rounded),
-                          ],
-                        ],
-                      ),
-                    ),
-                    const Spacer(),
-                    FadeTransition(
-                      opacity: fade,
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: OutlinedButton.icon(
-                              onPressed: () => context.go('/home'),
-                              icon: const Icon(Icons.dashboard_rounded, size: 18),
-                              label: Text(l.toDashboard),
-                            ),
-                          ),
-                          const SizedBox(width: AppSpace.sm),
-                          Expanded(
-                            child: FilledButton.icon(
-                              onPressed: () => Navigator.of(context).pop(),
-                              icon: const Icon(Icons.add_rounded, size: 18),
-                              label: Text(l.continueWorking),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _CheckPainter extends CustomPainter {
-  _CheckPainter(this.t, this.color);
-  final double t;
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final c = size.center(Offset.zero);
-    final r = size.width / 2;
-    final circleT = Curves.easeOutCubic.transform((t / 0.55).clamp(0, 1));
-    final checkT = Curves.easeOutCubic.transform(((t - 0.4) / 0.45).clamp(0, 1));
-    canvas.drawCircle(c, r * (0.85 + 0.15 * circleT), Paint()..color = color.withValues(alpha: 0.12 * circleT));
-    canvas.drawCircle(c, r * 0.72 * circleT, Paint()..color = color);
-    canvas.drawArc(
-      Rect.fromCircle(center: c, radius: r * 0.92),
-      -pi / 2,
-      2 * pi * circleT,
-      false,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2
-        ..color = color.withValues(alpha: 0.35),
-    );
-    if (checkT <= 0) return;
-    final path = Path()
-      ..moveTo(c.dx - r * 0.3, c.dy + r * 0.02)
-      ..lineTo(c.dx - r * 0.08, c.dy + r * 0.24)
-      ..lineTo(c.dx + r * 0.32, c.dy - r * 0.2);
-    final metric = path.computeMetrics().first;
-    canvas.drawPath(
-      metric.extractPath(0, metric.length * checkT),
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = r * 0.12
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round
-        ..color = Colors.white,
-    );
-  }
-
-  @override
-  bool shouldRepaint(_CheckPainter old) => old.t != t || old.color != color;
 }

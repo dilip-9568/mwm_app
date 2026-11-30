@@ -45,9 +45,6 @@ class AppLocalizationsHu extends AppLocalizations {
   String get networkOffline => 'Nincs hálózati kapcsolat';
 
   @override
-  String get offlineDemoMode => 'Offline demó mód';
-
-  @override
   String get demoModeTitle => 'Demó mód';
 
   @override
@@ -683,37 +680,6 @@ class AppLocalizationsHu extends AppLocalizations {
   String get cameraUnavailable => 'A kamerát nem sikerült elindítani.';
 
   @override
-  String get chooseDemoBarcode => 'Demó vonalkód választása';
-
-  @override
-  String get demoBarcodes => 'Demó vonalkódok';
-
-  @override
-  String get demoBarcodesHint =>
-      'A helyi demóadatokban szereplő mintakódok. Válasszon egyet a szkennelés szimulálásához.';
-
-  @override
-  String get demoKindItem => 'Cikk · EAN-13';
-
-  @override
-  String get demoKindGs1 => 'GS1-128';
-
-  @override
-  String get demoKindSerial => 'Sorozatszám';
-
-  @override
-  String get demoKindPallet => 'Raklap · SSCC / NVE';
-
-  @override
-  String get demoKindBin => 'Tárhely';
-
-  @override
-  String get demoKindWarehouse => 'Raktár';
-
-  @override
-  String get demoKindInvalid => 'Érvénytelen';
-
-  @override
   String get scanInformation => 'Szkennelési információ';
 
   @override
@@ -1330,27 +1296,10 @@ class AppLocalizationsHu extends AppLocalizations {
   String get postedTitle => 'Sikeres könyvelés';
 
   @override
-  String postedSubtitle(String document) {
-    return '$document létrejött a helyi demóadatokban.';
-  }
-
-  @override
-  String get postedAt => 'Könyvelve';
-
-  @override
   String get postedBy => 'Felhasználó';
 
   @override
   String get postingDate => 'Könyvelési dátum';
-
-  @override
-  String get reference => 'Hivatkozás';
-
-  @override
-  String get toDashboard => 'Áttekintés';
-
-  @override
-  String get continueWorking => 'Tovább';
 
   @override
   String get baseDocument => 'Alapbizonylat';
@@ -1449,21 +1398,6 @@ class AppLocalizationsHu extends AppLocalizations {
   @override
   String get noPickListsHint =>
       'Minden lista kiszedve. Új listák a vevői rendelések kiadásával jelennek meg.';
-
-  @override
-  String get nextPick => 'Következő szedés';
-
-  @override
-  String get binConfirmedLabel => 'Tárhely megerősítve';
-
-  @override
-  String get scanBinToConfirm => 'Szkennelje a tárhelyet';
-
-  @override
-  String get changeBin => 'Módosít';
-
-  @override
-  String get skipLine => 'Kihagy';
 
   @override
   String get pickLines => 'Szedési sorok';

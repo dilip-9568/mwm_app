@@ -180,7 +180,9 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Post'));
     await tester.pump(const Duration(seconds: 2));
     await _settle(tester);
-    expect(find.text('Posted successfully'), findsOneWidget);
+    // Posting returns straight to the dashboard with a toast naming the document.
+    expect(find.textContaining('Posted successfully'), findsOneWidget);
+    expect(router.routerDelegate.currentConfiguration.uri.path, '/home');
     expect(tester.takeException(), isNull);
   });
 

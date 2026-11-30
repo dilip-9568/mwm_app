@@ -13,7 +13,6 @@ import '../../../shared/repositories/providers.dart';
 import '../../../shared/state/settings_controller.dart';
 import '../../../shared/widgets/scan_result_view.dart';
 import '../../mock_data/demo_barcodes.dart';
-import '../../scanner/barcode_parser.dart';
 import '../../scanner/info_scan.dart';
 import '../../scanner/scan_feedback.dart';
 import '../../scanner/scan_notice.dart';
@@ -149,16 +148,6 @@ class ScanPanelState extends ConsumerState<ScanPanel> with TickerProviderStateMi
     final code = codes[_demoIndex % codes.length];
     _demoIndex++;
     ref.read(scannerServiceProvider).submit(code);
-  }
-
-  Future<void> openDemoPicker() async {
-    final code = await showModalBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (_) => _DemoPickerSheet(barcodes: widget.demoBarcodes),
-    );
-    if (code != null) ref.read(scannerServiceProvider).submit(code);
   }
 
   Future<void> _handle(String raw) async {
@@ -301,7 +290,6 @@ class ScanPanelState extends ConsumerState<ScanPanel> with TickerProviderStateMi
                   mode: _mode,
                   cameraOpen: _camera,
                   onTap: _busy ? null : scan,
-                  onMore: _busy ? null : openDemoPicker,
                 ),
               ],
             ),
@@ -406,7 +394,6 @@ class _DemoScanButton extends StatelessWidget {
     required this.mode,
     required this.cameraOpen,
     required this.onTap,
-    required this.onMore,
   });
   final bool busy;
 
@@ -414,7 +401,6 @@ class _DemoScanButton extends StatelessWidget {
   final _ScanMode mode;
   final bool cameraOpen;
   final VoidCallback? onTap;
-  final VoidCallback? onMore;
 
   @override
   Widget build(BuildContext context) {
@@ -438,8 +424,7 @@ class _DemoScanButton extends StatelessWidget {
             },
             child: InkWell(
               onTap: onTap,
-              onLongPress: onMore,
-              borderRadius: const BorderRadius.horizontal(left: Radius.circular(AppRadius.md)),
+              borderRadius: BorderRadius.circular(AppRadius.md),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: AppSpace.sm),
                 child: Row(
@@ -457,19 +442,6 @@ class _DemoScanButton extends StatelessWidget {
                     Text(l.scan, style: context.text.labelLarge?.copyWith(color: Colors.white)),
                   ],
                 ),
-              ),
-            ),
-          ),
-          Container(width: 1, height: 26, color: Colors.white24),
-          Tooltip(
-            message: l.chooseDemoBarcode,
-            child: InkWell(
-              onTap: onMore,
-              borderRadius: const BorderRadius.horizontal(right: Radius.circular(AppRadius.md)),
-              child: const SizedBox(
-                width: 30,
-                height: 50,
-                child: Icon(Icons.expand_more_rounded, color: Colors.white, size: 20),
               ),
             ),
           ),
@@ -541,103 +513,5 @@ class _NoticeLine extends StatelessWidget {
               ),
             ),
     );
-  }
-}
-
-class _DemoPickerSheet extends StatelessWidget {
-  const _DemoPickerSheet({required this.barcodes});
-  final List<DemoBarcode> barcodes;
-
-  static const _parser = BarcodeParser();
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    final l = context.l10n;
-    return DraggableScrollableSheet(
-      expand: false,
-      initialChildSize: 0.7,
-      maxChildSize: 0.95,
-      builder: (context, scroll) => ListView(
-        controller: scroll,
-        padding: const EdgeInsets.fromLTRB(AppSpace.md, 0, AppSpace.md, AppSpace.xl),
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpace.xs),
-            child: Row(
-              children: [
-                Expanded(child: Text(l.demoBarcodes, style: context.text.titleLarge)),
-                const DemoBadge(always: true),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(AppSpace.xs, AppSpace.xxs, AppSpace.xs, AppSpace.md),
-            child: Text(l.demoBarcodesHint, style: context.text.bodySmall),
-          ),
-          for (final b in barcodes)
-            Padding(
-              padding: const EdgeInsets.only(bottom: AppSpace.xs),
-              child: Material(
-                color: p.surfaceAlt,
-                borderRadius: BorderRadius.circular(AppRadius.md),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(AppRadius.md),
-                  onTap: () => Navigator.pop(context, b.code),
-                  child: Padding(
-                    padding: const EdgeInsets.all(AppSpace.sm),
-                    child: Row(
-                      children: [
-                        Icon(_icon(b.kind), color: b.kind == DemoKind.invalid ? p.danger : p.accent, size: 22),
-                        const SizedBox(width: AppSpace.sm),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(_kindLabel(context, b.kind), style: context.text.labelSmall),
-                              Text(b.label, style: context.text.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
-                              Text(
-                                _parser.parse(b.code).humanReadable,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: context.text.bodySmall?.copyWith(fontFamily: 'monospace', fontSize: 11),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Icon(Icons.north_east_rounded, size: 16, color: p.textTertiary),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  static IconData _icon(DemoKind k) => switch (k) {
-        DemoKind.item => Icons.barcode_reader,
-        DemoKind.gs1 => Icons.view_week_rounded,
-        DemoKind.serial => Icons.tag_rounded,
-        DemoKind.pallet => Icons.pallet,
-        DemoKind.bin => Icons.grid_view_rounded,
-        DemoKind.warehouse => Icons.warehouse_rounded,
-        DemoKind.invalid => Icons.block_rounded,
-      };
-
-  static String _kindLabel(BuildContext context, DemoKind k) {
-    final l = context.l10n;
-    return switch (k) {
-      DemoKind.item => l.demoKindItem,
-      DemoKind.gs1 => l.demoKindGs1,
-      DemoKind.serial => l.demoKindSerial,
-      DemoKind.pallet => l.demoKindPallet,
-      DemoKind.bin => l.demoKindBin,
-      DemoKind.warehouse => l.demoKindWarehouse,
-      DemoKind.invalid => l.demoKindInvalid,
-    }
-        .toUpperCase();
   }
 }

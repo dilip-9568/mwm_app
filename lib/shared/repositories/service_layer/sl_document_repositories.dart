@@ -1,6 +1,7 @@
 import '../../models/documents.dart';
 import '../../models/location.dart';
 import '../../models/transaction.dart';
+import '../dashboard_repository.dart';
 import '../document_repositories.dart';
 import 'local_activity_repository.dart';
 import 'service_layer_client.dart';
@@ -152,6 +153,7 @@ String _comments(Iterable<String?> parts) {
 }
 
 double _num(Object? v) => (v as num?)?.toDouble() ?? 0;
+String _qty(double v) => v == v.roundToDouble() ? v.toInt().toString() : '$v';
 int _int(Object? v) => (v as num?)?.toInt() ?? 0;
 List<Json> _list(Object? v) => ((v as List?) ?? const []).cast<Json>();
 String _since(int days) => sapDate(DateTime.now().subtract(Duration(days: days)));
@@ -174,17 +176,20 @@ class SlPurchaseOrderRepository implements PurchaseOrderRepository {
       r'$orderby': 'DocDueDate,DocEntry',
     });
     final md = await _d.session.master;
+    final cities = await _d.session.partnerCities(rows.map((r) => '${r['CardCode']}'));
     return [
       for (final r in rows)
-        if (_po(r, md) case final po when po.lines.isNotEmpty && po.status != PoStatus.received) po,
+        if (_po(r, md, cities) case final po when po.lines.isNotEmpty && po.status != PoStatus.received) po,
     ];
   }
 
   @override
-  Future<PurchaseOrder> order(int docEntry) async =>
-      _po(await _d.sl.get('PurchaseOrders($docEntry)', query: {r'$select': _select}), await _d.session.master);
+  Future<PurchaseOrder> order(int docEntry) async {
+    final j = await _d.sl.get('PurchaseOrders($docEntry)', query: {r'$select': _select});
+    return _po(j, await _d.session.master, await _d.session.partnerCities(['${j['CardCode']}']));
+  }
 
-  PurchaseOrder _po(Json j, SlMasterData md) {
+  PurchaseOrder _po(Json j, SlMasterData md, Map<String, String> cities) {
     final lines = [
       for (final l in _list(j['DocumentLines']))
         if (md.items.containsKey(l['ItemCode']))
@@ -199,7 +204,11 @@ class SlPurchaseOrderRepository implements PurchaseOrderRepository {
     return PurchaseOrder(
       docEntry: _int(j['DocEntry']),
       docNum: _int(j['DocNum']),
-      vendor: BusinessPartner(cardCode: '${j['CardCode']}', name: '${j['CardName'] ?? ''}', city: ''),
+      vendor: BusinessPartner(
+        cardCode: '${j['CardCode']}',
+        name: '${j['CardName'] ?? ''}',
+        city: cities['${j['CardCode']}'] ?? '',
+      ),
       docDate: parseSapDate(j['DocDate']) ?? DateTime.now(),
       dueDate: parseSapDate(j['DocDueDate']) ?? DateTime.now(),
       warehouseCode: '${firstLine?['WarehouseCode'] ?? ''}',
@@ -211,7 +220,21 @@ class SlPurchaseOrderRepository implements PurchaseOrderRepository {
   @override
   Future<PostingResult> postReceipt(int docEntry, LocationRef destination, List<ReceiptLineInput> lines,
       {required String user}) async {
+    // Read again: a receipt posted elsewhere since the screen loaded the
+    // order must not push a line over its open quantity.
     final po = await order(docEntry);
+    final requested = <int, double>{};
+    for (final l in lines) {
+      requested[l.lineNum] = (requested[l.lineNum] ?? 0) + l.quantity;
+    }
+    for (final e in requested.entries) {
+      final line = po.lines.where((l) => l.lineNum == e.key).firstOrNull;
+      final open = line?.openQty ?? 0;
+      if (e.value > open + 1e-9) {
+        throw SapException('PO ${po.docNum} line ${e.key + 1}${line == null ? '' : ' (${line.itemCode})'} has only '
+            '${_qty(open)} open, not ${_qty(e.value)}. The order changed in SAP; reload it.');
+      }
+    }
     final byLine = <int, List<_Part>>{};
     for (final input in lines) {
       byLine.putIfAbsent(input.lineNum, () => []).addAll(input.serials.isNotEmpty
@@ -694,6 +717,44 @@ class SlCountingRepository implements CountingRepository {
     final j = await _d.sl.get("Items('${itemCode.replaceAll("'", "''")}')", query: {r'$select': 'AvgStdPrice,ItemPrices'});
     if (_num(j['AvgStdPrice']) > 0) return null;
     return _list(j['ItemPrices']).map((p) => _num(p['Price'])).where((p) => p > 0).firstOrNull ?? 0.01;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Dashboard counters: one $batch of $count requests instead of six lists
+// ---------------------------------------------------------------------------
+
+/// Counts with the same rules as the list screens, read from document
+/// status. Pick lists carry no priority in SAP, so there are no
+/// high-priority picks (as in the list).
+class SlDashboardRepository implements DashboardRepository {
+  SlDashboardRepository(this._session, this._inventory);
+  final SlSession _session;
+  final SlInventoryRepository _inventory;
+
+  @override
+  Future<DashboardStats> summary() async {
+    final today = sapDate(DateTime.now());
+    (String, Map<String, String>) count(String entity, String filter) => ('$entity/\$count', {r'$filter': filter});
+    final replies = await _session.client.batchGet([
+      count('PurchaseOrders', "DocumentStatus eq 'bost_Open'"),
+      count('PurchaseOrders', "DocumentStatus eq 'bost_Open' and DocDueDate le '$today'"),
+      count('PickLists', "Status eq 'ps_Released' or Status eq 'ps_PartiallyPicked'"),
+      count('PickLists', "Status eq 'ps_Picked' or Status eq 'ps_PartiallyPicked' or Status eq 'ps_PartiallyDelivered'"),
+      count('InventoryTransferRequests', "DocumentStatus eq 'bost_Open'"),
+      count('InventoryCountings', "DocumentStatus eq 'cdsOpen'"),
+    ]);
+    final [orders, due, picks, deliverable, requests, countings] = [for (final r in replies) int.tryParse(r) ?? 0];
+    return DashboardStats(
+      openOrders: orders,
+      ordersDueToday: due,
+      openPickLists: picks,
+      highPriorityPicks: 0,
+      deliverable: deliverable,
+      openRequests: requests,
+      openCounts: countings,
+      overview: await _inventory.overview(),
+    );
   }
 }
 

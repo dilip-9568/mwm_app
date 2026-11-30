@@ -310,9 +310,12 @@ class _LocationPickerSheetState extends ConsumerState<_LocationPickerSheet> {
       data: (list) {
         final filtered = list.where((b) => _query.isEmpty || b.code.contains(_query)).toList();
         final binless = list.length == 1 && list.first.code == list.first.warehouseCode;
+        // Receiving and shipping bins get their own group even when SAP
+        // puts them in a storage zone (e.g. 05-A1-S1-L1 in zone A1).
         final zones = <String, List<BinLocation>>{};
         for (final b in filtered) {
-          zones.putIfAbsent(b.zone, () => []).add(b);
+          final key = b.type == BinType.receiving || b.type == BinType.shipping ? '#${b.type.name}' : b.zone;
+          zones.putIfAbsent(key, () => []).add(b);
         }
         return ListView(
           controller: scroll,
