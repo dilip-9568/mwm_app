@@ -3,19 +3,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/app_settings.dart';
 import '../../models/user.dart';
 import '../auth_repository.dart';
-import '../mock/mock_auth_repository.dart';
 import '../settings_repository.dart';
 import 'service_layer_client.dart';
 import 'sl_session.dart';
 
-/// Signs in to SAP Business One Service Layer. Demo access still uses the
-/// offline sample data ([MockAuthRepository]).
+/// Signs in to SAP Business One Service Layer.
 class SlAuthRepository implements AuthRepository {
   SlAuthRepository(this._ref, this._settings);
 
   final Ref _ref;
   final AppSettings _settings;
-  final _demo = MockAuthRepository();
 
   /// Service Layer cannot list company databases before login, so they
   /// come from the device settings.
@@ -60,13 +57,6 @@ class SlAuthRepository implements AuthRepository {
       if (e.status == 401 && e.message == 'Login failed') throw const AuthException(AuthError.invalidCredentials);
       throw AuthException(AuthError.server, e.message);
     }
-  }
-
-  @override
-  Future<Session> demoAccess(Company company) async {
-    await _ref.read(slSessionProvider.notifier).end();
-    final s = await _demo.demoAccess(company);
-    return Session(user: s.user, company: s.company, startedAt: s.startedAt, demo: true);
   }
 
   @override

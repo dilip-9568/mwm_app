@@ -28,6 +28,5 @@ final barcodeParserProvider = Provider<BarcodeParser>((ref) {
     prefix: s.barcodePrefix,
     suffix: s.barcodeSuffix,
     fnc1Replacement: s.fnc1Replacement,
-    noContainerPrefixes: ref.watch(noContainerPrefixesProvider),
   );
 });

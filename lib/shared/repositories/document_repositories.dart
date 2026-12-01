@@ -5,8 +5,8 @@ import '../models/location.dart';
 import '../models/transaction.dart';
 
 // Repository contracts for SAP document workflows. Every method maps to an
-// endpoint proposed in MWM_API_Requirements.pdf. Mock implementations live
-// in `mock/`; real implementations replace them in `providers.dart`.
+// endpoint proposed in MWM_API_Requirements.pdf; the Service Layer
+// implementations are in `service_layer/`, wired in `providers.dart`.
 
 @immutable
 class ReceiptLineInput {

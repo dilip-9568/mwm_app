@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/tokens.dart';
-import '../../../core/mock_data/demo_barcodes.dart';
 import '../../../core/scanner/scanner_service.dart';
 import '../../../core/utilities/context_ext.dart';
 import '../../../core/utilities/labels.dart';
@@ -42,7 +41,6 @@ class _BarcodeInfoPageState extends ConsumerState<BarcodeInfoPage> {
     final p = context.palette;
     final s = ref.watch(barcodeInfoProvider);
     final ctrl = ref.read(barcodeInfoProvider.notifier);
-    final demo = ref.watch(demoBarcodesProvider);
 
     final keys = [
       FnKey(LogicalKeyboardKey.f2, 'F2', l.fnScan, Icons.sensors_rounded, () => _scanKey.currentState?.scan()),
@@ -61,7 +59,6 @@ class _BarcodeInfoPageState extends ConsumerState<BarcodeInfoPage> {
               child: ScanPanel(
                 key: _scanKey,
                 onScan: ctrl.lookup,
-                demoBarcodes: demo.showcase,
                 notice: s.notice,
                 hint: l.barcodeInfoHint,
               ),

@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/theme/app_theme.dart';
 import '../../app/theme/tokens.dart';
-import '../../core/mock_data/demo_barcodes.dart';
 import '../../core/utilities/context_ext.dart';
 import '../../core/utilities/formatters.dart';
 import '../../core/utilities/labels.dart';
@@ -26,8 +25,6 @@ import '../state/data_providers.dart';
 import '../state/session_controller.dart';
 import 'tx_session_controller.dart';
 
-typedef DemoBarcodeBuilder = List<DemoBarcode> Function(DemoBarcodes demo, TxSessionState state);
-
 String txTitle(AppLocalizations l, TxKind k) => switch (k) {
       TxKind.goodsReceipt => l.moduleGoodsReceipt,
       TxKind.goodsIssue => l.moduleGoodsIssue,
@@ -38,10 +35,9 @@ String txTitle(AppLocalizations l, TxKind k) => switch (k) {
 /// Shared scanning screen for Goods Receipt, Goods Issue, Stock Transfer
 /// and new Transfer Requests. Behaviour differences are driven by [TxKind].
 class TxSessionPage extends ConsumerStatefulWidget {
-  const TxSessionPage({super.key, required this.kind, required this.demoBarcodes});
+  const TxSessionPage({super.key, required this.kind});
 
   final TxKind kind;
-  final DemoBarcodeBuilder demoBarcodes;
 
   @override
   ConsumerState<TxSessionPage> createState() => _TxSessionPageState();
@@ -145,7 +141,6 @@ class _TxSessionPageState extends ConsumerState<TxSessionPage> {
     final l = context.l10n;
     final kind = widget.kind;
     final s = ref.watch(txSessionProvider(kind));
-    final demo = ref.watch(demoBarcodesProvider);
 
     final keys = [
       FnKey(LogicalKeyboardKey.f1, 'F1', l.fnLocation, Icons.place_rounded, () => _pickLocation()),
@@ -186,7 +181,6 @@ class _TxSessionPageState extends ConsumerState<TxSessionPage> {
             ScanPanel(
               key: _scanKey,
               onScan: _ctrl.handleScan,
-              demoBarcodes: widget.demoBarcodes(demo, s),
               notice: s.notice,
             ),
             SectionHeader(

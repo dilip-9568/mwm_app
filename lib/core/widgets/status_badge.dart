@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/theme/app_palette.dart';
 import '../../app/theme/tokens.dart';
-import '../../shared/repositories/providers.dart';
 import '../../shared/models/documents.dart';
 import '../utilities/context_ext.dart';
 
@@ -71,35 +69,6 @@ class StatusBadge extends StatelessWidget {
   }
 }
 
-/// Marks content as demo/simulated data.
-/// Marks demo data. Hidden while signed in to SAP unless [always] is set
-/// (e.g. for the simulated scanner, which stays a demo feature).
-class DemoBadge extends ConsumerWidget {
-  const DemoBadge({super.key, this.label, this.always = false});
-  final String? label;
-  final bool always;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    if (!always && ref.watch(liveDataProvider)) return const SizedBox.shrink();
-    final p = context.palette;
-    return Tooltip(
-      message: context.l10n.demoTooltip,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(AppRadius.xs),
-          border: Border.all(color: p.warning.withValues(alpha: 0.5)),
-          color: p.warningSoft,
-        ),
-        child: Text(
-          label ?? context.l10n.demo,
-          style: context.text.labelSmall?.copyWith(color: p.warning, letterSpacing: 0.8, fontSize: 10),
-        ),
-      ),
-    );
-  }
-}
 
 /// Compact SAP document reference such as `OPDN 52311`.
 class SapDocChip extends StatelessWidget {

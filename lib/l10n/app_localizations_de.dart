@@ -10,16 +10,6 @@ class AppLocalizationsDe extends AppLocalizations {
   AppLocalizationsDe([String locale = 'de']) : super(locale);
 
   @override
-  String get demo => 'DEMO';
-
-  @override
-  String get demoTooltip =>
-      'Demodaten – lokal simuliert, nicht mit SAP verbunden';
-
-  @override
-  String get demoBuild => 'Demo-Version';
-
-  @override
   String batteryLevel(int level) {
     return 'Akku $level %';
   }
@@ -43,24 +33,6 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get networkOffline => 'Keine Netzwerkverbindung';
-
-  @override
-  String get demoModeTitle => 'Demomodus';
-
-  @override
-  String get demoConnectivityNote =>
-      'Die Verbindung wird simuliert. In dieser Version wird keine Verbindung zu einem CIT_EWS-Server oder zu SAP Business One aufgebaut.';
-
-  @override
-  String get demoDataFootnote =>
-      'Alle Zahlen sind Beispieldaten, die auf diesem Gerät erzeugt wurden. Sie stellen keinen aktuellen SAP-Bestand dar.';
-
-  @override
-  String get simulatedShort => 'Simuliert – nichts wurde an SAP gesendet';
-
-  @override
-  String get simulatedPostingNote =>
-      'Dies ist eine simulierte Buchung. Der Beleg wird nur in den lokalen Demodaten gespeichert und nicht an SAP Business One gesendet.';
 
   @override
   String get splashTagline => 'Lagerprozesse für SAP Business One';
@@ -96,9 +68,6 @@ class AppLocalizationsDe extends AppLocalizations {
   String get post => 'Buchen';
 
   @override
-  String get or => 'oder';
-
-  @override
   String get max => 'Max.';
 
   @override
@@ -130,7 +99,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get errorMessage =>
-      'Die Demodaten konnten nicht geladen werden. Bitte erneut versuchen.';
+      'Die Daten konnten nicht geladen werden. Bitte erneut versuchen.';
 
   @override
   String get noResultsHint => 'Anderen Suchbegriff oder Filter versuchen.';
@@ -450,20 +419,6 @@ class AppLocalizationsDe extends AppLocalizations {
   String get testingConnection => 'Wird getestet…';
 
   @override
-  String get simulatedResponseOk => 'Simulierte Antwort erhalten';
-
-  @override
-  String get simulatedResponseFail => 'Simulierter Server nicht erreichbar';
-
-  @override
-  String get simulatedResponseFailHint =>
-      'Die Demo simuliert einen Fehler bei leerem Host oder Hosts mit \"offline\" oder \"fail\". Es wurde keine Netzwerkanfrage gesendet.';
-
-  @override
-  String get noRequestMade =>
-      'Nur Demo – es wurde keine Netzwerkanfrage gesendet.';
-
-  @override
   String get latency => 'Latenz';
 
   @override
@@ -486,13 +441,6 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get switchToDark => 'Dunkles Design';
-
-  @override
-  String get scannerSimulated => 'Simulierter Scanner';
-
-  @override
-  String get scannerSimulatedHint =>
-      'Demo-Scan-Taste und manuelle Eingabe. Ein integrierter Honeywell- oder Zebra-Scanner wird automatisch verwendet.';
 
   @override
   String get scannerWedge => 'Tastatur-Wedge';
@@ -558,9 +506,6 @@ class AppLocalizationsDe extends AppLocalizations {
   String get dataSource => 'Datenquelle';
 
   @override
-  String get dataSourceDemo => 'Lokale Demodaten';
-
-  @override
   String get signInTitle => 'Anmelden';
 
   @override
@@ -574,12 +519,6 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get password => 'Passwort';
-
-  @override
-  String get showPassword => 'Passwort anzeigen';
-
-  @override
-  String get hidePassword => 'Passwort verbergen';
 
   @override
   String get rememberMe => 'Angemeldet bleiben';
@@ -596,14 +535,6 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get invalidCredentials => 'Benutzername oder Passwort ist falsch.';
-
-  @override
-  String get demoAccess => 'Demozugang nutzen';
-
-  @override
-  String demoCredentialsHint(String user, String password) {
-    return 'Demo-Zugangsdaten: $user / $password';
-  }
 
   @override
   String get signOut => 'Abmelden';
@@ -661,10 +592,6 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get hideKeyboard => 'Tastatur ausblenden';
-
-  @override
-  String get demoScanTooltip =>
-      'Scan mit dem nächsten Demo-Barcode simulieren (F2)';
 
   @override
   String get hardwareScanTooltip => 'Gerätescanner auslösen (F2)';
@@ -1509,7 +1436,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String deliveredMessage(String doc) {
-    return 'Lieferung $doc wurde in den Demodaten gebucht.';
+    return 'Lieferung $doc wurde in SAP gebucht.';
   }
 
   @override
@@ -1609,7 +1536,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get confirmCompleteCounting =>
-      'Gezählte Mengen ersetzen den Buchbestand in den Demodaten.';
+      'Gezählte Mengen ersetzen den Buchbestand in SAP.';
 
   @override
   String get countingCompletedHint =>

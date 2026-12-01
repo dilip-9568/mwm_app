@@ -180,7 +180,7 @@ class SlSession {
   }
 }
 
-/// The live Service Layer session, or null when signed out or in demo mode.
+/// The live Service Layer session, or null when signed out.
 class SlSessionController extends Notifier<SlSession?> {
   @override
   SlSession? build() => null;

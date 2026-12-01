@@ -27,7 +27,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   final _password = TextEditingController();
   final _passwordFocus = FocusNode();
   late bool _remember = ref.read(settingsProvider).rememberedUser != null;
-  bool _obscure = true;
   Company? _company;
 
   @override
@@ -58,12 +57,6 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     }
   }
 
-  Future<void> _demo() async {
-    if (_company == null) return;
-    final ok = await ref.read(loginControllerProvider.notifier).demoAccess(_company!);
-    if (ok && mounted) context.go('/home');
-  }
-
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
@@ -71,7 +64,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     final state = ref.watch(loginControllerProvider);
     final settings = ref.watch(settingsProvider);
     final companies = ref.watch(companiesProvider);
-    final busy = state.busy || state.demoBusy;
+    final busy = state.busy;
 
     // The list is re-fetched whenever settings change; keep the selection
     // only while its database is still offered.
@@ -131,18 +124,10 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 controller: _password,
                 focusNode: _passwordFocus,
                 enabled: !busy,
-                obscureText: _obscure,
+                obscureText: true,
                 autofillHints: const [AutofillHints.password],
                 textInputAction: TextInputAction.done,
-                decoration: InputDecoration(
-                  labelText: l.password,
-                  prefixIcon: const Icon(Icons.lock_rounded, size: 20),
-                  suffixIcon: IconButton(
-                    tooltip: _obscure ? l.showPassword : l.hidePassword,
-                    icon: Icon(_obscure ? Icons.visibility_rounded : Icons.visibility_off_rounded, size: 20),
-                    onPressed: () => setState(() => _obscure = !_obscure),
-                  ),
-                ),
+                decoration: InputDecoration(labelText: l.password, prefixIcon: const Icon(Icons.lock_rounded, size: 20)),
                 validator: (v) => (v == null || v.isEmpty) ? l.fieldRequired : null,
                 onChanged: (_) => ref.read(loginControllerProvider.notifier).clearError(),
                 onFieldSubmitted: (_) => _signIn(),
@@ -193,54 +178,24 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                       : Text(l.signIn, key: const ValueKey('idle')),
                 ),
               ),
-              const SizedBox(height: AppSpace.md),
-              Row(
-                children: [
-                  const Expanded(child: Divider()),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: AppSpace.sm),
-                    child: Text(l.or, style: context.text.bodySmall),
-                  ),
-                  const Expanded(child: Divider()),
-                ],
-              ),
-              const SizedBox(height: AppSpace.md),
-              OutlinedButton(
-                onPressed: busy ? null : _demo,
-                child: state.demoBusy
-                    ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                    : Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Icon(Icons.play_circle_outline_rounded, size: 20),
-                          const SizedBox(width: AppSpace.xs),
-                          Text(l.demoAccess),
-                          const SizedBox(width: AppSpace.xs),
-                          const DemoBadge(),
-                        ],
-                      ),
-              ),
-              const SizedBox(height: AppSpace.sm),
-              Text(
-                l.demoCredentialsHint(AppInfo.demoUser, AppInfo.demoPassword),
-                textAlign: TextAlign.center,
-                style: context.text.bodySmall,
-              ),
             ],
           ),
         ),
       ),
     );
 
+    // The header band only wraps the logo row; the card overlaps its lower edge.
+    const overlap = 28.0;
+    Widget column(Widget child) => Center(
+          child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 440), child: child),
+        );
+
     return Scaffold(
-      body: Stack(
-        children: [
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            height: 280,
-            child: Container(
+      body: SingleChildScrollView(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topLeft,
@@ -248,46 +203,46 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                   colors: [p.heroStart, p.heroEnd],
                 ),
               ),
-            ),
-          ),
-          SafeArea(
-            child: Center(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(AppSpace.md),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 440),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(
+                  AppSpace.md,
+                  MediaQuery.paddingOf(context).top + AppSpace.md,
+                  AppSpace.md,
+                  AppSpace.lg + overlap,
+                ),
+                child: column(
+                  Row(
                     children: [
-                      Row(
-                        children: [
-                          const BrandLogo(size: 44),
-                          const SizedBox(width: AppSpace.sm),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(AppInfo.appName, style: context.text.titleMedium?.copyWith(color: Colors.white)),
-                                Text('SAP Business One', style: context.text.bodySmall?.copyWith(color: Colors.white60)),
-                              ],
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: l.settingsTitle,
-                            onPressed: () => context.push('/settings'),
-                            icon: const Icon(Icons.settings_rounded, color: Colors.white),
-                          ),
-                        ],
+                      const BrandLogo(size: 44),
+                      const SizedBox(width: AppSpace.sm),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(AppInfo.appName, style: context.text.titleMedium?.copyWith(color: Colors.white)),
+                            Text('SAP Business One', style: context.text.bodySmall?.copyWith(color: Colors.white60)),
+                          ],
+                        ),
                       ),
-                      const SizedBox(height: AppSpace.xl),
-                      card,
+                      IconButton(
+                        tooltip: l.settingsTitle,
+                        onPressed: () => context.push('/settings'),
+                        icon: const Icon(Icons.settings_rounded, color: Colors.white),
+                      ),
                     ],
                   ),
                 ),
               ),
             ),
-          ),
-        ],
+            Transform.translate(
+              offset: const Offset(0, -overlap),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpace.md),
+                child: column(card),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

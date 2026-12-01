@@ -130,8 +130,6 @@ class AppNavigationPanel extends ConsumerWidget {
             child: Row(
               children: [
                 Text('v${AppInfo.version}', style: context.text.bodySmall),
-                const Spacer(),
-                const DemoBadge(),
               ],
             ),
           ),

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-enum ScannerType { simulated, keyboardWedge, honeywell, zebra }
+enum ScannerType { keyboardWedge, honeywell, zebra }
 
 /// Device configuration. Only non-sensitive values – no passwords.
 @immutable
@@ -10,11 +10,11 @@ class AppSettings {
     this.serverHost = '103.30.154.175',
     this.serviceUrl = 'https://103.30.154.175:50000/b1s/v1',
     this.sapServer = 'SAP Business One Service Layer',
-    this.companyDbs = const ['SBODEMOGB'],
+    this.companyDbs = const ['SBODEMO'],
     this.trustServerCertificate = true,
     this.languageCode = 'en',
     this.themeMode = ThemeMode.system,
-    this.scannerType = ScannerType.simulated,
+    this.scannerType = ScannerType.keyboardWedge,
     this.audibleFeedback = true,
     this.hapticFeedback = true,
     this.barcodePrefix = '',
@@ -119,6 +119,11 @@ class AppSettings {
     // CIT_EWS demo service; fall back to the Service Layer defaults.
     if ('${j['serviceUrl']}'.contains('CIT_EWS')) {
       j = {...j}..remove('serviceUrl')..remove('serverHost')..remove('sapServer');
+    }
+    // SBODEMOGB was the default before the client's SBODEMO company; a list
+    // that was never edited moves to the new default.
+    if (j['companyDbs'] case [final only] when only == 'SBODEMOGB') {
+      j = {...j}..remove('companyDbs');
     }
     T pick<T>(String k, T fallback) => j[k] is T ? j[k] as T : fallback;
     return AppSettings(

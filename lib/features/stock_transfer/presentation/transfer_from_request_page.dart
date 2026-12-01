@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/tokens.dart';
-import '../../../core/mock_data/demo_barcodes.dart';
 import '../../../core/utilities/context_ext.dart';
 import '../../../core/utilities/formatters.dart';
 import '../../../core/widgets/document_card.dart';
@@ -39,15 +38,6 @@ class _TransferFromRequestPageState extends ConsumerState<TransferFromRequestPag
   final _scanKey = GlobalKey<ScanPanelState>();
 
   TransferFromRequestController get _ctrl => ref.read(transferFromRequestProvider(widget.docEntry).notifier);
-
-  List<DemoBarcode> _demo(DemoBarcodes d, TfrState s) => [
-        if (!s.destination.hasBin)
-          d.bin('${s.request.toWarehouse}-${const {'03': 'Q', '04': 'P'}[s.request.toWarehouse] ?? 'A'}-02-01'),
-        for (final l in s.openLines.where((l) => s.qtyOf(l.lineNum) < l.openQty))
-          d.gs1(l.itemCode, count: max(1, min(l.openQty - s.qtyOf(l.lineNum), s.available[l.lineNum] ?? 1).round())),
-        d.item('TOL-9002'),
-        d.invalid,
-      ];
 
   Future<void> _pickDestination(TfrState s) async {
     final loc = await showLocationPicker(
@@ -123,7 +113,6 @@ class _TransferFromRequestPageState extends ConsumerState<TransferFromRequestPag
     final l = context.l10n;
     final p = context.palette;
     final async = ref.watch(transferFromRequestProvider(widget.docEntry));
-    final demo = ref.watch(demoBarcodesProvider);
     final whs = ref.watch(warehouseMapProvider);
     final s = async.value;
 
@@ -176,7 +165,7 @@ class _TransferFromRequestPageState extends ConsumerState<TransferFromRequestPag
                 ),
               ),
               SliverToBoxAdapter(
-                child: ScanPanel(key: _scanKey, onScan: _ctrl.handleScan, demoBarcodes: _demo(demo, s), notice: s.notice),
+                child: ScanPanel(key: _scanKey, onScan: _ctrl.handleScan, notice: s.notice),
               ),
               SliverToBoxAdapter(
                 child: SectionHeader(

@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/tokens.dart';
-import '../../../core/mock_data/demo_barcodes.dart';
 import '../../../core/utilities/context_ext.dart';
 import '../../../core/utilities/formatters.dart';
 import '../../../core/utilities/labels.dart';
@@ -40,25 +39,6 @@ class _PoReceiptPageState extends ConsumerState<PoReceiptPage> {
   final _scanKey = GlobalKey<ScanPanelState>();
 
   GrpoController get _ctrl => ref.read(grpoControllerProvider(widget.docEntry).notifier);
-
-  List<DemoBarcode> _demo(DemoBarcodes d, GrpoState s) {
-    final out = <DemoBarcode>[];
-    var serialNo = 9000 + s.serialCount;
-    final yymm = '${DateTime.now().year % 100}${DateTime.now().month.toString().padLeft(2, '0')}';
-    for (final line in s.po.lines.where((l) => l.openQty > s.draftFor(l.lineNum).quantity)) {
-      final item = s.items[line.itemCode];
-      if (item == null) continue;
-      if (item.isSerial) {
-        out.add(d.gs1(item.code, serial: 'SN-${item.code.replaceAll('-', '')}-${++serialNo}'));
-      } else if (item.isBatch) {
-        final expiry = item.shelfLifeDays == null ? null : DateTime.now().add(Duration(days: item.shelfLifeDays!));
-        out.add(d.gs1(item.code, batch: '${item.code[0]}$yymm-${100 + line.lineNum * 7}', expiry: expiry, count: 10));
-      } else {
-        out.add(d.item(item.code));
-      }
-    }
-    return [...out, d.pallet(1), d.item('PKG-6003'), d.bin('${s.po.warehouseCode}-A-02-01'), d.invalid];
-  }
 
   Future<void> _editLine(GrpoState s, PoLine line) async {
     final item = s.items[line.itemCode]!;
@@ -133,7 +113,6 @@ class _PoReceiptPageState extends ConsumerState<PoReceiptPage> {
   Widget build(BuildContext context) {
     final l = context.l10n;
     final async = ref.watch(grpoControllerProvider(widget.docEntry));
-    final demo = ref.watch(demoBarcodesProvider);
     final s = async.value;
 
     final keys = [
@@ -183,7 +162,6 @@ class _PoReceiptPageState extends ConsumerState<PoReceiptPage> {
               ScanPanel(
                 key: _scanKey,
                 onScan: _ctrl.handleScan,
-                demoBarcodes: _demo(demo, s),
                 notice: s.notice,
               ),
               SectionHeader(title: l.orderLines, count: s.po.lines.length),

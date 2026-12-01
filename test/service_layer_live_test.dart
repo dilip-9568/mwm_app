@@ -3,19 +3,27 @@
 // Skipped unless credentials are given through the environment, so no
 // password is stored in the repository:
 //
-//   MWM_SL_URL=https://host:50000/b1s/v1 MWM_SL_DB=SBODEMOGB \
+//   MWM_SL_URL=https://host:50000/b1s/v1 MWM_SL_DB=SBODEMO \
 //   MWM_SL_USER=manager MWM_SL_PASSWORD=... flutter test test/service_layer_live_test.dart
 //
+// The test finds its own fixtures (warehouses, bins, items in stock) in the
+// company, so it does not depend on one demo database. Checks the company
+// has no data for (no open purchase order, no warehouse without bins, no
+// customer) are left out and printed.
+//
 // MWM_SL_WRITE=1 also posts documents (use a test company only), and
-// MWM_SL_POSTING_DATE=2022-12-31 fixes the document date for test companies
-// whose posting periods do not cover today. Written for SBODEMOGB (UK demo).
+// MWM_SL_POSTING_DATE=yyyy-mm-dd fixes the document date for companies whose
+// posting periods do not cover today. MWM_SL_PO and MWM_SL_CUSTOMER choose
+// the purchase order and customer used by the postings.
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mwm_app/core/scanner/barcode_parser.dart';
 import 'package:mwm_app/shared/models/documents.dart';
+import 'package:mwm_app/shared/models/item.dart';
 import 'package:mwm_app/shared/models/location.dart';
 import 'package:mwm_app/shared/models/scan_resolution.dart';
+import 'package:mwm_app/shared/models/stock.dart';
 import 'package:mwm_app/shared/models/transaction.dart';
 import 'package:mwm_app/shared/repositories/document_repositories.dart';
 import 'package:mwm_app/shared/repositories/service_layer/local_activity_repository.dart';
@@ -32,20 +40,42 @@ void main() {
   final skip = url == null || password == null ? 'Set MWM_SL_URL and MWM_SL_PASSWORD to run' : null;
   final write = env['MWM_SL_WRITE'] == '1';
   final postingDate = DateTime.tryParse(env['MWM_SL_POSTING_DATE'] ?? '');
+  final companyDb = env['MWM_SL_DB'] ?? 'SBODEMO';
 
   late SlSession session;
   late SlInventoryRepository inv;
   late LocalActivityRepository activity;
   const parser = BarcodeParser();
 
+  // Fixtures found in the company.
+  late Map<String, Item> items;
+  late List<Warehouse> warehouses;
+  late StockRecord binStock; // stock in a bin of a bin-managed warehouse
+  Warehouse? plainWhs; // a warehouse without bins
+
+  // ignore: avoid_print
+  void note(String msg) => print('live test: $msg');
+
   setUpAll(() async {
     if (skip != null) return;
     final client = ServiceLayerClient(baseUrl: url!, trustSelfSigned: true);
-    await client.login(companyDb: env['MWM_SL_DB'] ?? 'SBODEMOGB', user: env['MWM_SL_USER'] ?? 'manager', password: password!);
-    session = SlSession(client, companyDb: env['MWM_SL_DB'] ?? 'SBODEMOGB', postingDate: postingDate);
+    await client.login(companyDb: companyDb, user: env['MWM_SL_USER'] ?? 'manager', password: password!);
+    session = SlSession(client, companyDb: companyDb, postingDate: postingDate);
     inv = SlInventoryRepository(session);
     SharedPreferences.setMockInitialValues({});
     activity = LocalActivityRepository(await SharedPreferences.getInstance(), companyDb: 'test');
+
+    items = await inv.itemCatalog();
+    warehouses = await inv.warehouses();
+    final binManaged = {for (final w in warehouses) w.code: w.binManaged};
+    final stock = await inv.stockRows();
+    binStock = stock.firstWhere(
+      (r) => binManaged[r.warehouseCode] == true && r.serial == null && r.quantity >= 2 && items.containsKey(r.itemCode),
+      orElse: () => throw StateError('$companyDb has no stock in a bin to test with'),
+    );
+    plainWhs = warehouses.where((w) => !w.binManaged).firstOrNull;
+    note('$companyDb: item ${binStock.itemCode} in ${binStock.warehouseCode}/${binStock.binCode}, '
+        'warehouse without bins: ${plainWhs?.code ?? 'none'}');
   });
 
   tearDownAll(() async {
@@ -53,49 +83,43 @@ void main() {
   });
 
   test('master data, scanning and stock', () async {
-    final whs = await inv.warehouses();
-    expect(whs.map((w) => w.code), containsAll(['01', '05']));
-    expect(whs.firstWhere((w) => w.code == '05').binManaged, isTrue);
-    expect(whs.firstWhere((w) => w.code == '01').binManaged, isFalse);
-    final bins05 = await inv.bins('05');
-    expect(bins05, isNotEmpty);
-    expect(bins05.where((b) => b.type == BinType.receiving).map((b) => b.code), contains('05-A1-S1-L1'));
-    expect(bins05.firstWhere((b) => b.code == '05-A2-S1-L1').type, BinType.storage);
-    expect((await inv.bins('01')).single.code, '01', reason: 'non-bin warehouse is one pseudo bin');
-    expect((await inv.itemCatalog()).length, greaterThan(10));
+    final item = binStock.itemCode;
+    final here = LocationRef(binStock.warehouseCode, binStock.binCode);
+    expect(items, isNotEmpty);
+    expect(warehouses.firstWhere((w) => w.code == here.warehouseCode).binManaged, isTrue);
+    expect((await inv.bins(here.warehouseCode)).map((b) => b.code), contains(here.binCode));
+    if (plainWhs case final w?) {
+      expect((await inv.bins(w.code)).single.code, w.code, reason: 'non-bin warehouse is one pseudo bin');
+      final scan = (await inv.resolve(w.code, parser)).asLocationScan;
+      expect(scan.target, ScanTarget.bin);
+      expect(scan.bin!.code, w.code);
+    }
 
-    final bin = await inv.resolve('05-A1-S1-L1', parser);
-    expect(bin.target, ScanTarget.bin);
-    final w01 = (await inv.resolve('01', parser)).asLocationScan;
-    expect(w01.target, ScanTarget.bin);
-    expect(w01.bin!.code, '01');
-    expect((await inv.resolve('A00001', parser)).target, ScanTarget.item);
+    expect((await inv.resolve(here.binCode!, parser)).target, ScanTarget.bin);
+    expect((await inv.resolve(item, parser)).target, ScanTarget.item);
     expect((await inv.resolve('NO-SUCH-CODE-42', parser)).target, ScanTarget.unknown);
 
-    final inBin = await inv.stockInLocation('05', '05-A1-S1-L1');
-    expect(inBin, isNotEmpty);
-    expect(inBin.every((r) => r.binCode == '05-A1-S1-L1'), isTrue);
-    final batch = await inv.stockForItem('B10000');
-    expect(batch.every((r) => r.batch != null), isTrue);
-    expect(await inv.batches('B10000'), isNotEmpty);
-    expect(await inv.available('C00001', const LocationRef('05', '05-A1-S1-L1')), greaterThan(0));
-    expect(await inv.available('A00001', const LocationRef('01', '01')), greaterThan(0));
-    expect(await inv.searchItems(query: 'A000'), isNotEmpty);
-    expect((await inv.summary('A00001')).onHand, greaterThan(0));
-    expect((await inv.binItemCounts('05')), isNotEmpty);
+    final inBin = await inv.stockInLocation(here.warehouseCode, here.binCode);
+    expect(inBin.map((r) => r.itemCode), contains(item));
+    expect(inBin.every((r) => r.binCode == here.binCode), isTrue);
+    final forItem = await inv.stockForItem(item);
+    expect(forItem, isNotEmpty);
+    if (items[item]!.management == ItemManagement.batch) {
+      expect(forItem.every((r) => r.batch != null), isTrue);
+      expect(await inv.batches(item), isNotEmpty);
+    }
+    expect(await inv.available(item, here, batch: binStock.batch), greaterThan(0));
+    expect(await inv.searchItems(query: item), isNotEmpty);
+    expect((await inv.summary(item)).onHand, greaterThan(0));
+    expect(await inv.binItemCounts(here.warehouseCode), isNotEmpty);
     final overview = await inv.overview();
-    expect(overview.itemCount, greaterThan(10));
+    expect(overview.itemCount, greaterThan(0));
     expect(overview.occupiedBins, greaterThan(0));
   }, skip: skip);
 
   test('document lists', () async {
     final po = SlPurchaseOrderRepository(session, activity, inv);
     final orders = await po.openOrders();
-    expect(orders, isNotEmpty);
-    expect(orders.where((o) => o.vendor.city.isNotEmpty), isNotEmpty, reason: 'vendor city from BusinessPartners');
-    final first = await po.order(orders.first.docEntry);
-    expect(first.lines, isNotEmpty);
-    expect(first.vendor.city, orders.first.vendor.city);
     final picks = await SlPickListRepository(session, activity, inv).openPickLists();
     final deliverable = await SlDeliveryRepository(session, activity, inv).deliverable();
     final requests = await SlTransferRequestRepository(session, activity, inv).requests();
@@ -108,7 +132,12 @@ void main() {
     expect(stats.deliverable, deliverable.length);
     expect(stats.openRequests, requests.where((r) => r.status != RequestStatus.closed).length);
     expect(stats.openCounts, countings.where((c) => !c.completed).length);
-    expect(stats.overview.itemCount, greaterThan(10));
+    expect(stats.overview.itemCount, greaterThan(0));
+
+    if (orders.isEmpty) return note('no open purchase orders: receipt checks left out');
+    final first = await po.order(orders.first.docEntry);
+    expect(first.lines, isNotEmpty);
+    expect(first.vendor.city, orders.first.vendor.city);
 
     // A receipt above the open quantity is refused before anything is posted.
     final line = first.lines.firstWhere((l) => l.openQty > 0);
@@ -121,67 +150,98 @@ void main() {
   }, skip: skip);
 
   test('postings', () async {
-    final items = await inv.itemCatalog();
+    final sl = session.client;
     final tx = SlTransactionRepository(session, activity, inv);
-    const a = LocationRef('05', '05-A1-S1-L1');
-    const b = LocationRef('05', '05-A2-S1-L1');
-    TxLine line(String code, {LocationRef? from, LocationRef? to, String? batch, DateTime? expiry}) =>
-        TxLine(id: code, item: items[code]!, quantity: 1, from: from, to: to, batch: batch, expiry: expiry);
+    final item = items[binStock.itemCode]!;
+    final batched = item.management == ItemManagement.batch;
+    final a = LocationRef(binStock.warehouseCode, binStock.binCode);
+    final b = LocationRef(
+      a.warehouseCode,
+      (await inv.bins(a.warehouseCode)).firstWhere((x) => x.code != a.binCode && x.type != BinType.receiving).code,
+    );
+    final plain = plainWhs == null ? null : LocationRef(plainWhs!.code, plainWhs!.code);
+    final batch = batched ? 'MWM-LIVE-${DateTime.now().millisecondsSinceEpoch}' : null;
+    var posted = 0;
+    TxLine line({LocationRef? from, LocationRef? to}) => TxLine(
+          id: item.code,
+          item: item,
+          quantity: 1,
+          from: from,
+          to: to,
+          batch: batch,
+          expiry: batched ? DateTime(2030) : null,
+        );
 
+    // Goods receipt of a new batch, issue and transfer of it.
     final gr = await tx.post(
-      TxDraft(kind: TxKind.goodsReceipt, lines: [
-        line('C00001', to: a),
-        line('B10000', to: a, batch: 'MWM-LIVE', expiry: DateTime(2028)),
-        line('A00001', to: const LocationRef('01', '01')),
-      ], reference: 'live test'),
+      TxDraft(kind: TxKind.goodsReceipt, lines: [line(to: a), line(to: a), if (plain != null) line(to: plain)], reference: 'live test'),
       user: 'test',
     );
     expect(gr.docNum, greaterThan(0));
-    final gi = await tx.post(
-      TxDraft(kind: TxKind.goodsIssue, lines: [line('C00001', from: a), line('B10000', from: a, batch: 'MWM-LIVE')]),
-      user: 'test',
-    );
+    final gi = await tx.post(TxDraft(kind: TxKind.goodsIssue, lines: [line(from: a)]), user: 'test');
     expect(gi.docNum, greaterThan(0));
     final st = await tx.post(
-      TxDraft(kind: TxKind.stockTransfer, lines: [line('C00001', from: a, to: b), line('A00001', from: const LocationRef('01', '01'), to: a)]),
+      TxDraft(kind: TxKind.stockTransfer, lines: [line(from: a, to: b), if (plain != null) line(from: plain, to: a)]),
       user: 'test',
     );
     expect(st.docNum, greaterThan(0));
+    posted += 3;
 
-    // Goods Receipt PO into a warehouse without bins.
+    // Goods Receipt PO: the given order, else the first open one.
     final poRepo = SlPurchaseOrderRepository(session, activity, inv);
-    // PO 680 is in GBP (local currency); EUR/USD orders need exchange rates
-    // that SBODEMOGB does not have.
-    final po = await poRepo.order(int.parse(env['MWM_SL_PO'] ?? '680'));
-    final poLine = po.lines.firstWhere((l) => l.openQty >= 1);
-    final grpo = await poRepo.postReceipt(
-        po.docEntry, const LocationRef('01', '01'), [ReceiptLineInput(lineNum: poLine.lineNum, quantity: 1)],
-        user: 'test');
-    expect(grpo.docNum, greaterThan(0));
-    expect((await poRepo.order(po.docEntry)).lines.firstWhere((l) => l.lineNum == poLine.lineNum).openQty,
-        poLine.openQty - 1);
+    final poEntry = int.tryParse(env['MWM_SL_PO'] ?? '') ?? (await poRepo.openOrders()).firstOrNull?.docEntry;
+    if (poEntry == null) {
+      note('no open purchase order: Goods Receipt PO left out');
+    } else {
+      final po = await poRepo.order(poEntry);
+      final poLine = po.lines.firstWhere((l) => l.openQty >= 1);
+      final poItem = items[poLine.itemCode];
+      final to = warehouses.firstWhere((w) => w.code == po.warehouseCode).binManaged
+          ? LocationRef(po.warehouseCode, (await inv.bins(po.warehouseCode)).first.code)
+          : LocationRef(po.warehouseCode, po.warehouseCode);
+      final grpo = await poRepo.postReceipt(
+          po.docEntry,
+          to,
+          [
+            ReceiptLineInput(
+                lineNum: poLine.lineNum,
+                quantity: 1,
+                batch: poItem?.management == ItemManagement.batch ? 'MWM-LIVE-PO' : null),
+          ],
+          user: 'test');
+      expect(grpo.docNum, greaterThan(0));
+      expect((await poRepo.order(po.docEntry)).lines.firstWhere((l) => l.lineNum == poLine.lineNum).openQty,
+          poLine.openQty - 1);
+      posted++;
+    }
 
-    // Transfer request 05 → 01, then transfer from bin A.
-    final tr = SlTransferRequestRepository(session, activity, inv);
-    final created = await tr.create(
-      TxDraft(kind: TxKind.transferRequest, lines: [line('C00001', from: const LocationRef('05'), to: const LocationRef('01'))]),
-      user: 'test',
-    );
-    final req = (await tr.requests()).firstWhere((r) => r.docNum == created.docNum);
-    expect(req.createdOnDevice, isTrue);
-    final moved = await tr.transferFromRequest(
-        req.docEntry, '01', [RequestTransferInput(lineNum: req.lines.first.lineNum, quantity: 1, fromBin: a.binCode!)],
-        user: 'test');
-    expect(moved.docNum, greaterThan(0));
-    expect((await tr.request(req.docEntry)).lines.first.openQty, 0);
+    // Transfer request to the warehouse without bins, then transfer from bin A.
+    if (plain == null) {
+      note('no warehouse without bins: transfer request left out');
+    } else {
+      final tr = SlTransferRequestRepository(session, activity, inv);
+      final created = await tr.create(
+        TxDraft(kind: TxKind.transferRequest, lines: [
+          TxLine(id: item.code, item: item, quantity: 1, from: LocationRef(a.warehouseCode), to: LocationRef(plain.warehouseCode)),
+        ]),
+        user: 'test',
+      );
+      final req = (await tr.requests()).firstWhere((r) => r.docNum == created.docNum);
+      expect(req.createdOnDevice, isTrue);
+      final moved = await tr.transferFromRequest(
+          req.docEntry, plain.warehouseCode, [RequestTransferInput(lineNum: req.lines.first.lineNum, quantity: 1, fromBin: a.binCode!)],
+          user: 'test');
+      expect(moved.docNum, greaterThan(0));
+      expect((await tr.request(req.docEntry)).lines.first.openQty, 0);
+      posted += 2;
+    }
 
     // Inventory counting: SAP creates it (the app only counts), then count and post.
-    final sl = session.client;
     final doc = await sl.post('InventoryCountings', {
       if (postingDate != null) 'CountDate': sapDate(postingDate),
       'Remarks': 'CIT MWM live test',
       'InventoryCountingLines': [
-        {'ItemCode': 'C00002', 'WarehouseCode': '05', 'BinEntry': (await session.master).binAbsByCode[a.binCode]},
+        {'ItemCode': item.code, 'WarehouseCode': a.warehouseCode, 'BinEntry': (await session.master).binAbsByCode[a.binCode]},
       ],
     });
     final counting = SlCountingRepository(session, activity, inv);
@@ -192,37 +252,51 @@ void main() {
     final done = await counting.complete(c.docEntry, user: 'test');
     expect(done.docNum, c.docNum);
     expect((await counting.counting(c.docEntry)).completed, isTrue);
+    posted++;
 
     // Picking and delivery: SAP releases a pick list from a sales order,
-    // the app picks it from a bin and delivers it.
-    final dates = postingDate == null
-        ? const <String, Object?>{}
-        : {'DocDate': sapDate(postingDate), 'TaxDate': sapDate(postingDate), 'DocDueDate': sapDate(postingDate)};
-    final order = await sl.post('Orders', {
-      ...dates,
-      'CardCode': 'C20000',
-      'Comments': 'CIT MWM live test',
-      'DocumentLines': [
-        {'ItemCode': 'I00013', 'Quantity': 2, 'WarehouseCode': '05', 'UnitPrice': 10},
-      ],
-    });
-    await sl.postNoContent('PickLists', {
-      if (postingDate != null) 'PickDate': sapDate(postingDate),
-      'PickListsLines': [
-        {'BaseObjectType': '17', 'OrderEntry': order['DocEntry'], 'OrderRowID': 0, 'ReleasedQuantity': 2},
-      ],
-    });
-    final picking = SlPickListRepository(session, activity, inv);
-    final pl = (await picking.openPickLists()).lastWhere((p) => p.salesOrderNum == order['DocNum']);
-    expect(pl.lines.single.itemCode, 'I00013');
-    await picking.savePick(pl.absEntry, [PickInput(lineNum: pl.lines.single.lineNum, pickedQty: 2, binCode: '05-A1-S2-L1')],
-        user: 'test');
-    final delivery = SlDeliveryRepository(session, activity, inv);
-    expect((await delivery.deliverable()).map((p) => p.absEntry), contains(pl.absEntry));
-    final dn = await delivery.postDelivery(pl.absEntry, user: 'test');
-    expect(dn.docNum, greaterThan(0));
-    expect((await delivery.deliverable()).map((p) => p.absEntry), isNot(contains(pl.absEntry)));
+    // the app picks it from bin B and delivers it.
+    final customer = env['MWM_SL_CUSTOMER'] ??
+        ((await sl.get('BusinessPartners', query: {
+          r'$select': 'CardCode',
+          r'$filter': "CardType eq 'cCustomer'",
+          r'$top': '1',
+        }))['value'] as List?)
+            ?.cast<Map<String, Object?>>()
+            .firstOrNull?['CardCode'] as String?;
+    if (customer == null) {
+      note('no customer: picking and delivery left out');
+    } else {
+      final dates = postingDate == null
+          ? const <String, Object?>{}
+          : {'DocDate': sapDate(postingDate), 'TaxDate': sapDate(postingDate), 'DocDueDate': sapDate(postingDate)};
+      final order = await sl.post('Orders', {
+        ...dates,
+        'CardCode': customer,
+        'Comments': 'CIT MWM live test',
+        'DocumentLines': [
+          {'ItemCode': item.code, 'Quantity': 1, 'WarehouseCode': a.warehouseCode, 'UnitPrice': 10},
+        ],
+      });
+      await sl.postNoContent('PickLists', {
+        if (postingDate != null) 'PickDate': sapDate(postingDate),
+        'PickListsLines': [
+          {'BaseObjectType': '17', 'OrderEntry': order['DocEntry'], 'OrderRowID': 0, 'ReleasedQuantity': 1},
+        ],
+      });
+      final picking = SlPickListRepository(session, activity, inv);
+      final pl = (await picking.openPickLists()).lastWhere((p) => p.salesOrderNum == order['DocNum']);
+      expect(pl.lines.single.itemCode, item.code);
+      await picking.savePick(pl.absEntry, [PickInput(lineNum: pl.lines.single.lineNum, pickedQty: 1, binCode: b.binCode!)],
+          user: 'test');
+      final delivery = SlDeliveryRepository(session, activity, inv);
+      expect((await delivery.deliverable()).map((p) => p.absEntry), contains(pl.absEntry));
+      final dn = await delivery.postDelivery(pl.absEntry, user: 'test');
+      expect(dn.docNum, greaterThan(0));
+      expect((await delivery.deliverable()).map((p) => p.absEntry), isNot(contains(pl.absEntry)));
+      posted += 2;
+    }
 
-    expect((await activity.recent()).length, 9);
+    expect((await activity.recent()).length, posted);
   }, skip: skip ?? (write ? null : 'Set MWM_SL_WRITE=1 to post documents'));
 }

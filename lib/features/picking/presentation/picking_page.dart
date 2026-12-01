@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/tokens.dart';
-import '../../../core/mock_data/demo_barcodes.dart';
 import '../../../core/utilities/context_ext.dart';
 import '../../../core/utilities/formatters.dart';
 import '../../../core/utilities/labels.dart';
@@ -38,25 +37,6 @@ class _PickingPageState extends ConsumerState<PickingPage> {
   final _scanKey = GlobalKey<ScanPanelState>();
 
   PickingController get _ctrl => ref.read(pickingControllerProvider(widget.absEntry).notifier);
-
-  List<DemoBarcode> _demo(DemoBarcodes d, PickingState s) {
-    final out = <DemoBarcode>[];
-    final line = s.currentLine;
-    if (line != null) {
-      final bin = s.bins[line.lineNum]!;
-      if (!s.binConfirmed) out.add(d.bin(bin));
-      final open = (line.requiredQty - s.pickedOf(line.lineNum)).round();
-      final item = s.items[line.itemCode];
-      if (item != null && item.isSerial) {
-        final taken = s.serials.values.expand((x) => x).toSet();
-        final free = d.serialsAt(item.code, bin).where((x) => !taken.contains(x));
-        if (free.isNotEmpty) out.add(d.gs1(item.code, serial: free.first));
-      } else if (open > 0) {
-        out.add(d.gs1(line.itemCode, batch: line.batch, count: open));
-      }
-    }
-    return [...out, d.bin('01-C-04-03'), d.item('PKG-6001'), d.invalid];
-  }
 
   Future<void> _changeBin(PickingState s, PickLine line) async {
     final stock = await ref.read(itemStockProvider(line.itemCode).future);
@@ -140,7 +120,6 @@ class _PickingPageState extends ConsumerState<PickingPage> {
   Widget build(BuildContext context) {
     final l = context.l10n;
     final async = ref.watch(pickingControllerProvider(widget.absEntry));
-    final demo = ref.watch(demoBarcodesProvider);
     final s = async.value;
     final current = s?.currentLine;
 
@@ -195,7 +174,6 @@ class _PickingPageState extends ConsumerState<PickingPage> {
                 child: ScanPanel(
                   key: _scanKey,
                   onScan: _ctrl.handleScan,
-                  demoBarcodes: _demo(demo, s),
                   notice: s.notice,
                   hint: current == null ? null : (s.binConfirmed ? l.scanItemHint : l.scanBinHint(s.bins[current.lineNum]!)),
                 ),

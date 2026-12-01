@@ -8,7 +8,6 @@ import '../../app/theme/app_theme.dart';
 import '../../app/theme/tokens.dart';
 import '../../shared/models/documents.dart';
 import '../../shared/models/transaction.dart';
-import '../../shared/repositories/providers.dart';
 import '../../shared/repositories/service_layer/service_layer_client.dart';
 import '../../shared/validation/validators.dart';
 import '../scanner/scan_feedback.dart';
@@ -203,14 +202,12 @@ class _TransactionReviewPageState extends State<TransactionReviewPage> {
 
   Future<void> _post() async {
     final l = context.l10n;
-    final live = ProviderScope.containerOf(context, listen: false).read(liveDataProvider);
     final ok = await showConfirmDialog(
       context,
       title: l.confirmPostTitle,
       message: widget.confirmMessage ?? l.confirmPostMessage(widget.object.label(l)),
       confirmLabel: widget.postLabel ?? l.post,
       icon: Icons.cloud_upload_rounded,
-      extra: live ? null : InfoBanner(message: l.simulatedPostingNote, tone: Tone.warning, icon: Icons.science_rounded),
     );
     if (!ok || !mounted) return;
     setState(() => _posting = true);
@@ -335,8 +332,6 @@ class _PostingOverlay extends StatelessWidget {
                 const SizedBox(width: 36, height: 36, child: CircularProgressIndicator(strokeWidth: 3)),
                 const SizedBox(height: AppSpace.md),
                 Text(context.l10n.postingInProgress, style: context.text.titleMedium),
-                const SizedBox(height: 4),
-                Text(context.l10n.simulatedShort, style: context.text.bodySmall),
               ],
             ),
           ),

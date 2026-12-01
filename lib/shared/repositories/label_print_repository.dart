@@ -20,3 +20,16 @@ class PrintException implements Exception {
   @override
   String toString() => 'PrintException: printer $printerId unavailable';
 }
+
+/// Used until a print server is connected: offers no printers and accepts
+/// no jobs.
+class NoLabelPrintRepository implements LabelPrintRepository {
+  const NoLabelPrintRepository();
+
+  @override
+  Future<List<LabelPrinter>> printers() async => const [];
+
+  @override
+  Future<PrintJobResult> print(ItemLabel label, {required String printerId, required int copies}) async =>
+      throw PrintException(printerId);
+}

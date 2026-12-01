@@ -9,7 +9,7 @@ import 'scan/function_keys.dart';
 import 'status_badge.dart';
 
 /// Standard scaffold for workflow screens: title, SAP object reference,
-/// demo marker, optional location [header], body and a pinned bottom
+/// optional location [header], body and a pinned bottom
 /// action bar.
 class WorkflowScaffold extends StatelessWidget {
   const WorkflowScaffold({
@@ -66,7 +66,6 @@ class WorkflowScaffold extends StatelessWidget {
           ],
         ),
         actions: [
-          const Padding(padding: EdgeInsets.only(right: AppSpace.xxs), child: Center(child: DemoBadge())),
           ...actions,
           const SizedBox(width: AppSpace.xxs),
         ],

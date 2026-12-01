@@ -114,13 +114,11 @@ extension ItemManagementLabel on ItemManagement {
 
 extension ScannerTypeLabel on ScannerType {
   String label(AppLocalizations l) => switch (this) {
-        ScannerType.simulated => l.scannerSimulated,
         ScannerType.keyboardWedge => l.scannerWedge,
         ScannerType.honeywell => l.scannerHoneywell,
         ScannerType.zebra => l.scannerZebra,
       };
   String description(AppLocalizations l) => switch (this) {
-        ScannerType.simulated => l.scannerSimulatedHint,
         ScannerType.keyboardWedge => l.scannerWedgeHint,
         ScannerType.honeywell || ScannerType.zebra => l.scannerHardwareHint,
       };

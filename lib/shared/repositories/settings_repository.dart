@@ -17,7 +17,6 @@ abstract interface class SettingsRepository {
 }
 
 /// Persists non-sensitive device settings in SharedPreferences.
-/// This is a real (non-mock) implementation and stays as-is later.
 class PrefsSettingsRepository implements SettingsRepository {
   PrefsSettingsRepository(this._prefs);
 

@@ -10,16 +10,6 @@ class AppLocalizationsHu extends AppLocalizations {
   AppLocalizationsHu([String locale = 'hu']) : super(locale);
 
   @override
-  String get demo => 'DEMÓ';
-
-  @override
-  String get demoTooltip =>
-      'Demóadat – helyben szimulálva, nincs SAP-kapcsolat';
-
-  @override
-  String get demoBuild => 'Demó verzió';
-
-  @override
   String batteryLevel(int level) {
     return 'Akkumulátor $level%';
   }
@@ -43,24 +33,6 @@ class AppLocalizationsHu extends AppLocalizations {
 
   @override
   String get networkOffline => 'Nincs hálózati kapcsolat';
-
-  @override
-  String get demoModeTitle => 'Demó mód';
-
-  @override
-  String get demoConnectivityNote =>
-      'A kapcsolat szimulált. Ebben a verzióban nem jön létre kapcsolat CIT_EWS szerverrel vagy SAP Business One rendszerrel.';
-
-  @override
-  String get demoDataFootnote =>
-      'Minden szám ezen az eszközön létrehozott mintaadat. Nem a valós SAP-készletet mutatja.';
-
-  @override
-  String get simulatedShort => 'Szimulált – semmi nem került az SAP-ba';
-
-  @override
-  String get simulatedPostingNote =>
-      'Ez szimulált könyvelés. A bizonylat csak a helyi demóadatokban tárolódik, nem kerül az SAP Business One rendszerbe.';
 
   @override
   String get splashTagline => 'Raktári folyamatok SAP Business One-hoz';
@@ -96,9 +68,6 @@ class AppLocalizationsHu extends AppLocalizations {
   String get post => 'Könyvelés';
 
   @override
-  String get or => 'vagy';
-
-  @override
   String get max => 'Max.';
 
   @override
@@ -129,7 +98,7 @@ class AppLocalizationsHu extends AppLocalizations {
   String get errorTitle => 'Hiba történt';
 
   @override
-  String get errorMessage => 'A demóadatok nem tölthetők be. Próbálja újra.';
+  String get errorMessage => 'Az adatok nem tölthetők be. Próbálja újra.';
 
   @override
   String get noResultsHint => 'Próbáljon más keresőszót vagy szűrőt.';
@@ -437,19 +406,6 @@ class AppLocalizationsHu extends AppLocalizations {
   String get testingConnection => 'Tesztelés…';
 
   @override
-  String get simulatedResponseOk => 'Szimulált válasz érkezett';
-
-  @override
-  String get simulatedResponseFail => 'A szimulált szerver nem érhető el';
-
-  @override
-  String get simulatedResponseFailHint =>
-      'A demó hibát szimulál üres hoszt vagy \"offline\" / \"fail\" szót tartalmazó hoszt esetén. Hálózati kérés nem történt.';
-
-  @override
-  String get noRequestMade => 'Csak demó – hálózati kérés nem történt.';
-
-  @override
   String get latency => 'Késleltetés';
 
   @override
@@ -472,13 +428,6 @@ class AppLocalizationsHu extends AppLocalizations {
 
   @override
   String get switchToDark => 'Sötét téma';
-
-  @override
-  String get scannerSimulated => 'Szimulált szkenner';
-
-  @override
-  String get scannerSimulatedHint =>
-      'Demó szkennelés gomb és kézi bevitel. A beépített Honeywell vagy Zebra szkennert automatikusan használja.';
 
   @override
   String get scannerWedge => 'Billentyűzet-emuláció';
@@ -544,9 +493,6 @@ class AppLocalizationsHu extends AppLocalizations {
   String get dataSource => 'Adatforrás';
 
   @override
-  String get dataSourceDemo => 'Helyi demóadatok';
-
-  @override
   String get signInTitle => 'Bejelentkezés';
 
   @override
@@ -560,12 +506,6 @@ class AppLocalizationsHu extends AppLocalizations {
 
   @override
   String get password => 'Jelszó';
-
-  @override
-  String get showPassword => 'Jelszó megjelenítése';
-
-  @override
-  String get hidePassword => 'Jelszó elrejtése';
 
   @override
   String get rememberMe => 'Emlékezzen rám';
@@ -582,14 +522,6 @@ class AppLocalizationsHu extends AppLocalizations {
 
   @override
   String get invalidCredentials => 'Hibás felhasználónév vagy jelszó.';
-
-  @override
-  String get demoAccess => 'Demó hozzáférés';
-
-  @override
-  String demoCredentialsHint(String user, String password) {
-    return 'Demó belépés: $user / $password';
-  }
 
   @override
   String get signOut => 'Kijelentkezés';
@@ -647,10 +579,6 @@ class AppLocalizationsHu extends AppLocalizations {
 
   @override
   String get hideKeyboard => 'Billentyűzet elrejtése';
-
-  @override
-  String get demoScanTooltip =>
-      'Szkennelés szimulálása a következő demó vonalkóddal (F2)';
 
   @override
   String get hardwareScanTooltip => 'Az eszköz szkennerének indítása (F2)';
@@ -1477,7 +1405,7 @@ class AppLocalizationsHu extends AppLocalizations {
 
   @override
   String deliveredMessage(String doc) {
-    return 'A(z) $doc szállítólevél könyvelve a demóadatokban.';
+    return 'A(z) $doc szállítólevél könyvelve az SAP-ban.';
   }
 
   @override
@@ -1565,7 +1493,7 @@ class AppLocalizationsHu extends AppLocalizations {
 
   @override
   String get confirmCompleteCounting =>
-      'A számolt mennyiségek felülírják a könyv szerinti készletet a demóadatokban.';
+      'A számolt mennyiségek felülírják a könyv szerinti készletet az SAP-ban.';
 
   @override
   String get countingCompletedHint => 'Ez a leltárszámlálás lezárva.';

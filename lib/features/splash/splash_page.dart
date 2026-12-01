@@ -129,7 +129,7 @@ class _SplashPageState extends ConsumerState<SplashPage> with TickerProviderStat
                         ),
                         const SizedBox(height: AppSpace.md),
                         Text(
-                          'Collin IT · v${AppInfo.version} · ${context.l10n.demoBuild}',
+                          'Collin IT · v${AppInfo.version}',
                           style: context.text.bodySmall?.copyWith(color: ink.withValues(alpha: 0.5)),
                         ),
                       ],

@@ -21,14 +21,11 @@ class AuthException implements Exception {
 /// Authentication against SAP Business One.
 ///
 /// Live: Service Layer `POST /Login` / `POST /Logout`
-/// (`service_layer/sl_auth_repository.dart`). Demo: local sample users.
+/// (`service_layer/sl_auth_repository.dart`).
 abstract interface class AuthRepository {
   Future<List<Company>> companies();
 
   Future<Session> signIn({required Company company, required String username, required String password});
-
-  /// Signs in with the built-in demo profile on local sample data.
-  Future<Session> demoAccess(Company company);
 
   Future<void> signOut();
 }

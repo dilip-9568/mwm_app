@@ -100,24 +100,6 @@ abstract class AppLocalizations {
     Locale('hu'),
   ];
 
-  /// No description provided for @demo.
-  ///
-  /// In en, this message translates to:
-  /// **'DEMO'**
-  String get demo;
-
-  /// No description provided for @demoTooltip.
-  ///
-  /// In en, this message translates to:
-  /// **'Demo data – simulated locally, not connected to SAP'**
-  String get demoTooltip;
-
-  /// No description provided for @demoBuild.
-  ///
-  /// In en, this message translates to:
-  /// **'Demo build'**
-  String get demoBuild;
-
   /// No description provided for @batteryLevel.
   ///
   /// In en, this message translates to:
@@ -159,36 +141,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No network connection'**
   String get networkOffline;
-
-  /// No description provided for @demoModeTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Demo mode'**
-  String get demoModeTitle;
-
-  /// No description provided for @demoConnectivityNote.
-  ///
-  /// In en, this message translates to:
-  /// **'Connectivity is simulated. No connection to a CIT_EWS server or SAP Business One is established in this build.'**
-  String get demoConnectivityNote;
-
-  /// No description provided for @demoDataFootnote.
-  ///
-  /// In en, this message translates to:
-  /// **'All figures are sample data generated on this device. They do not represent live SAP inventory.'**
-  String get demoDataFootnote;
-
-  /// No description provided for @simulatedShort.
-  ///
-  /// In en, this message translates to:
-  /// **'Simulated – nothing was sent to SAP'**
-  String get simulatedShort;
-
-  /// No description provided for @simulatedPostingNote.
-  ///
-  /// In en, this message translates to:
-  /// **'This is a simulated posting. The document is stored in local demo data only and is not sent to SAP Business One.'**
-  String get simulatedPostingNote;
 
   /// No description provided for @splashTagline.
   ///
@@ -256,12 +208,6 @@ abstract class AppLocalizations {
   /// **'Post'**
   String get post;
 
-  /// No description provided for @or.
-  ///
-  /// In en, this message translates to:
-  /// **'or'**
-  String get or;
-
   /// No description provided for @max.
   ///
   /// In en, this message translates to:
@@ -325,7 +271,7 @@ abstract class AppLocalizations {
   /// No description provided for @errorMessage.
   ///
   /// In en, this message translates to:
-  /// **'The demo data could not be loaded. Please try again.'**
+  /// **'The data could not be loaded. Please try again.'**
   String get errorMessage;
 
   /// No description provided for @noResultsHint.
@@ -916,30 +862,6 @@ abstract class AppLocalizations {
   /// **'Testing…'**
   String get testingConnection;
 
-  /// No description provided for @simulatedResponseOk.
-  ///
-  /// In en, this message translates to:
-  /// **'Simulated response received'**
-  String get simulatedResponseOk;
-
-  /// No description provided for @simulatedResponseFail.
-  ///
-  /// In en, this message translates to:
-  /// **'Simulated server not reachable'**
-  String get simulatedResponseFail;
-
-  /// No description provided for @simulatedResponseFailHint.
-  ///
-  /// In en, this message translates to:
-  /// **'The demo simulates a failure for empty hosts or hosts containing \"offline\" or \"fail\". No network request was made.'**
-  String get simulatedResponseFailHint;
-
-  /// No description provided for @noRequestMade.
-  ///
-  /// In en, this message translates to:
-  /// **'Demo only – no network request was made.'**
-  String get noRequestMade;
-
   /// No description provided for @latency.
   ///
   /// In en, this message translates to:
@@ -987,18 +909,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Dark theme'**
   String get switchToDark;
-
-  /// No description provided for @scannerSimulated.
-  ///
-  /// In en, this message translates to:
-  /// **'Simulated scanner'**
-  String get scannerSimulated;
-
-  /// No description provided for @scannerSimulatedHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Demo Scan button and manual entry. A built-in Honeywell or Zebra scanner is used automatically when found.'**
-  String get scannerSimulatedHint;
 
   /// No description provided for @scannerWedge.
   ///
@@ -1120,12 +1030,6 @@ abstract class AppLocalizations {
   /// **'Data source'**
   String get dataSource;
 
-  /// No description provided for @dataSourceDemo.
-  ///
-  /// In en, this message translates to:
-  /// **'Local demo data'**
-  String get dataSourceDemo;
-
   /// No description provided for @signInTitle.
   ///
   /// In en, this message translates to:
@@ -1156,18 +1060,6 @@ abstract class AppLocalizations {
   /// **'Password'**
   String get password;
 
-  /// No description provided for @showPassword.
-  ///
-  /// In en, this message translates to:
-  /// **'Show password'**
-  String get showPassword;
-
-  /// No description provided for @hidePassword.
-  ///
-  /// In en, this message translates to:
-  /// **'Hide password'**
-  String get hidePassword;
-
   /// No description provided for @rememberMe.
   ///
   /// In en, this message translates to:
@@ -1197,18 +1089,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'User name or password is incorrect.'**
   String get invalidCredentials;
-
-  /// No description provided for @demoAccess.
-  ///
-  /// In en, this message translates to:
-  /// **'Use demo access'**
-  String get demoAccess;
-
-  /// No description provided for @demoCredentialsHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Demo credentials: {user} / {password}'**
-  String demoCredentialsHint(String user, String password);
 
   /// No description provided for @signOut.
   ///
@@ -1317,12 +1197,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Hide keyboard'**
   String get hideKeyboard;
-
-  /// No description provided for @demoScanTooltip.
-  ///
-  /// In en, this message translates to:
-  /// **'Simulate a scan with the next demo barcode (F2)'**
-  String get demoScanTooltip;
 
   /// No description provided for @hardwareScanTooltip.
   ///
@@ -2635,7 +2509,7 @@ abstract class AppLocalizations {
   /// No description provided for @deliveredMessage.
   ///
   /// In en, this message translates to:
-  /// **'Delivery {doc} was posted to the demo data.'**
+  /// **'Delivery {doc} was posted to SAP.'**
   String deliveredMessage(String doc);
 
   /// No description provided for @searchRequests.
@@ -2785,7 +2659,7 @@ abstract class AppLocalizations {
   /// No description provided for @confirmCompleteCounting.
   ///
   /// In en, this message translates to:
-  /// **'Counted quantities replace the book stock in the demo data.'**
+  /// **'Counted quantities replace the book stock in SAP.'**
   String get confirmCompleteCounting;
 
   /// No description provided for @countingCompletedHint.

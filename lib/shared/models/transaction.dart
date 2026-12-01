@@ -100,7 +100,7 @@ class TxDraft {
   final DateTime? dueDate;
 }
 
-/// Result of a (simulated) document posting.
+/// Result of a document posting.
 @immutable
 class PostingResult {
   const PostingResult({

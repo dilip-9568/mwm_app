@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/theme/tokens.dart';
-import '../../../core/mock_data/demo_barcodes.dart';
 import '../../../core/utilities/context_ext.dart';
 import '../../../core/utilities/formatters.dart';
 import '../../../core/widgets/feedback.dart';
@@ -40,15 +39,6 @@ class _BinCountPageState extends ConsumerState<BinCountPage> {
 
   (int, String) get _arg => (widget.docEntry, widget.binCode);
   BinCountController get _ctrl => ref.read(binCountProvider(_arg).notifier);
-
-  List<DemoBarcode> _demo(DemoBarcodes d, BinCountState s) => [
-        for (final l in s.lines.where((l) => s.counts[l.lineNum] == null).take(3))
-          d.gs1(l.itemCode, batch: l.batch, count: l.expectedQty.round() > 0 ? l.expectedQty.round() : 1),
-        if (s.lines.isNotEmpty) d.item(s.lines.first.itemCode),
-        d.item('TOL-9002'),
-        d.bin(s.bin),
-        d.invalid,
-      ];
 
   Future<void> _edit(BinCountState s, CountLine line) async {
     _ctrl.select(line.lineNum);
@@ -109,7 +99,6 @@ class _BinCountPageState extends ConsumerState<BinCountPage> {
     final l = context.l10n;
     final p = context.palette;
     final async = ref.watch(binCountProvider(_arg));
-    final demo = ref.watch(demoBarcodesProvider);
     final s = async.value;
 
     final keys = [
@@ -172,7 +161,7 @@ class _BinCountPageState extends ConsumerState<BinCountPage> {
                     ),
                   ),
                 ),
-                ScanPanel(key: _scanKey, onScan: _ctrl.handleScan, demoBarcodes: _demo(demo, s), notice: s.notice),
+                ScanPanel(key: _scanKey, onScan: _ctrl.handleScan, notice: s.notice),
                 SectionHeader(title: l.binContents, count: all.length),
                 Expanded(
                   child: ListView.builder(

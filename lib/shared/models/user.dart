@@ -51,11 +51,8 @@ class UserProfile {
 
 @immutable
 class Session {
-  const Session({required this.user, required this.company, required this.startedAt, this.demo = false});
+  const Session({required this.user, required this.company, required this.startedAt});
   final UserProfile user;
   final Company company;
   final DateTime startedAt;
-
-  /// Offline demo session on local sample data; no SAP connection.
-  final bool demo;
 }

@@ -12,7 +12,6 @@ import '../../../shared/models/scan_resolution.dart';
 import '../../../shared/repositories/providers.dart';
 import '../../../shared/state/settings_controller.dart';
 import '../../../shared/widgets/scan_result_view.dart';
-import '../../mock_data/demo_barcodes.dart';
 import '../../scanner/info_scan.dart';
 import '../../scanner/scan_feedback.dart';
 import '../../scanner/scan_notice.dart';
@@ -24,12 +23,12 @@ import '../status_badge.dart';
 import 'camera_scan_view.dart';
 
 /// What the Scan button does on this device.
-enum _ScanMode { hardware, camera, demo }
+enum _ScanMode { hardware, camera, type }
 
 /// The primary scanning surface used by every workflow.
 ///
 /// Input arrives through [ScannerService]: manual entry, keyboard-wedge
-/// scanners typing into the focused field, or the demo Scan button. Only
+/// scanners typing into the focused field, or the camera. Only
 /// the panel on the top-most route reacts, so stacked screens never
 /// double-process a scan. While the app-bar scanner icon is armed
 /// ([infoScanProvider]) the next scan only opens barcode details.
@@ -37,7 +36,6 @@ class ScanPanel extends ConsumerStatefulWidget {
   const ScanPanel({
     super.key,
     required this.onScan,
-    required this.demoBarcodes,
     this.notice,
     this.hint,
     this.compact = false,
@@ -46,8 +44,6 @@ class ScanPanel extends ConsumerStatefulWidget {
   /// Processes a raw scan and returns the outcome tone.
   final Future<ScanTone> Function(String raw) onScan;
 
-  /// Context-aware samples for the demo Scan button (cycled in order).
-  final List<DemoBarcode> demoBarcodes;
   final ScanNotice? notice;
   final String? hint;
   final bool compact;
@@ -76,8 +72,6 @@ class ScanPanelState extends ConsumerState<ScanPanel> with TickerProviderStateMi
   }
   ScanTone? _flash;
   Timer? _flashTimer;
-  int _demoIndex = 0;
-  List<String>? _lastDemoCodes;
 
   bool get isFieldEmpty => _controller.text.isEmpty;
 
@@ -114,16 +108,16 @@ class ScanPanelState extends ConsumerState<ScanPanel> with TickerProviderStateMi
 
   _ScanMode get _mode {
     if (ref.watch(scannerServiceProvider).isHardware) return _ScanMode.hardware;
-    return _cameraSupported ? _ScanMode.camera : _ScanMode.demo;
+    return _cameraSupported ? _ScanMode.camera : _ScanMode.type;
   }
 
   /// Scan button / F2: fires the device's built-in scanner (Honeywell or
   /// Zebra); on a phone without one it opens the camera viewfinder inside
-  /// the panel; elsewhere (desktop, tests) it emits a demo barcode.
+  /// the panel; elsewhere (desktop) it focuses the field for typing.
   Future<void> scan() async {
     final service = ref.read(scannerServiceProvider);
     if (!service.isHardware) {
-      if (!_cameraSupported) return demoScan();
+      if (!_cameraSupported) return _focus.requestFocus();
       setState(() => _camera = !_camera);
       return;
     }
@@ -132,22 +126,6 @@ class ScanPanelState extends ConsumerState<ScanPanel> with TickerProviderStateMi
       showToast(context, context.l10n.scannerUnavailable, tone: Tone.danger, icon: Icons.portable_wifi_off_rounded);
     }
     _focus.requestFocus();
-  }
-
-  /// Emits the next context-aware demo barcode.
-  ///
-  /// Workflows rebuild their sample list as state changes (e.g. the next
-  /// expected bin), so cycling restarts whenever the list changes.
-  void demoScan() {
-    final codes = [for (final b in widget.demoBarcodes) b.code];
-    if (codes.isEmpty) return;
-    if (!listEquals(codes, _lastDemoCodes)) {
-      _demoIndex = 0;
-      _lastDemoCodes = codes;
-    }
-    final code = codes[_demoIndex % codes.length];
-    _demoIndex++;
-    ref.read(scannerServiceProvider).submit(code);
   }
 
   Future<void> _handle(String raw) async {
@@ -285,7 +263,7 @@ class ScanPanelState extends ConsumerState<ScanPanel> with TickerProviderStateMi
                   ),
                 ),
                 const SizedBox(width: AppSpace.xs),
-                _DemoScanButton(
+                _ScanButton(
                   busy: _busy,
                   mode: _mode,
                   cameraOpen: _camera,
@@ -388,8 +366,8 @@ class _MiniToggle extends StatelessWidget {
   }
 }
 
-class _DemoScanButton extends StatelessWidget {
-  const _DemoScanButton({
+class _ScanButton extends StatelessWidget {
+  const _ScanButton({
     required this.busy,
     required this.mode,
     required this.cameraOpen,
@@ -397,7 +375,7 @@ class _DemoScanButton extends StatelessWidget {
   });
   final bool busy;
 
-  /// What the button does: device scanner, camera viewfinder or demo code.
+  /// What the button does: device scanner, camera viewfinder or typing.
   final _ScanMode mode;
   final bool cameraOpen;
   final VoidCallback? onTap;
@@ -420,7 +398,7 @@ class _DemoScanButton extends StatelessWidget {
             message: switch (mode) {
               _ScanMode.hardware => l.hardwareScanTooltip,
               _ScanMode.camera => cameraOpen ? l.closeCamera : l.cameraScanTooltip,
-              _ScanMode.demo => l.demoScanTooltip,
+              _ScanMode.type => l.scanHint,
             },
             child: InkWell(
               onTap: onTap,
@@ -433,7 +411,7 @@ class _DemoScanButton extends StatelessWidget {
                       switch (mode) {
                         _ScanMode.hardware => Icons.barcode_reader,
                         _ScanMode.camera => cameraOpen ? Icons.close_rounded : Icons.photo_camera_rounded,
-                        _ScanMode.demo => Icons.sensors_rounded,
+                        _ScanMode.type => Icons.keyboard_rounded,
                       },
                       color: Colors.white,
                       size: 20,

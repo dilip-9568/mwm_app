@@ -20,5 +20,5 @@ final sessionProvider = NotifierProvider<SessionController, Session?>(SessionCon
 
 /// Display name for activity logs and postings.
 final currentUserNameProvider = Provider<String>(
-  (ref) => ref.watch(sessionProvider)?.user.displayName ?? 'Demo user',
+  (ref) => ref.watch(sessionProvider)?.user.displayName ?? '',
 );

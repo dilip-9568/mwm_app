@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/theme/tokens.dart';
-import '../../../core/mock_data/demo_barcodes.dart';
 import '../../../core/utilities/context_ext.dart';
 import '../../../core/utilities/formatters.dart';
 import '../../../core/widgets/document_card.dart';
@@ -37,13 +36,6 @@ class _DeliveryPageState extends ConsumerState<DeliveryPage> {
   final _scanKey = GlobalKey<ScanPanelState>();
 
   DeliveryController get _ctrl => ref.read(deliveryControllerProvider(widget.absEntry).notifier);
-
-  List<DemoBarcode> _demo(DemoBarcodes d, DeliveryState s) => [
-        for (final l in s.deliverLines.where((l) => !s.verified.contains(l.lineNum)))
-          l.serials.isNotEmpty ? d.gs1(l.itemCode, serial: l.serials.first) : d.gs1(l.itemCode, batch: l.batch),
-        d.item('TOL-9002'),
-        d.invalid,
-      ];
 
   Future<void> _removeAll() async {
     if (await confirmRemoveAll(context)) _ctrl.unverifyAll();
@@ -99,7 +91,6 @@ class _DeliveryPageState extends ConsumerState<DeliveryPage> {
     final l = context.l10n;
     final p = context.palette;
     final async = ref.watch(deliveryControllerProvider(widget.absEntry));
-    final demo = ref.watch(demoBarcodesProvider);
     final s = async.value;
     final delivered = s?.pickList.delivered ?? false;
 
@@ -165,7 +156,6 @@ class _DeliveryPageState extends ConsumerState<DeliveryPage> {
                     child: ScanPanel(
                       key: _scanKey,
                       onScan: _ctrl.handleScan,
-                      demoBarcodes: _demo(demo, s),
                       notice: s.notice,
                       hint: l.scanToVerify,
                     ),

@@ -4,7 +4,6 @@ import 'package:go_router/go_router.dart';
 
 import '../../../app/theme/app_theme.dart';
 import '../../../app/theme/tokens.dart';
-import '../../../core/mock_data/demo_barcodes.dart';
 import '../../../core/scanner/scan_notice.dart';
 import '../../../core/utilities/context_ext.dart';
 import '../../../core/utilities/formatters.dart';
@@ -107,7 +106,6 @@ class _CountingBinsPageState extends ConsumerState<CountingBinsPage> {
     final l = context.l10n;
     final p = context.palette;
     final async = ref.watch(countingProvider(widget.docEntry));
-    final demo = ref.watch(demoBarcodesProvider);
     final whs = ref.watch(warehouseMapProvider);
     final c = async.value;
 
@@ -120,7 +118,6 @@ class _CountingBinsPageState extends ConsumerState<CountingBinsPage> {
         value: async,
         onRetry: () => ref.invalidate(countingProvider(widget.docEntry)),
         data: (c) {
-          final pendingBins = c.bins.where((b) => !c.countedBins.contains(b)).toList();
           return CustomScrollView(
             slivers: [
               SliverToBoxAdapter(
@@ -147,11 +144,6 @@ class _CountingBinsPageState extends ConsumerState<CountingBinsPage> {
                 SliverToBoxAdapter(
                   child: ScanPanel(
                     onScan: (raw) => _onScan(c, raw),
-                    demoBarcodes: [
-                      for (final b in pendingBins.take(2)) demo.bin(b),
-                      demo.bin('02-B-04-03'),
-                      demo.invalid,
-                    ],
                     notice: _notice,
                     hint: l.scanBinToCount,
                   ),

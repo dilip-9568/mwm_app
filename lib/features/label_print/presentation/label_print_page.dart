@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/tokens.dart';
-import '../../../core/mock_data/demo_barcodes.dart';
 import '../../../core/printing/item_label.dart';
 import '../../../core/utilities/context_ext.dart';
 import '../../../core/utilities/formatters.dart';
@@ -137,7 +136,6 @@ class _LabelPrintPageState extends ConsumerState<LabelPrintPage> {
     final l = context.l10n;
     final s = ref.watch(labelPrintProvider);
     final ctrl = ref.read(labelPrintProvider.notifier);
-    final demo = ref.watch(demoBarcodesProvider);
     final printer = ref.watch(selectedLabelPrinterProvider);
     ref.listen(labelPrintProvider.select((s) => s.revision), (_, _) {
       _syncFields(ref.read(labelPrintProvider));
@@ -198,14 +196,6 @@ class _LabelPrintPageState extends ConsumerState<LabelPrintPage> {
               onScan: ctrl.lookup,
               notice: s.notice,
               hint: l.labelPrintHint,
-              demoBarcodes: [
-                demo.gs1Ident('49UEL5010-0132', batch: '281024-01', qty: 2.5),
-                demo.item('LUB-8001'),
-                demo.gs1('LUB-8001', batch: 'L2408-221'),
-                demo.item('FAS-1001'),
-                demo.bin('MGS9104'),
-                demo.invalid,
-              ],
             ),
             SectionHeader(title: l.labelData),
             Padding(
@@ -438,6 +428,8 @@ class _PrinterSheet extends ConsumerWidget {
             data: (printers) => Column(
               mainAxisSize: MainAxisSize.min,
               children: [
+                if (printers.isEmpty)
+                  EmptyState(icon: Icons.print_disabled_rounded, title: l.labelNoPrinter, compact: true),
                 for (final p in printers)
                   ListTile(
                     enabled: p.online,
