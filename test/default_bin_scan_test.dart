@@ -1,0 +1,133 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mwm_app/core/scanner/barcode_parser.dart';
+import 'package:mwm_app/core/scanner/scan_notice.dart';
+import 'package:mwm_app/shared/models/item.dart';
+import 'package:mwm_app/shared/models/location.dart';
+import 'package:mwm_app/shared/models/scan_resolution.dart';
+import 'package:mwm_app/shared/models/transaction.dart';
+import 'package:mwm_app/shared/repositories/inventory_repository.dart';
+import 'package:mwm_app/shared/repositories/providers.dart';
+import 'package:mwm_app/shared/state/settings_controller.dart';
+import 'package:mwm_app/shared/transaction/tx_session_controller.dart';
+
+/// Item with default warehouse MGS (default bin MGS-DEF).
+const _withDefault = Item(code: 'D', description: 'Default', group: '', uom: 'Kg', gtin: '', defaultWarehouse: 'MGS');
+
+/// Item without a default warehouse.
+const _noDefault = Item(code: 'N', description: 'None', group: '', uom: 'Kg', gtin: '');
+
+/// Codes starting with "MGS" are bins of warehouse MGS; D and N are items.
+class _Scans implements InventoryRepository {
+  final availableAt = <LocationRef>[];
+
+  @override
+  Future<ScanResolution> resolve(String raw, BarcodeParser parser) async {
+    final parsed = ParsedBarcode(raw: raw, normalized: raw, format: BarcodeFormat.plain, symbology: '');
+    if (raw.startsWith('MGS')) {
+      return ScanResolution(
+        parsed: parsed,
+        target: ScanTarget.bin,
+        bin: BinLocation(code: raw, warehouseCode: 'MGS', zone: ''),
+      );
+    }
+    return ScanResolution(parsed: parsed, target: ScanTarget.item, item: {'D': _withDefault, 'N': _noDefault}[raw]);
+  }
+
+  @override
+  Future<List<Warehouse>> warehouses() async =>
+      const [Warehouse(code: 'MGS', name: 'MGS', city: '', country: '', defaultBin: 'MGS-DEF')];
+
+  @override
+  Future<double> available(String itemCode, LocationRef at, {String? batch, String? serial}) async {
+    availableAt.add(at);
+    return 100;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+void main() {
+  late ProviderContainer container;
+  late _Scans repo;
+
+  setUp(() {
+    repo = _Scans();
+    container = ProviderContainer(overrides: [
+      inventoryRepositoryProvider.overrideWithValue(repo),
+      barcodeParserProvider.overrideWithValue(const BarcodeParser()),
+    ]);
+  });
+  tearDown(() => container.dispose());
+
+  TxSessionController session(TxKind kind) {
+    container.listen(txSessionProvider(kind), (_, _) {});
+    return container.read(txSessionProvider(kind).notifier);
+  }
+
+  TxSessionState state(TxKind kind) => container.read(txSessionProvider(kind));
+
+  test('with no bin locked an item goes to its default bin', () async {
+    final c = session(TxKind.goodsReceipt);
+
+    expect(await c.handleScan('D'), ScanTone.success);
+    expect(state(TxKind.goodsReceipt).lines.single.to, const LocationRef('MGS', 'MGS-DEF'));
+  });
+
+  test('a locked bin wins over the default bin', () async {
+    final c = session(TxKind.goodsReceipt);
+    await c.handleScan('MGS0101');
+    await c.handleScan('D');
+
+    expect(state(TxKind.goodsReceipt).lines.single.to, const LocationRef('MGS', 'MGS0101'));
+  });
+
+  test('an unlocked header bin is not used for new rows', () async {
+    final c = session(TxKind.goodsReceipt);
+    await c.handleScan('MGS0101');
+    await c.handleScan('MGS0101');
+    await c.handleScan('D');
+
+    expect(state(TxKind.goodsReceipt).lines.single.to, const LocationRef('MGS', 'MGS-DEF'));
+  });
+
+  test('without a default bin the row waits for its bin before the next item', () async {
+    final c = session(TxKind.goodsReceipt);
+
+    expect(await c.handleScan('N'), ScanTone.warning);
+    expect(state(TxKind.goodsReceipt).notice?.code, NoticeCode.rowLocationMissing);
+
+    expect(await c.handleScan('D'), ScanTone.error);
+    expect(state(TxKind.goodsReceipt).lines, hasLength(1));
+
+    await c.handleScan('MGS0102');
+    final s = state(TxKind.goodsReceipt);
+    expect(s.lines.single.to, const LocationRef('MGS', 'MGS0102'));
+    expect(s.locked, isFalse);
+
+    expect(await c.handleScan('D'), ScanTone.success);
+    expect(state(TxKind.goodsReceipt).lines, hasLength(2));
+  });
+
+  test('stock transfer: source from the default bin, the next bin fills the target', () async {
+    final c = session(TxKind.stockTransfer);
+
+    expect(await c.handleScan('D'), ScanTone.warning);
+    expect(state(TxKind.stockTransfer).lines.single.from, const LocationRef('MGS', 'MGS-DEF'));
+    expect(repo.availableAt.first, const LocationRef('MGS', 'MGS-DEF'));
+
+    await c.handleScan('MGS0200');
+    final line = state(TxKind.stockTransfer).lines.single;
+    expect(line.to, const LocationRef('MGS', 'MGS0200'));
+    expect(line.missingLocation(TxKind.stockTransfer), isFalse);
+  });
+
+  test('goods issue checks stock in the default bin', () async {
+    final c = session(TxKind.goodsIssue);
+
+    expect(await c.handleScan('D'), ScanTone.success);
+    expect(state(TxKind.goodsIssue).lines.single.from, const LocationRef('MGS', 'MGS-DEF'));
+    expect(repo.availableAt, everyElement(const LocationRef('MGS', 'MGS-DEF')));
+  });
+}

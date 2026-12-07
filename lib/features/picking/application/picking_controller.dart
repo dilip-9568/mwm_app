@@ -184,7 +184,12 @@ class PickingController extends AsyncNotifier<PickingState> {
       line = match;
     }
     final bin = binOf(line.lineNum);
-    if (!_s.binConfirmed) return _say(ScanTone.warning, NoticeCode.scanBinFirst, {'bin': bin});
+    // Legacy rule: without a scanned bin the item comes from the line's
+    // planned bin (SAP allocation, else the warehouse default bin). Only a
+    // line with no bin at all waits for a bin scan.
+    if (!_s.binConfirmed && bin.isEmpty) {
+      return _say(ScanTone.warning, NoticeCode.rowLocationMissing, {'item': item.code});
+    }
     if (line.batch != null && res.batch != null && res.batch != line.batch) {
       return _say(ScanTone.error, NoticeCode.wrongBatch, {'expected': line.batch!});
     }

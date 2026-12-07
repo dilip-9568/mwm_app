@@ -287,8 +287,6 @@
   "noticeLineComplete": "{item} complete",
   "@noticeLineComplete": {"placeholders": {"item": {"type": "String"}}},
   "noticeAllComplete": "All lines complete",
-  "noticeScanBinFirst": "Scan bin {bin} first",
-  "@noticeScanBinFirst": {"placeholders": {"bin": {"type": "String"}}},
   "noticeBinConfirmed": "Bin {bin} confirmed",
   "@noticeBinConfirmed": {"placeholders": {"bin": {"type": "String"}}},
   "noticeWrongBin": "Wrong location – expected {expected}",

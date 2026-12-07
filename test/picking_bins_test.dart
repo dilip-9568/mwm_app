@@ -16,6 +16,7 @@ import 'package:mwm_app/shared/state/settings_controller.dart';
 
 const _itemA = Item(code: 'A', description: 'Item A', group: '', uom: 'Kg', gtin: '');
 const _itemB = Item(code: 'B', description: 'Item B', group: '', uom: 'Kg', gtin: '');
+const _itemC = Item(code: 'C', description: 'Item C', group: '', uom: 'Kg', gtin: '');
 
 /// Bins are codes starting with "MGS" (OTHER… is another warehouse);
 /// anything else is the item of that code.
@@ -30,7 +31,7 @@ class _Scans implements InventoryRepository {
         bin: BinLocation(code: raw, warehouseCode: raw.startsWith('MGS') ? 'MGS' : 'OTH', zone: ''),
       );
     }
-    return ScanResolution(parsed: parsed, target: ScanTarget.item, item: {'A': _itemA, 'B': _itemB}[raw]);
+    return ScanResolution(parsed: parsed, target: ScanTarget.item, item: {'A': _itemA, 'B': _itemB, 'C': _itemC}[raw]);
   }
 
   @override
@@ -51,6 +52,8 @@ class _PickLists implements PickListRepository {
         lines: const [
           PickLine(lineNum: 0, itemCode: 'A', binCode: 'MGS9099', requiredQty: 10),
           PickLine(lineNum: 1, itemCode: 'B', binCode: 'MGS9098', requiredQty: 10),
+          // No allocation and no warehouse default bin.
+          PickLine(lineNum: 2, itemCode: 'C', binCode: '', requiredQty: 10),
         ],
       );
 
@@ -73,7 +76,7 @@ void main() {
     container = ProviderContainer(overrides: [
       inventoryRepositoryProvider.overrideWithValue(_Scans()),
       pickListRepositoryProvider.overrideWithValue(repo),
-      itemCatalogProvider.overrideWith((_) async => {'A': _itemA, 'B': _itemB}),
+      itemCatalogProvider.overrideWith((_) async => {'A': _itemA, 'B': _itemB, 'C': _itemC}),
       barcodeParserProvider.overrideWithValue(const BarcodeParser()),
     ]);
   });
@@ -100,12 +103,25 @@ void main() {
     expect(state().binConfirmed, isFalse);
   });
 
-  test('scanning an item with nothing selected selects its line and asks for the bin', () async {
+  test('an item scanned without a bin is picked from its planned bin', () async {
     final c = await open();
 
-    expect(await c.handleScan('B'), ScanTone.warning);
+    expect(await c.handleScan('B'), ScanTone.success);
     expect(state().current, 1);
-    expect(state().notice?.code, NoticeCode.scanBinFirst);
+    expect(state().pickedBins(1), {'MGS9098': 1.0});
+  });
+
+  test('a line without a planned bin waits for a bin scan', () async {
+    final c = await open();
+
+    expect(await c.handleScan('C'), ScanTone.warning);
+    expect(state().current, 2);
+    expect(state().notice?.code, NoticeCode.rowLocationMissing);
+    expect(state().pickedOf(2), 0);
+
+    await c.handleScan('MGS0101B');
+    expect(await c.handleScan('C'), ScanTone.success);
+    expect(state().pickedBins(2), {'MGS0101B': 1.0});
   });
 
   test('a second bin mid-line takes the rest of the line', () async {

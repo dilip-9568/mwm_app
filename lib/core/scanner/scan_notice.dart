@@ -30,7 +30,6 @@ enum NoticeCode {
   exceedsOpen,
   lineComplete,
   allComplete,
-  scanBinFirst,
   binConfirmed,
   wrongBin,
   wrongBatch,

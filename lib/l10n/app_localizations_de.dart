@@ -834,11 +834,6 @@ class AppLocalizationsDe extends AppLocalizations {
   String get noticeAllComplete => 'Alle Zeilen vollständig';
 
   @override
-  String noticeScanBinFirst(String bin) {
-    return 'Zuerst Platz $bin scannen';
-  }
-
-  @override
   String noticeBinConfirmed(String bin) {
     return 'Platz $bin bestätigt';
   }

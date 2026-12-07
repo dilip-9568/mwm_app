@@ -17,6 +17,7 @@ class Item {
     this.shelfLifeDays,
     this.unitPrice = 0,
     this.preferredVendor,
+    this.defaultWarehouse,
   });
 
   /// SAP ItemCode (OITM.ItemCode).
@@ -35,6 +36,10 @@ class Item {
   final int? shelfLifeDays;
   final double unitPrice;
   final String? preferredVendor;
+
+  /// Default warehouse (OITM.DfltWH). With no bin locked, a scanned item
+  /// takes that warehouse's default bin, as on the legacy terminal.
+  final String? defaultWarehouse;
 
   bool get isBatch => management == ItemManagement.batch;
   bool get isSerial => management == ItemManagement.serial;

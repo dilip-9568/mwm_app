@@ -127,7 +127,7 @@ class SlSession {
       }),
       client.getAll('Items', query: {
         r'$select': 'ItemCode,ItemName,ItemsGroupCode,InventoryUOM,BarCode,ManageBatchNumbers,'
-            'ManageSerialNumbers,MinInventory,AvgStdPrice,Mainsupplier',
+            'ManageSerialNumbers,MinInventory,AvgStdPrice,Mainsupplier,DefaultWarehouse',
         r'$filter': "InventoryItem eq 'tYES' and Valid eq 'tYES'",
       }),
       client.getAll('ItemGroups', query: {r'$select': 'Number,GroupName'}),
@@ -176,6 +176,7 @@ class SlSession {
         reorderLevel: (i['MinInventory'] as num?)?.toDouble() ?? 0,
         unitPrice: (i['AvgStdPrice'] as num?)?.toDouble() ?? 0,
         preferredVendor: i['Mainsupplier'] as String?,
+        defaultWarehouse: (i['DefaultWarehouse'] as String?)?.trim(),
       );
     }
     for (final b in barcodeRows) {

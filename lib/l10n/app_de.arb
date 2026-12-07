@@ -257,7 +257,6 @@
   "noticeExceedsOpen": "{item}: nur {open} offen",
   "noticeLineComplete": "{item} vollständig",
   "noticeAllComplete": "Alle Zeilen vollständig",
-  "noticeScanBinFirst": "Zuerst Platz {bin} scannen",
   "noticeBinConfirmed": "Platz {bin} bestätigt",
   "noticeWrongBin": "Falscher Platz – erwartet {expected}",
   "noticeWrongBatch": "Falsche Charge – erwartet {expected}",

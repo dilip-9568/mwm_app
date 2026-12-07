@@ -30,7 +30,6 @@ String noticeText(AppLocalizations l, ScanNotice n) {
     NoticeCode.exceedsOpen => l.noticeExceedsOpen(a('item'), a('open')),
     NoticeCode.lineComplete => l.noticeLineComplete(a('item')),
     NoticeCode.allComplete => l.noticeAllComplete,
-    NoticeCode.scanBinFirst => l.noticeScanBinFirst(a('bin')),
     NoticeCode.binConfirmed => l.noticeBinConfirmed(a('bin')),
     NoticeCode.wrongBin => l.noticeWrongBin(a('expected')),
     NoticeCode.wrongBatch => l.noticeWrongBatch(a('expected')),

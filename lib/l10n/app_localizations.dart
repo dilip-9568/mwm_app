@@ -1564,12 +1564,6 @@ abstract class AppLocalizations {
   /// **'All lines complete'**
   String get noticeAllComplete;
 
-  /// No description provided for @noticeScanBinFirst.
-  ///
-  /// In en, this message translates to:
-  /// **'Scan bin {bin} first'**
-  String noticeScanBinFirst(String bin);
-
   /// No description provided for @noticeBinConfirmed.
   ///
   /// In en, this message translates to:

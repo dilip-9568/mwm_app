@@ -816,11 +816,6 @@ class AppLocalizationsHu extends AppLocalizations {
   String get noticeAllComplete => 'Minden sor kész';
 
   @override
-  String noticeScanBinFirst(String bin) {
-    return 'Először szkennelje a(z) $bin tárhelyet';
-  }
-
-  @override
   String noticeBinConfirmed(String bin) {
     return '$bin tárhely megerősítve';
   }

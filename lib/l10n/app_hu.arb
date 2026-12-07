@@ -257,7 +257,6 @@
   "noticeExceedsOpen": "{item}: csak {open} nyitott",
   "noticeLineComplete": "{item} kész",
   "noticeAllComplete": "Minden sor kész",
-  "noticeScanBinFirst": "Először szkennelje a(z) {bin} tárhelyet",
   "noticeBinConfirmed": "{bin} tárhely megerősítve",
   "noticeWrongBin": "Hibás hely – várt: {expected}",
   "noticeWrongBatch": "Hibás sarzs – várt: {expected}",

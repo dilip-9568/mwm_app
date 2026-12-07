@@ -225,6 +225,33 @@ class TxSessionController extends Notifier<TxSessionState> {
   LocationRef? get _rowFrom => kind.usesSource ? state.from : null;
   LocationRef? get _rowTo => kind.usesTarget ? state.to : null;
 
+  /// Locations a newly scanned item row gets, as on the legacy terminal: a
+  /// locked header location; with none locked, the default bin of the
+  /// item's default warehouse on ⊖ (source and two-sided pages) or ⊕
+  /// (target-only pages). A side left empty makes the row ⚠.
+  Future<({LocationRef? from, LocationRef? to})> _rowLocations(Item item) async {
+    if (!kind.binLevel) return (from: _rowFrom, to: _rowTo);
+    final from = kind.usesSource && state.fromLocked ? state.from : null;
+    final to = kind.usesTarget && state.toLocked ? state.to : null;
+    final fillFrom = kind.usesSource && from == null;
+    final fillTo = !kind.usesSource && to == null;
+    if (!fillFrom && !fillTo) return (from: from, to: to);
+    final def = await _defaultLocation(item);
+    return (from: fillFrom ? def : from, to: fillTo ? def : to);
+  }
+
+  /// Default bin of [item]'s default warehouse (the warehouse itself when it
+  /// has no bins), or null when the item or warehouse has none.
+  Future<LocationRef?> _defaultLocation(Item item) async {
+    final code = item.defaultWarehouse;
+    if (code == null || code.isEmpty) return null;
+    final whs = (await ref.read(inventoryRepositoryProvider).warehouses()).where((w) => w.code == code).firstOrNull;
+    if (whs == null) return null;
+    if (!whs.binManaged) return LocationRef(whs.code);
+    final bin = whs.defaultBin;
+    return bin == null ? null : LocationRef(whs.code, bin);
+  }
+
   /// Warns when the row just added still needs a bin (legacy orange ⚠).
   ScanTone _checkRowLocation(ScanTone tone) {
     final line = state.selected;
@@ -232,55 +259,71 @@ class TxSessionController extends Notifier<TxSessionState> {
     return _say(ScanTone.warning, NoticeCode.rowLocationMissing, {'item': line.item.code});
   }
 
-  Future<ScanTone> _scanItem(ScanResolution res) async => _checkRowLocation(await _scanItemInner(res));
+  Future<ScanTone> _scanItem(ScanResolution res) async {
+    // Legacy rule: with no bin locked, the selected ⚠ row must get its bin
+    // before the next item is scanned.
+    final pending = state.selected;
+    if (kind.binLevel && !state.locked && pending != null && pending.missingLocation(kind)) {
+      return _say(ScanTone.error, NoticeCode.rowLocationMissing, {'item': pending.item.code});
+    }
+    return _checkRowLocation(await _scanItemInner(res));
+  }
 
   Future<ScanTone> _scanItemInner(ScanResolution res) async {
     final item = res.item!;
     final qty = res.quantity ?? 1;
+    final loc = await _rowLocations(item);
+    if (!ref.mounted) return ScanTone.error;
 
     // Transfer requests are item-level: no batch/serial handling.
-    if (kind == TxKind.transferRequest) return _addOrMerge(item, qty);
+    if (kind == TxKind.transferRequest) return _addOrMerge(item, qty, from: loc.from, to: loc.to);
 
     if (item.isSerial || res.serial != null) {
       final serial = res.serial;
       if (serial == null) {
-        _addLine(TxLine(id: _newId(), item: item, quantity: 1, from: _rowFrom, to: _rowTo));
+        _addLine(TxLine(id: _newId(), item: item, quantity: 1, from: loc.from, to: loc.to));
         return _say(ScanTone.warning, NoticeCode.serialRequired, {'item': item.code});
       }
-      return _assignSerial(item, serial, res);
+      return _assignSerial(item, serial, res, loc);
     }
 
     var batch = res.batch;
+    final from = loc.from;
     // Without a source yet, stock is checked once the row gets its bin.
-    if (kind.checksStock && state.from != null) {
+    if (kind.checksStock && from != null) {
       if (item.isBatch && batch == null) {
-        batch = await _suggestBatch(item);
+        batch = await _suggestBatch(item, from);
         if (batch == null) {
-          return _say(ScanTone.error, NoticeCode.notInStock, {'item': item.code, 'location': state.from!.label});
+          return _say(ScanTone.error, NoticeCode.notInStock, {'item': item.code, 'location': from.label});
         }
       }
-      final avail = await _availableFor(item, batch: batch);
+      final avail = await _availableFor(item, from, batch: batch);
       final already = state.lines
-          .where((l) => l.item.code == item.code && l.batch == batch && l.from == state.from)
+          .where((l) => l.item.code == item.code && l.batch == batch && l.from == from)
           .fold<double>(0, (s, l) => s + l.quantity);
       if (avail <= 0) {
-        return _say(ScanTone.error, NoticeCode.notInStock, {'item': item.code, 'location': state.from!.label});
+        return _say(ScanTone.error, NoticeCode.notInStock, {'item': item.code, 'location': from.label});
       }
       if (already + qty > avail) {
         return _say(ScanTone.error, NoticeCode.insufficientStock, {'item': item.code, 'available': Fmt.qty(avail)});
       }
-      final tone = _addOrMerge(item, qty, batch: batch, expiry: res.expiry);
+      final tone = _addOrMerge(item, qty, from: from, to: loc.to, batch: batch, expiry: res.expiry);
       await _refreshAvailability();
       if (res.batch == null && item.isBatch) return _say(ScanTone.info, NoticeCode.batchSuggested, {'batch': batch!});
       return tone;
     }
 
-    final tone = _addOrMerge(item, qty, batch: batch, expiry: res.expiry);
+    final tone = _addOrMerge(item, qty, from: from, to: loc.to, batch: batch, expiry: res.expiry);
     if (item.isBatch && batch == null) return _say(ScanTone.warning, NoticeCode.batchRequired, {'item': item.code});
     return tone;
   }
 
-  Future<ScanTone> _assignSerial(Item item, String serial, ScanResolution res) async {
+  Future<ScanTone> _assignSerial(
+    Item item,
+    String serial,
+    ScanResolution res,
+    ({LocationRef? from, LocationRef? to}) loc,
+  ) async {
     if (state.lines.any((l) => l.serial == serial)) {
       return _say(ScanTone.error, NoticeCode.duplicateSerial, {'serial': serial});
     }
@@ -289,8 +332,8 @@ class TxSessionController extends Notifier<TxSessionState> {
       // Receiving a serial that already exists in stock is a duplicate.
       return _say(ScanTone.error, NoticeCode.duplicateSerial, {'serial': serial});
     }
-    if (kind.checksStock && state.from != null) {
-      final from = state.from!;
+    if (kind.checksStock && loc.from != null) {
+      final from = loc.from!;
       final here = inStock != null &&
           inStock.warehouseCode == from.warehouseCode &&
           (from.binCode == null || inStock.binCode == from.binCode);
@@ -303,7 +346,7 @@ class TxSessionController extends Notifier<TxSessionState> {
       await _refreshAvailability();
       return _say(ScanTone.success, NoticeCode.serialAssigned, {'serial': serial});
     }
-    _addLine(TxLine(id: _newId(), item: item, quantity: 1, serial: serial, from: _rowFrom, to: _rowTo));
+    _addLine(TxLine(id: _newId(), item: item, quantity: 1, serial: serial, from: loc.from, to: loc.to));
     await _refreshAvailability();
     return _say(ScanTone.success, NoticeCode.itemAdded, {'item': item.code});
   }
@@ -328,16 +371,14 @@ class TxSessionController extends Notifier<TxSessionState> {
     for (final pl in pallet.lines) {
       final item = catalog[pl.itemCode];
       if (item == null) continue;
-      _addOrMerge(item, pl.quantity, batch: kind == TxKind.transferRequest ? null : pl.batch);
+      _addOrMerge(item, pl.quantity, from: _rowFrom, to: _rowTo, batch: kind == TxKind.transferRequest ? null : pl.batch);
     }
     state = state.copyWith(scannedCodes: {...state.scannedCodes, pallet.sscc});
     await _refreshAvailability();
     return _say(ScanTone.success, NoticeCode.palletAdded, {'sscc': pallet.sscc, 'lines': '${pallet.lines.length}'});
   }
 
-  ScanTone _addOrMerge(Item item, double qty, {String? batch, DateTime? expiry}) {
-    final from = _rowFrom;
-    final to = _rowTo;
+  ScanTone _addOrMerge(Item item, double qty, {LocationRef? from, LocationRef? to, String? batch, DateTime? expiry}) {
     final existing = state.lines
         .where((l) => l.item.code == item.code && l.batch == batch && l.serial == null && l.from == from && l.to == to)
         .firstOrNull;
@@ -356,16 +397,15 @@ class TxSessionController extends Notifier<TxSessionState> {
   void _replaceLine(TxLine line) =>
       state = state.copyWith(lines: [for (final l in state.lines) l.id == line.id ? line : l]);
 
-  Future<String?> _suggestBatch(Item item, [LocationRef? at]) async {
-    final from = at ?? state.from!;
+  Future<String?> _suggestBatch(Item item, LocationRef from) async {
     final records = await ref.read(inventoryRepositoryProvider).stockInLocation(from.warehouseCode, from.binCode);
     final batches = records.where((r) => r.itemCode == item.code && r.batch != null && r.quantity > 0).toList()
       ..sort((a, b) => (a.expiry ?? DateTime(2100)).compareTo(b.expiry ?? DateTime(2100)));
     return batches.firstOrNull?.batch;
   }
 
-  Future<double> _availableFor(Item item, {String? batch, String? serial}) =>
-      ref.read(inventoryRepositoryProvider).available(item.code, state.from!, batch: batch, serial: serial);
+  Future<double> _availableFor(Item item, LocationRef from, {String? batch}) =>
+      ref.read(inventoryRepositoryProvider).available(item.code, from, batch: batch);
 
   Future<void> _refreshAvailability() async {
     if (!kind.checksStock) return;
