@@ -104,8 +104,9 @@ class _TxSessionPageState extends ConsumerState<TxSessionPage> {
     final whs = ref.read(warehouseMapProvider);
     final user = ref.read(currentUserNameProvider);
     String loc(LocationRef? r) => r == null ? '–' : (r.hasBin ? r.label : '${r.warehouseCode} · ${whs[r.warehouseCode]?.name ?? ''}');
-    await Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => TransactionReviewPage(
+    await showTransactionReview(
+      context,
+      TransactionReviewPage(
         title: txTitle(l, widget.kind),
         object: widget.kind.sapObject,
         issues: _ctrl.validate(),
@@ -132,7 +133,7 @@ class _TxSessionPageState extends ConsumerState<TxSessionPage> {
         postLabel: widget.kind == TxKind.transferRequest ? l.createRequest : null,
         onPost: _ctrl.post,
       ),
-    ));
+    );
     if (mounted) _scanKey.currentState?.focus();
   }
 
@@ -209,7 +210,10 @@ class _TxSessionPageState extends ConsumerState<TxSessionPage> {
                           kind: kind,
                           selected: s.selectedId == s.lines[i].id,
                           available: s.available[s.lines[i].id],
-                          onTap: () => s.selectedId == s.lines[i].id ? _editLine(s.lines[i]) : _ctrl.select(s.lines[i].id),
+                          onTap: () {
+                            if (s.selectedId != s.lines[i].id) _ctrl.select(s.lines[i].id);
+                            _editLine(s.lines[i]);
+                          },
                           onLongPress: () => _editLine(s.lines[i]),
                           onQty: (q) => _ctrl.updateQty(s.lines[i].id, q),
                           onRemove: () => _ctrl.remove(s.lines[i].id),

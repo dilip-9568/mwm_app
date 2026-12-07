@@ -1,0 +1,104 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:mwm_app/app/theme/app_theme.dart';
+import 'package:mwm_app/core/scanner/scan_feedback.dart';
+import 'package:mwm_app/core/widgets/posting.dart';
+import 'package:mwm_app/l10n/app_localizations.dart';
+import 'package:mwm_app/shared/models/documents.dart';
+import 'package:mwm_app/shared/models/transaction.dart';
+
+final _userProvider = Provider<String>((_) => 'manager');
+
+/// Stands in for a workflow page (picking, delivery, ...): the review is
+/// filled from this page's `ref`.
+class _WorkflowPage extends ConsumerStatefulWidget {
+  const _WorkflowPage();
+
+  @override
+  ConsumerState<_WorkflowPage> createState() => _WorkflowPageState();
+}
+
+class _WorkflowPageState extends ConsumerState<_WorkflowPage> {
+  Future<void> _review() => showTransactionReview(
+        context,
+        TransactionReviewPage(
+          title: 'Picking',
+          object: SapObject.pickList,
+          issues: const [],
+          lines: const [],
+          facts: [ReviewFact('Picker', ref.read(_userProvider), icon: Icons.person_outline_rounded)],
+          postLabel: 'Save pick',
+          onPost: () async {
+            // Longer than the confirmation dialog's exit animation, as a real
+            // post is. Only then is the review itself the route on top, which
+            // `go('/home')` animates out (and rebuilds) instead of dropping.
+            await Future<void>.delayed(const Duration(seconds: 1));
+            return PostingResult(
+              object: SapObject.pickList,
+              docNum: 7,
+              postedAt: DateTime(2026),
+              lineCount: 1,
+              quantity: 1,
+            );
+          },
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) => Scaffold(body: TextButton(onPressed: _review, child: const Text('review')));
+}
+
+void main() {
+  testWidgets('posting from the review returns to the dashboard without an error page', (tester) async {
+    final router = GoRouter(
+      initialLocation: '/home',
+      routes: [
+        GoRoute(
+          path: '/home',
+          builder: (context, _) =>
+              Scaffold(body: TextButton(onPressed: () => context.push('/list'), child: const Text('dashboard'))),
+        ),
+        GoRoute(
+          path: '/list',
+          builder: (context, _) =>
+              Scaffold(body: TextButton(onPressed: () => context.push('/list/1'), child: const Text('document'))),
+          routes: [GoRoute(path: ':id', builder: (_, _) => const _WorkflowPage())],
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [scanFeedbackProvider.overrideWithValue(const ScanFeedback(haptics: false, sound: false))],
+      child: MaterialApp.router(
+        theme: AppTheme.light(),
+        locale: const Locale('en'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        routerConfig: router,
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('dashboard'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('document'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('review'));
+    await tester.pumpAndSettle();
+    expect(find.text('manager'), findsOneWidget);
+
+    await tester.tap(find.text('Save pick'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save pick').last); // confirmation dialog
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500)); // dialog closed, still posting
+    await tester.pump(const Duration(seconds: 1)); // posted
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('dashboard'), findsOneWidget);
+    expect(find.byType(TransactionReviewPage), findsNothing);
+  });
+}

@@ -52,8 +52,9 @@ class _DeliveryPageState extends ConsumerState<DeliveryPage> {
   Future<void> _review(DeliveryState s) async {
     final l = context.l10n;
     final pl = s.pickList;
-    await Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => TransactionReviewPage(
+    await showTransactionReview(
+      context,
+      TransactionReviewPage(
         title: l.moduleDelivery,
         object: SapObject.delivery,
         issues: _ctrl.validate(),
@@ -82,7 +83,7 @@ class _DeliveryPageState extends ConsumerState<DeliveryPage> {
         ],
         onPost: _ctrl.post,
       ),
-    ));
+    );
     if (mounted) _scanKey.currentState?.focus();
   }
 

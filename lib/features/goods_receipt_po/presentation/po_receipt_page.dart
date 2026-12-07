@@ -76,8 +76,9 @@ class _PoReceiptPageState extends ConsumerState<PoReceiptPage> {
 
   Future<void> _preview(GrpoState s) async {
     final l = context.l10n;
-    await Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => TransactionReviewPage(
+    await showTransactionReview(
+      context,
+      TransactionReviewPage(
         title: l.moduleGoodsReceiptPo,
         object: SapObject.goodsReceiptPo,
         issues: _ctrl.validate(),
@@ -105,7 +106,7 @@ class _PoReceiptPageState extends ConsumerState<PoReceiptPage> {
         ],
         onPost: _ctrl.post,
       ),
-    ));
+    );
     if (mounted) _scanKey.currentState?.focus();
   }
 
@@ -174,9 +175,10 @@ class _PoReceiptPageState extends ConsumerState<PoReceiptPage> {
                     item: s.items[s.po.lines[i].itemCode],
                     draft: s.draftFor(s.po.lines[i].lineNum),
                     selected: s.selected == s.po.lines[i].lineNum,
-                    onTap: () => s.selected == s.po.lines[i].lineNum
-                        ? _editLine(s, s.po.lines[i])
-                        : _ctrl.select(s.po.lines[i].lineNum),
+                    onTap: () {
+                      if (s.selected != s.po.lines[i].lineNum) _ctrl.select(s.po.lines[i].lineNum);
+                      _editLine(s, s.po.lines[i]);
+                    },
                     onLongPress: () => _editLine(s, s.po.lines[i]),
                   ),
                 ),

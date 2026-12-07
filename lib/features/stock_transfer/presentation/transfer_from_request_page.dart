@@ -77,8 +77,9 @@ class _TransferFromRequestPageState extends ConsumerState<TransferFromRequestPag
   Future<void> _preview(TfrState s) async {
     final l = context.l10n;
     final whs = ref.read(warehouseMapProvider);
-    await Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => TransactionReviewPage(
+    await showTransactionReview(
+      context,
+      TransactionReviewPage(
         title: l.moduleTransferFromRequest,
         object: SapObject.stockTransfer,
         issues: _ctrl.validate(),
@@ -104,7 +105,7 @@ class _TransferFromRequestPageState extends ConsumerState<TransferFromRequestPag
         ],
         onPost: _ctrl.post,
       ),
-    ));
+    );
     if (mounted) _scanKey.currentState?.focus();
   }
 

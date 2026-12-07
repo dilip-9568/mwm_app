@@ -176,7 +176,7 @@ class TxSessionController extends Notifier<TxSessionState> {
           kind.binLevel ? LocationRef(res.bin!.warehouseCode, res.bin!.code) : LocationRef(res.bin!.warehouseCode)),
       ScanTarget.item || ScanTarget.serial => await _scanItem(res),
       ScanTarget.pallet => await _scanPallet(res),
-      ScanTarget.unknown => _say(ScanTone.error, NoticeCode.unknownBarcode, {'code': res.code}),
+      ScanTarget.unknown => _say(ScanTone.error, res.unknownNotice, {'code': res.code}),
     };
   }
 
@@ -194,15 +194,15 @@ class TxSessionController extends Notifier<TxSessionState> {
     // goes to that row, not to the header.
     final selected = state.selected;
     if (selected != null && selected.missingLocation(kind)) return _assignLocation(selected, loc);
-    switch (state.nextLocationSide) {
+    // With every side locked, a new bin replaces the locked one: ⊕ To when
+    // the workflow has one (the side set last), else ⊖ From.
+    switch (state.nextLocationSide ?? !kind.usesTarget) {
       case true:
         await setFrom(loc);
         return ScanTone.success;
       case false:
         setTo(loc);
         return ScanTone.success;
-      case null:
-        return _say(ScanTone.warning, NoticeCode.locationsLocked);
     }
   }
 

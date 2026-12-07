@@ -164,6 +164,14 @@ class _HeroMetric extends StatelessWidget {
       );
 }
 
+/// Opens the review [page] on top of a workflow page.
+///
+/// Takes a finished page instead of a builder on purpose: after posting,
+/// `go('/home')` rebuilds this route once more while the workflow page below
+/// is already deactivated, so a builder using that page's `ref` would throw.
+Future<void> showTransactionReview(BuildContext context, TransactionReviewPage page) =>
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+
 /// Generic posting preview used by every workflow.
 ///
 /// Shows the summary, validation issues and lines, then runs [onPost]

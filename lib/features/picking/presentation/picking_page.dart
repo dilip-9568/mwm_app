@@ -33,6 +33,18 @@ class PickingPage extends ConsumerStatefulWidget {
   ConsumerState<PickingPage> createState() => _PickingPageState();
 }
 
+/// The line's source bin, or every bin it was picked from with its quantity
+/// (plus the bin its next picks come from) when that is more than one.
+List<LineChip> _binChips(PickingState s, PickLine line) {
+  final current = s.bins[line.lineNum]!;
+  final picked = s.pickedBins(line.lineNum);
+  if (picked.keys.every((b) => b == current)) return [LineChip(icon: Icons.place_outlined, text: current)];
+  return [
+    for (final e in picked.entries) LineChip(icon: Icons.place_outlined, text: '${e.key} · ${Fmt.qty(e.value)}'),
+    if (!picked.containsKey(current)) LineChip(icon: Icons.place_outlined, text: current),
+  ];
+}
+
 class _PickingPageState extends ConsumerState<PickingPage> {
   final _scanKey = GlobalKey<ScanPanelState>();
 
@@ -77,8 +89,9 @@ class _PickingPageState extends ConsumerState<PickingPage> {
 
   Future<void> _save(PickingState s) async {
     final l = context.l10n;
-    await Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => TransactionReviewPage(
+    await showTransactionReview(
+      context,
+      TransactionReviewPage(
         title: l.modulePicking,
         object: SapObject.pickList,
         issues: _ctrl.validate(),
@@ -98,7 +111,7 @@ class _PickingPageState extends ConsumerState<PickingPage> {
               quantity: s.pickedOf(line.lineNum),
               uom: s.items[line.itemCode]?.uom ?? '',
               chips: [
-                LineChip(icon: Icons.place_outlined, text: s.bins[line.lineNum]!),
+                ..._binChips(s, line),
                 LineChip(
                   icon: Icons.flag_outlined,
                   text: l.requiredQty(Fmt.qty(line.requiredQty)),
@@ -112,7 +125,7 @@ class _PickingPageState extends ConsumerState<PickingPage> {
         ],
         onPost: _ctrl.save,
       ),
-    ));
+    );
     if (mounted) _scanKey.currentState?.focus();
   }
 
@@ -169,7 +182,8 @@ class _PickingPageState extends ConsumerState<PickingPage> {
                   ],
                 ),
               ),
-              if (current == null) const SliverToBoxAdapter(child: _AllPickedCard()),
+              if (s.pickList.lines.isNotEmpty && s.doneLines == s.pickList.lines.length)
+                const SliverToBoxAdapter(child: _AllPickedCard()),
               SliverToBoxAdapter(
                 child: ScanPanel(
                   key: _scanKey,
@@ -200,10 +214,13 @@ class _PickingPageState extends ConsumerState<PickingPage> {
                           color: done ? p.success : (picked > 0 ? p.warning : p.textTertiary),
                           size: 22,
                         ),
-                        onTap: () => _ctrl.select(line.lineNum),
+                        onTap: () {
+                          _ctrl.select(line.lineNum);
+                          _enterQty(s, line);
+                        },
                         onLongPress: () => _enterQty(s, line),
                         chips: [
-                          LineChip(icon: Icons.place_outlined, text: s.bins[line.lineNum]!),
+                          ..._binChips(s, line),
                           if (line.batch != null) LineChip(icon: Icons.layers_rounded, text: line.batch!),
                           if ((s.serials[line.lineNum] ?? const []).isNotEmpty)
                             LineChip(icon: Icons.tag_rounded, text: l.serialsCount(s.serials[line.lineNum]!.length)),

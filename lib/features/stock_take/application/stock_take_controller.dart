@@ -136,7 +136,7 @@ class BinCountController extends AsyncNotifier<BinCountState> {
       case ScanTarget.pallet:
         return _say(ScanTone.error, NoticeCode.wrongBin, {'expected': _s.bin});
       case ScanTarget.unknown:
-        return _say(ScanTone.error, NoticeCode.unknownBarcode, {'code': res.code});
+        return _say(ScanTone.error, res.unknownNotice, {'code': res.code});
     }
   }
 

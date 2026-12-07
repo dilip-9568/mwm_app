@@ -1450,6 +1450,12 @@ abstract class AppLocalizations {
   /// **'Unknown barcode: {code}'**
   String noticeUnknownBarcode(String code);
 
+  /// No description provided for @noticeBinInactive.
+  ///
+  /// In en, this message translates to:
+  /// **'Bin {code} is inactive in SAP – activate it in SAP Business One first'**
+  String noticeBinInactive(String code);
+
   /// No description provided for @noticeDuplicateSerial.
   ///
   /// In en, this message translates to:
@@ -1515,12 +1521,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Serial {serial} assigned'**
   String noticeSerialAssigned(String serial);
-
-  /// No description provided for @noticeLocationsLocked.
-  ///
-  /// In en, this message translates to:
-  /// **'Locations are locked – rescan the bin or tap the lock to change'**
-  String get noticeLocationsLocked;
 
   /// No description provided for @noticeLocationUnlocked.
   ///

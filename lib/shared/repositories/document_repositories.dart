@@ -35,10 +35,22 @@ abstract interface class PurchaseOrderRepository {
 
 @immutable
 class PickInput {
-  const PickInput({required this.lineNum, required this.pickedQty, required this.binCode, this.serials = const []});
+  const PickInput({
+    required this.lineNum,
+    required this.pickedQty,
+    required this.binCode,
+    this.byBin = const {},
+    this.serials = const [],
+  });
   final int lineNum;
   final double pickedQty;
+
+  /// The line's current source bin; used for the whole quantity when
+  /// [byBin] is empty.
   final String binCode;
+
+  /// Quantity picked per source bin, when the line was picked from bins.
+  final Map<String, double> byBin;
   final List<String> serials;
 }
 

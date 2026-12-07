@@ -727,6 +727,11 @@ class AppLocalizationsHu extends AppLocalizations {
   }
 
   @override
+  String noticeBinInactive(String code) {
+    return 'A(z) $code tárolóhely inaktív az SAP-ban – előbb aktiválja az SAP Business One-ban';
+  }
+
+  @override
   String noticeDuplicateSerial(String serial) {
     return 'A(z) $serial sorozatszám már szkennelve van vagy készleten van';
   }
@@ -778,10 +783,6 @@ class AppLocalizationsHu extends AppLocalizations {
   String noticeSerialAssigned(String serial) {
     return '$serial sorozatszám hozzárendelve';
   }
-
-  @override
-  String get noticeLocationsLocked =>
-      'A helyek zárolva – módosításhoz olvassa be újra a helyet vagy koppintson a lakatra';
 
   @override
   String noticeLocationUnlocked(String location) {

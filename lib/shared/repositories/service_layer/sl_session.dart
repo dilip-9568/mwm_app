@@ -27,6 +27,25 @@ class SlMasterData {
 
   bool binManaged(String warehouseCode) => warehouses[warehouseCode]?.binManaged ?? false;
 
+  /// `BinLocations` fields read for a bin.
+  static const binSelect = 'AbsEntry,BinCode,Warehouse,Sublevel1,ReceivingBinLocation';
+
+  /// A bin from a `BinLocations` row selected with [binSelect].
+  static BinLocation binFromRow(Json b) => BinLocation(
+        code: '${b['BinCode']}',
+        warehouseCode: '${b['Warehouse']}',
+        zone: '${b['Sublevel1'] ?? ''}',
+        // SAP has no shipping or quality flag; those need a bin attribute.
+        type: b['ReceivingBinLocation'] == 'tYES' ? BinType.receiving : BinType.storage,
+      );
+
+  /// Adds a bin found in SAP after the master data was loaded.
+  void addBin(int absEntry, BinLocation bin) {
+    bins[bin.code] = bin;
+    binCodeByAbs[absEntry] = bin.code;
+    binAbsByCode[bin.code] = absEntry;
+  }
+
   /// AbsEntry of [binCode] in [warehouseCode], or null when the warehouse
   /// does not use bins. Throws when a bin warehouse gets an unknown bin.
   int? binAbs(String warehouseCode, String? binCode) {
@@ -103,7 +122,7 @@ class SlSession {
         r'$filter': "Inactive eq 'tNO'",
       }),
       client.getAll('BinLocations', query: {
-        r'$select': 'AbsEntry,BinCode,Warehouse,Sublevel1,ReceivingBinLocation',
+        r'$select': SlMasterData.binSelect,
         r'$filter': "Inactive eq 'tNO'",
       }),
       client.getAll('Items', query: {
@@ -119,15 +138,9 @@ class SlSession {
     final binCodeByAbs = <int, String>{};
     final bins = <String, BinLocation>{};
     for (final b in binRows) {
-      final code = '${b['BinCode']}';
-      binCodeByAbs[(b['AbsEntry'] as num).toInt()] = code;
-      bins[code] = BinLocation(
-        code: code,
-        warehouseCode: '${b['Warehouse']}',
-        zone: '${b['Sublevel1'] ?? ''}',
-        // SAP has no shipping or quality flag; those need a bin attribute.
-        type: b['ReceivingBinLocation'] == 'tYES' ? BinType.receiving : BinType.storage,
-      );
+      final bin = SlMasterData.binFromRow(b);
+      binCodeByAbs[(b['AbsEntry'] as num).toInt()] = bin.code;
+      bins[bin.code] = bin;
     }
 
     final warehouses = <String, Warehouse>{

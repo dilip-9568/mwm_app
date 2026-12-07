@@ -119,12 +119,12 @@ class GrpoController extends AsyncNotifier<GrpoState> {
           return _say(ScanTone.error, NoticeCode.wrongWarehouse, {'warehouse': s.po.warehouseCode});
         }
         final bin = LocationRef(res.bin!.warehouseCode, res.bin!.code);
-        if (s.destinationLocked) {
+        if (s.destinationLocked && s.destination == bin) {
           // Scanning the locked bin again releases it, as on the legacy terminal.
-          if (s.destination != bin) return _say(ScanTone.warning, NoticeCode.locationsLocked);
           _emit(s.copyWith(destinationLocked: false));
           return _say(ScanTone.info, NoticeCode.locationUnlocked, {'location': bin.label});
         }
+        // Any other bin replaces the locked one and is locked in its place.
         _emit(s.copyWith(destination: bin, destinationLocked: true));
         return _say(ScanTone.success, NoticeCode.targetSet, {'location': res.bin!.code});
       case ScanTarget.warehouse:
@@ -139,7 +139,7 @@ class GrpoController extends AsyncNotifier<GrpoState> {
       case ScanTarget.pallet:
         return _receivePallet(res);
       case ScanTarget.unknown:
-        return _say(ScanTone.error, NoticeCode.unknownBarcode, {'code': res.code});
+        return _say(ScanTone.error, res.unknownNotice, {'code': res.code});
     }
   }
 

@@ -67,7 +67,7 @@ class DeliveryController extends AsyncNotifier<DeliveryState> {
   Future<ScanTone> handleScan(String raw) async {
     final res = await ref.read(inventoryRepositoryProvider).resolve(raw, ref.read(barcodeParserProvider));
     if (!ref.mounted) return ScanTone.error;
-    if (res.target == ScanTarget.unknown) return _say(ScanTone.error, NoticeCode.unknownBarcode, {'code': res.code});
+    if (res.target == ScanTarget.unknown) return _say(ScanTone.error, res.unknownNotice, {'code': res.code});
     if (res.item == null) return _say(ScanTone.error, NoticeCode.itemNotOnDocument, {'item': res.code});
 
     final item = res.item!;

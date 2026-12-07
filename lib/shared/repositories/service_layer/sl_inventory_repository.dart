@@ -88,6 +88,12 @@ class SlInventoryRepository implements InventoryRepository {
         }
         final item = md.items[code] ?? md.items[code.toUpperCase()] ?? md.itemByGtin(code);
         if (item != null) return ScanResolution(parsed: parsed, target: ScanTarget.item, item: item);
+        final live = await _binFromSap(md, code);
+        if (live != null) {
+          return live.active
+              ? ScanResolution(parsed: parsed, target: ScanTarget.bin, bin: live.bin, warehouse: md.warehouses[live.bin.warehouseCode])
+              : ScanResolution(parsed: parsed, target: ScanTarget.unknown, inactiveBin: true);
+        }
         final hits = await _sl.sql(SlQueries.serial, {'serial': code});
         if (hits.isNotEmpty) {
           final itemCode = '${hits.first['ItemCode']}';
@@ -100,6 +106,22 @@ class SlInventoryRepository implements InventoryRepository {
         }
         return ScanResolution(parsed: parsed, target: ScanTarget.unknown);
     }
+  }
+
+  /// Looks [code] up in SAP when the bins loaded at sign-in lack it: it
+  /// may have been added since (then it is kept for the session), or be
+  /// inactive.
+  Future<({BinLocation bin, bool active})?> _binFromSap(SlMasterData md, String code) async {
+    final rows = await _sl.getAll('BinLocations', query: {
+      r'$select': '${SlMasterData.binSelect},Inactive',
+      r'$filter': "BinCode eq '${code.replaceAll("'", "''")}'",
+    });
+    final row = rows.firstOrNull;
+    if (row == null) return null;
+    final bin = SlMasterData.binFromRow(row);
+    final active = row['Inactive'] != 'tYES';
+    if (active) md.addBin((row['AbsEntry'] as num).toInt(), bin);
+    return (bin: bin, active: active);
   }
 
   Future<StockRecord?> _serialRecord(String serial, String itemCode) async =>

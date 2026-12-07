@@ -103,7 +103,8 @@ class TransferFromRequestController extends AsyncNotifier<TfrState> {
       sourceBins: bins,
       available: avail,
       destination: LocationRef(req.toWarehouse),
-      selected: req.lines.where((l) => l.openQty > 0).firstOrNull?.lineNum,
+      // No line is selected until the user taps one or scans an item.
+      selected: null,
       notice: ScanNotice(ScanTone.info, NoticeCode.ready),
     );
   }
@@ -130,12 +131,12 @@ class TransferFromRequestController extends AsyncNotifier<TfrState> {
         final bin = res.bin!;
         if (bin.warehouseCode == req.toWarehouse) {
           final loc = LocationRef(bin.warehouseCode, bin.code);
-          if (_s.destinationLocked) {
+          if (_s.destinationLocked && _s.destination == loc) {
             // Scanning the locked bin again releases it, as on the legacy terminal.
-            if (_s.destination != loc) return _say(ScanTone.warning, NoticeCode.locationsLocked);
             _emit(_s.copyWith(destinationLocked: false));
             return _say(ScanTone.info, NoticeCode.locationUnlocked, {'location': loc.label});
           }
+          // Any other bin replaces the locked one and is locked in its place.
           setDestination(loc);
           return ScanTone.success;
         }
@@ -151,7 +152,7 @@ class TransferFromRequestController extends AsyncNotifier<TfrState> {
       case ScanTarget.pallet:
         return _say(ScanTone.error, NoticeCode.itemNotOnDocument, {'item': res.code});
       case ScanTarget.unknown:
-        return _say(ScanTone.error, NoticeCode.unknownBarcode, {'code': res.code});
+        return _say(ScanTone.error, res.unknownNotice, {'code': res.code});
     }
   }
 

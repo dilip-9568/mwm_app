@@ -29,7 +29,7 @@ class BarcodeInfoController extends Notifier<BarcodeInfoState> {
       current: res,
       history: history,
       notice: unknown
-          ? ScanNotice(ScanTone.error, NoticeCode.unknownBarcode, {'code': res.code})
+          ? ScanNotice(ScanTone.error, res.unknownNotice, {'code': res.code})
           : ScanNotice(ScanTone.success, NoticeCode.infoResult, {'kind': res.target.name}),
     );
     return unknown ? ScanTone.error : ScanTone.success;

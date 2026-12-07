@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../../core/scanner/barcode_parser.dart';
+import '../../core/scanner/scan_notice.dart';
 import 'item.dart';
 import 'location.dart';
 import 'stock.dart';
@@ -19,6 +20,7 @@ class ScanResolution {
     this.pallet,
     this.serialRecord,
     this.defaultBin,
+    this.inactiveBin = false,
   });
 
   final ParsedBarcode parsed;
@@ -33,6 +35,12 @@ class ScanResolution {
 
   /// The scanned warehouse's default bin, if it has one.
   final BinLocation? defaultBin;
+
+  /// An unknown scan that is a bin code which is inactive in SAP.
+  final bool inactiveBin;
+
+  /// Notice for a scan that resolved to nothing usable.
+  NoticeCode get unknownNotice => inactiveBin ? NoticeCode.binInactive : NoticeCode.unknownBarcode;
 
   /// Legacy rule on scan pages: a warehouse code stands for its default bin.
   /// Other scans, and warehouses without one, are returned unchanged.

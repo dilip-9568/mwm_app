@@ -746,6 +746,11 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
+  String noticeBinInactive(String code) {
+    return 'Lagerplatz $code ist in SAP inaktiv – zuerst in SAP Business One aktivieren';
+  }
+
+  @override
   String noticeDuplicateSerial(String serial) {
     return 'Seriennummer $serial wurde bereits gescannt oder ist im Bestand';
   }
@@ -796,10 +801,6 @@ class AppLocalizationsDe extends AppLocalizations {
   String noticeSerialAssigned(String serial) {
     return 'Seriennummer $serial zugeordnet';
   }
-
-  @override
-  String get noticeLocationsLocked =>
-      'Plätze sind gesperrt – zum Ändern Platz erneut scannen oder Schloss antippen';
 
   @override
   String noticeLocationUnlocked(String location) {

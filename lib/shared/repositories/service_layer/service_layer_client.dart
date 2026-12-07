@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import '../../../core/utilities/sap_error_log.dart';
 import 'sl_queries.dart';
 
 /// An error returned by SAP Business One Service Layer, or a transport
@@ -139,7 +140,11 @@ class ServiceLayerClient {
   /// Calls an action or creates an entity without reading the reply.
   Future<void> postNoContent(String path, [Object? body]) => _send('POST', path, body: body, noContent: true);
 
-  Future<void> patch(String path, Object body) => _send('PATCH', path, body: body);
+  /// Updates an entity. Service Layer appends to child collections on
+  /// PATCH; [replaceCollections] makes the collections in [body] replace
+  /// the stored ones instead (`B1S-ReplaceCollectionsOnPatch`).
+  Future<void> patch(String path, Object body, {bool replaceCollections = false}) =>
+      _send('PATCH', path, body: body, replaceCollections: replaceCollections);
 
   /// Runs a saved query from [SlQueries], creating it on the server the
   /// first time it is missing. [params] values are passed as strings.
@@ -190,8 +195,11 @@ class ServiceLayerClient {
     if (parts.length != paths.length) {
       throw SapException('Service Layer \$batch returned ${parts.length} of ${paths.length} replies.');
     }
-    for (final p in parts) {
-      if (p.status < 200 || p.status >= 300) throw _error(p.status, _tryJson(p.body), p.body);
+    for (final (i, p) in parts.indexed) {
+      if (p.status < 200 || p.status >= 300) {
+        throw _log('GET', _withQuery(paths[i].$1, paths[i].$2), _error(p.status, _tryJson(p.body), p.body),
+            reply: p.body);
+      }
     }
     return [for (final p in parts) p.body];
   }
@@ -233,10 +241,15 @@ class ServiceLayerClient {
     int? maxPageSize,
     bool noContent = false,
     String? contentType,
+    bool replaceCollections = false,
   }) async {
     final target = _withQuery(path, query);
-    Future<_Response> go() =>
-        _raw(method, target, body: body, maxPageSize: maxPageSize, noContent: noContent, contentType: contentType);
+    Future<_Response> go() => _raw(method, target,
+        body: body,
+        maxPageSize: maxPageSize,
+        noContent: noContent,
+        contentType: contentType,
+        replaceCollections: replaceCollections);
     try {
       return await go();
     } on SapException catch (e) {
@@ -261,9 +274,14 @@ class ServiceLayerClient {
     int? maxPageSize,
     bool noContent = false,
     String? contentType,
+    bool replaceCollections = false,
   }) {
     final run = _queue.then((_) => _rawNow(method, target,
-        body: body, maxPageSize: maxPageSize, noContent: noContent, contentType: contentType));
+        body: body,
+        maxPageSize: maxPageSize,
+        noContent: noContent,
+        contentType: contentType,
+        replaceCollections: replaceCollections));
     _queue = run.then((_) {}, onError: (_) {});
     return run;
   }
@@ -275,6 +293,7 @@ class ServiceLayerClient {
     int? maxPageSize,
     bool noContent = false,
     String? contentType,
+    bool replaceCollections = false,
   }) async {
     final uri = Uri.parse('$baseUri$target');
     try {
@@ -283,6 +302,7 @@ class ServiceLayerClient {
       if (_cookie != null) req.headers.set(HttpHeaders.cookieHeader, _cookie!);
       if (maxPageSize != null) req.headers.add('Prefer', 'odata.maxpagesize=$maxPageSize');
       if (noContent) req.headers.add('Prefer', 'return-no-content');
+      if (replaceCollections) req.headers.set('B1S-ReplaceCollectionsOnPatch', 'true');
       if (body != null) {
         final bytes = utf8.encode(contentType == null ? jsonEncode(body) : '$body');
         req.headers.set(HttpHeaders.contentTypeHeader, contentType ?? ContentType.json.toString());
@@ -292,7 +312,13 @@ class ServiceLayerClient {
       final res = await req.close().timeout(_timeout);
       final text = await res.transform(utf8.decoder).join().timeout(_timeout);
       final json = _tryJson(text);
-      if (res.statusCode < 200 || res.statusCode >= 300) throw _error(res.statusCode, json, text);
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        final error = _error(res.statusCode, json, text);
+        if (!_expected(method, target, error)) {
+          _log(method, target, error, body: body, contentType: contentType, reply: text);
+        }
+        throw error;
+      }
       return _Response(
         text,
         json,
@@ -302,12 +328,40 @@ class ServiceLayerClient {
     } on SapException {
       rethrow;
     } on TimeoutException {
-      throw const SapException('Service Layer did not answer in time.');
+      throw _log(method, target, const SapException('Service Layer did not answer in time.'),
+          body: body, contentType: contentType);
     } on HandshakeException catch (e) {
-      throw SapException('TLS handshake failed: ${e.message}');
+      throw _log(method, target, SapException('TLS handshake failed: ${e.message}'),
+          body: body, contentType: contentType);
     } on IOException catch (e) {
-      throw SapException('Service Layer is not reachable: $e');
+      throw _log(method, target, SapException('Service Layer is not reachable: $e'),
+          body: body, contentType: contentType);
     }
+  }
+
+  /// Failures the client handles itself, so they are not logged: an expired
+  /// session (renewed by [_send]), [ping]'s "not signed in" reply, and a
+  /// saved query [sql] creates on first use.
+  static bool _expected(String method, String target, SapException e) =>
+      (e.status == 401 && e.code == 301) ||
+      (target.isEmpty && e.code != null) ||
+      (method == 'GET' && e.status == 404 && target.startsWith('SQLQueries('));
+
+  /// Writes [error] to [SapErrorLog] and returns it. The Login password is
+  /// masked.
+  static SapException _log(String method, String target, SapException error,
+      {Object? body, String? contentType, String? reply}) {
+    final sent = body is Map && body.containsKey('Password') ? {...body, 'Password': '***'} : body;
+    SapErrorLog.record(
+      method: method,
+      target: target,
+      message: error.message,
+      status: error.status,
+      code: error.code,
+      request: sent == null ? null : contentType == null ? jsonEncode(sent) : '$sent',
+      reply: reply,
+    );
+    return error;
   }
 
   static Json? _tryJson(String text) {

@@ -24,7 +24,7 @@ class PickingState {
   const PickingState({
     required this.pickList,
     required this.items,
-    required this.picked,
+    required this.pickedByBin,
     required this.serials,
     required this.bins,
     required this.current,
@@ -34,26 +34,41 @@ class PickingState {
 
   final PickList pickList;
   final Map<String, Item> items;
-  final Map<int, double> picked;
+
+  /// Quantity picked per line and source bin. A line can be picked from
+  /// several bins: scanning another bin mid-line moves its next picks there.
+  final Map<int, Map<String, double>> pickedByBin;
   final Map<int, List<String>> serials;
 
-  /// Source bin per line (may be changed by the picker).
+  /// Bin the next picks of each line come from (may be changed by the picker).
   final Map<int, String> bins;
+
+  /// Quantity picked per line, over all its bins.
+  Map<int, double> get picked => {
+        for (final e in pickedByBin.entries) e.key: e.value.values.fold(0.0, (s, q) => s + q),
+      };
   final int? current;
   final bool binConfirmed;
   final ScanNotice? notice;
 
   PickLine line(int lineNum) => pickList.lines.firstWhere((l) => l.lineNum == lineNum);
   PickLine? get currentLine => current == null ? null : line(current!);
-  double pickedOf(int lineNum) => picked[lineNum] ?? 0;
+  double pickedOf(int lineNum) => (pickedByBin[lineNum] ?? const {}).values.fold(0, (s, q) => s + q);
+
+  /// Bins [lineNum] was picked from (quantity > 0), in scan order.
+  Map<String, double> pickedBins(int lineNum) => {
+        for (final e in (pickedByBin[lineNum] ?? const <String, double>{}).entries)
+          if (e.value > 0) e.key: e.value,
+      };
   bool isDone(PickLine l) => pickedOf(l.lineNum) >= l.requiredQty;
   int get doneLines => pickList.lines.where(isDone).length;
   double get progress => pickList.lines.isEmpty ? 0 : doneLines / pickList.lines.length;
   double get pickedTotal => picked.values.fold(0, (s, q) => s + q);
-  bool get changed => pickList.lines.any((l) => pickedOf(l.lineNum) != l.pickedQty || bins[l.lineNum] != l.binCode);
+  bool get changed => pickList.lines.any((l) =>
+      pickedOf(l.lineNum) != l.pickedQty || bins[l.lineNum] != l.binCode || pickedBins(l.lineNum).length > 1);
 
   PickingState copyWith({
-    Map<int, double>? picked,
+    Map<int, Map<String, double>>? pickedByBin,
     Map<int, List<String>>? serials,
     Map<int, String>? bins,
     int? current,
@@ -64,7 +79,7 @@ class PickingState {
       PickingState(
         pickList: pickList,
         items: items,
-        picked: picked ?? this.picked,
+        pickedByBin: pickedByBin ?? this.pickedByBin,
         serials: serials ?? this.serials,
         bins: bins ?? this.bins,
         current: clearCurrent ? null : (current ?? this.current),
@@ -84,10 +99,11 @@ class PickingController extends AsyncNotifier<PickingState> {
     return PickingState(
       pickList: pl,
       items: items,
-      picked: {for (final l in pl.lines) l.lineNum: l.pickedQty},
+      pickedByBin: {for (final l in pl.lines) l.lineNum: {if (l.pickedQty > 0) l.binCode: l.pickedQty}},
       serials: {for (final l in pl.lines) l.lineNum: l.serials},
       bins: {for (final l in pl.lines) l.lineNum: l.binCode},
-      current: pl.lines.where((l) => !l.isComplete).firstOrNull?.lineNum,
+      // No line is selected until the picker taps one or scans a bin/item.
+      current: null,
       notice: ScanNotice(ScanTone.info, NoticeCode.ready),
     );
   }
@@ -114,16 +130,34 @@ class PickingController extends AsyncNotifier<PickingState> {
     switch (res.target) {
       case ScanTarget.bin:
         final code = res.bin!.code;
+        if (res.bin!.warehouseCode != _s.pickList.warehouseCode) {
+          return _say(ScanTone.error, NoticeCode.wrongWarehouse, {'warehouse': _s.pickList.warehouseCode});
+        }
         if (current != null && binOf(current.lineNum) == code) {
           _emit(_s.copyWith(binConfirmed: true));
           return _say(ScanTone.success, NoticeCode.binConfirmed, {'bin': code});
         }
-        final other = _s.pickList.lines.where((l) => !_s.isDone(l) && binOf(l.lineNum) == code).firstOrNull;
+        final other = _s.pickList.lines
+            .where((l) => l.lineNum != current?.lineNum && !_s.isDone(l) && binOf(l.lineNum) == code)
+            .firstOrNull;
+        final midLine = current != null && !_s.isDone(current) && _s.pickedOf(current.lineNum) > 0;
+        // A bin planned for another open line selects that line, unless the
+        // picker is part-way through the current one.
+        if (other != null && !midLine) {
+          _emit(_s.copyWith(current: other.lineNum, binConfirmed: true));
+          return _say(ScanTone.success, NoticeCode.binConfirmed, {'bin': code});
+        }
+        // Any other bin of the warehouse: the current line's next picks come
+        // from there; what was picked so far stays on its own bin.
+        if (current != null && !_s.isDone(current)) {
+          changeBin(current.lineNum, code);
+          return ScanTone.success;
+        }
         if (other != null) {
           _emit(_s.copyWith(current: other.lineNum, binConfirmed: true));
           return _say(ScanTone.success, NoticeCode.binConfirmed, {'bin': code});
         }
-        return _say(ScanTone.error, NoticeCode.wrongBin, {'expected': current == null ? '-' : binOf(current.lineNum)});
+        return _say(ScanTone.error, NoticeCode.wrongBin, {'expected': '-'});
       case ScanTarget.item:
       case ScanTarget.serial:
         return _pickItem(res);
@@ -131,7 +165,7 @@ class PickingController extends AsyncNotifier<PickingState> {
       case ScanTarget.pallet:
         return _say(ScanTone.error, NoticeCode.wrongBin, {'expected': current == null ? '-' : binOf(current.lineNum)});
       case ScanTarget.unknown:
-        return _say(ScanTone.error, NoticeCode.unknownBarcode, {'code': res.code});
+        return _say(ScanTone.error, res.unknownNotice, {'code': res.code});
     }
   }
 
@@ -173,7 +207,10 @@ class PickingController extends AsyncNotifier<PickingState> {
 
   ScanTone _addPicked(PickLine line, double qty) {
     final next = _s.pickedOf(line.lineNum) + qty;
-    _emit(_s.copyWith(picked: {..._s.picked, line.lineNum: next}));
+    final bin = binOf(line.lineNum);
+    final byBin = {...?_s.pickedByBin[line.lineNum]};
+    byBin[bin] = (byBin[bin] ?? 0) + qty;
+    _emit(_s.copyWith(pickedByBin: {..._s.pickedByBin, line.lineNum: byBin}));
     if (next >= line.requiredQty) {
       final upcoming = _s.pickList.lines.where((l) => !_s.isDone(l)).firstOrNull;
       if (upcoming == null) {
@@ -187,7 +224,13 @@ class PickingController extends AsyncNotifier<PickingState> {
     return _say(ScanTone.success, NoticeCode.qtyIncreased, {'item': line.itemCode, 'qty': Fmt.qty(next)});
   }
 
-  void select(int lineNum) => _emit(_s.copyWith(current: lineNum, binConfirmed: false));
+  /// Selects a line. The bin stays locked when the line is already the
+  /// current one or comes from the locked bin.
+  void select(int lineNum) {
+    final current = _s.current;
+    final keepLock = _s.binConfirmed && current != null && (current == lineNum || binOf(current) == binOf(lineNum));
+    _emit(_s.copyWith(current: lineNum, binConfirmed: keepLock));
+  }
 
   void skip() {
     final lines = _s.pickList.lines;
@@ -201,10 +244,16 @@ class PickingController extends AsyncNotifier<PickingState> {
     }
   }
 
+  /// Sets the line's total; the difference goes to (or comes off) its
+  /// current bin, and other bins are cleared only if that is not enough.
   void setPicked(int lineNum, double qty) {
     final line = _s.line(lineNum);
     final clamped = qty.clamp(0, line.requiredQty).toDouble();
-    _emit(_s.copyWith(picked: {..._s.picked, lineNum: clamped}));
+    final bin = binOf(lineNum);
+    final others = {..._s.pickedBins(lineNum)}..remove(bin);
+    final otherQty = others.values.fold(0.0, (s, q) => s + q);
+    final byBin = clamped >= otherQty ? {...others, bin: clamped - otherQty} : {bin: clamped};
+    _emit(_s.copyWith(pickedByBin: {..._s.pickedByBin, lineNum: byBin}));
   }
 
   void changeBin(int lineNum, String bin) {
@@ -220,14 +269,14 @@ class PickingController extends AsyncNotifier<PickingState> {
   void toggleBinLock() => _emit(_s.copyWith(binConfirmed: !_s.binConfirmed));
 
   void resetLine(int lineNum) => _emit(_s.copyWith(
-        picked: {..._s.picked, lineNum: 0},
+        pickedByBin: {..._s.pickedByBin, lineNum: const {}},
         serials: {..._s.serials, lineNum: const []},
         notice: ScanNotice(ScanTone.info, NoticeCode.lineRemoved, {'item': _s.line(lineNum).itemCode}),
       ));
 
   /// "Remove all": clears every picked quantity and serial on this list.
   void resetAll() => _emit(_s.copyWith(
-        picked: {for (final l in _s.pickList.lines) l.lineNum: 0},
+        pickedByBin: {for (final l in _s.pickList.lines) l.lineNum: const {}},
         serials: {for (final l in _s.pickList.lines) l.lineNum: const []},
         notice: ScanNotice(ScanTone.info, NoticeCode.listCleared),
       ));
@@ -242,6 +291,7 @@ class PickingController extends AsyncNotifier<PickingState> {
           lineNum: l.lineNum,
           pickedQty: s.pickedOf(l.lineNum),
           binCode: s.bins[l.lineNum]!,
+          byBin: s.pickedBins(l.lineNum),
           serials: s.serials[l.lineNum] ?? const [],
         ),
     ];

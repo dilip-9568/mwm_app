@@ -52,7 +52,7 @@ class _CountingBinsPageState extends ConsumerState<CountingBinsPage> {
       return ScanTone.success;
     }
     setState(() => _notice = res.target == ScanTarget.unknown
-        ? ScanNotice(ScanTone.error, NoticeCode.unknownBarcode, {'code': res.code})
+        ? ScanNotice(ScanTone.error, res.unknownNotice, {'code': res.code})
         : ScanNotice(ScanTone.error, NoticeCode.wrongBin, {'expected': c.bins.firstWhere((b) => !c.countedBins.contains(b), orElse: () => c.bins.first)}));
     return ScanTone.error;
   }
@@ -64,8 +64,9 @@ class _CountingBinsPageState extends ConsumerState<CountingBinsPage> {
     final catalog = await ref.read(itemCatalogProvider.future);
     if (!mounted) return;
     final counted = c.lines.where((x) => x.isCounted).toList();
-    await Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => TransactionReviewPage(
+    await showTransactionReview(
+      context,
+      TransactionReviewPage(
         title: c.title,
         object: SapObject.inventoryCounting,
         issues: DocumentValidators.countingCompletion(c),
@@ -98,7 +99,7 @@ class _CountingBinsPageState extends ConsumerState<CountingBinsPage> {
         ],
         onPost: () => completeCounting(ref, c.docEntry),
       ),
-    ));
+    );
   }
 
   @override
