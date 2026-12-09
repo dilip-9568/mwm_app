@@ -190,6 +190,88 @@ void main() {
     expect(state().bins[0], 'MGS9099');
   });
 
+  group('lock off', () {
+    test('items scanned before a bin move to the bin scanned next', () async {
+      final c = await open();
+      await scanTimes(c, 'A', 3);
+      expect(state().pickedBins(0), {'MGS9099': 3.0});
+
+      expect(await c.handleScan('MGS0101B'), ScanTone.success);
+      expect(state().pickedBins(0), {'MGS0101B': 3.0});
+      expect(state().bins[0], 'MGS0101B');
+      expect(state().notice?.code, NoticeCode.rowLocationSet);
+
+      await scanTimes(c, 'A', 2);
+      expect(state().pickedBins(0), {'MGS0101B': 5.0});
+    });
+
+    test('scanning or choosing a bin never switches the lock on', () async {
+      final c = await open();
+      await c.handleScan('MGS9099');
+      expect(state().locked, isFalse);
+
+      await scanTimes(c, 'A', 2);
+      await c.handleScan('MGS0101B');
+      expect(state().locked, isFalse);
+
+      c.changeBin(0, 'MGS0101C');
+      expect(state().locked, isFalse);
+    });
+
+    test('a line selected and given a quantity takes the bin chosen next', () async {
+      final c = await open();
+      c.select(1);
+      c.setPicked(1, 4);
+      c.changeBin(1, 'MGS0101B');
+
+      expect(state().pickedBins(1), {'MGS0101B': 4.0});
+      expect(state().locked, isFalse);
+    });
+
+    test('items picked after a bin scan stay on that bin', () async {
+      final c = await open();
+      await c.handleScan('MGS9099');
+      await scanTimes(c, 'A', 2);
+      await c.handleScan('MGS0101B');
+
+      expect(state().pickedBins(0), {'MGS9099': 2.0});
+    });
+
+    test('a line completed before its bin is scanned waits for it, then moves on', () async {
+      final c = await open();
+      await scanTimes(c, 'A', 10);
+      expect(state().current, 0);
+
+      await c.handleScan('MGS0101B');
+      expect(state().pickedBins(0), {'MGS0101B': 10.0});
+      expect(state().current, 1);
+    });
+
+    test('items of an earlier line stay on its bin once another item is scanned', () async {
+      final c = await open();
+      await scanTimes(c, 'A', 2);
+      await c.handleScan('B');
+      await c.handleScan('MGS0101B');
+
+      expect(state().pickedBins(0), {'MGS9099': 2.0});
+      expect(state().pickedBins(1), {'MGS0101B': 1.0});
+    });
+  });
+
+  test('lock on: a bin scanned mid-line only takes the next picks and keeps the lock', () async {
+    final c = await open();
+    c.select(0);
+    c.toggleBinLock();
+    expect(state().locked, isTrue);
+
+    await scanTimes(c, 'A', 2);
+    await c.handleScan('MGS0101B');
+    await c.handleScan('A');
+
+    expect(state().pickedBins(0), {'MGS9099': 2.0, 'MGS0101B': 1.0});
+    expect(state().locked, isTrue);
+  });
+
   test('editing the total keeps the other bin and adjusts the current one', () async {
     final c = await open();
     await c.handleScan('MGS9099');

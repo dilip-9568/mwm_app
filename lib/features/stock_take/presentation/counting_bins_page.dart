@@ -97,6 +97,7 @@ class _CountingBinsPageState extends ConsumerState<CountingBinsPage> {
               ],
             ),
         ],
+        returnTo: '/stock-take',
         onPost: () => completeCounting(ref, c.docEntry),
       ),
     );

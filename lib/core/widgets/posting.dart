@@ -167,7 +167,7 @@ class _HeroMetric extends StatelessWidget {
 /// Opens the review [page] on top of a workflow page.
 ///
 /// Takes a finished page instead of a builder on purpose: after posting,
-/// `go('/home')` rebuilds this route once more while the workflow page below
+/// `go(returnTo)` rebuilds this route once more while the workflow page below
 /// is already deactivated, so a builder using that page's `ref` would throw.
 Future<void> showTransactionReview(BuildContext context, TransactionReviewPage page) =>
     Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
@@ -175,8 +175,9 @@ Future<void> showTransactionReview(BuildContext context, TransactionReviewPage p
 /// Generic posting preview used by every workflow.
 ///
 /// Shows the summary, validation issues and lines, then runs [onPost]
-/// behind a confirmation. On success it returns to the dashboard with a
-/// toast naming the created document.
+/// behind a confirmation. On success it shows a toast naming the created
+/// document and goes to [returnTo] (the workflow's document list), or, when
+/// that is null, closes the review back to the (now cleared) workflow page.
 class TransactionReviewPage extends StatefulWidget {
   const TransactionReviewPage({
     super.key,
@@ -189,6 +190,7 @@ class TransactionReviewPage extends StatefulWidget {
     this.form,
     this.postLabel,
     this.confirmMessage,
+    this.returnTo,
   });
 
   final String title;
@@ -199,6 +201,7 @@ class TransactionReviewPage extends StatefulWidget {
   final Widget? form;
   final String? postLabel;
   final String? confirmMessage;
+  final String? returnTo;
   final Future<PostingResult> Function() onPost;
 
   @override
@@ -224,14 +227,19 @@ class _TransactionReviewPageState extends State<TransactionReviewPage> {
       final result = await widget.onPost();
       if (!mounted) return;
       unawaited(feedback.signal(FeedbackSignal.success));
-      // The toast lives on the app-wide messenger, so it stays up on the dashboard.
+      // The toast lives on the app-wide messenger, so it survives the navigation.
       showToast(
         context,
         '${l.postedTitle} · ${Fmt.doc(result.object, result.docNum)}',
         tone: Tone.success,
         icon: Icons.check_circle_rounded,
       );
-      context.go('/home');
+      final returnTo = widget.returnTo;
+      if (returnTo != null) {
+        context.go(returnTo);
+      } else {
+        Navigator.of(context).pop();
+      }
     } on SapException catch (e) {
       unawaited(feedback.signal(FeedbackSignal.failed));
       if (!mounted) return;

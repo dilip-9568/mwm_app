@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -29,6 +31,8 @@ class PickingState {
     required this.bins,
     required this.current,
     this.binConfirmed = false,
+    this.locked = false,
+    this.unscannedQty = 0,
     this.notice,
   });
 
@@ -48,7 +52,18 @@ class PickingState {
         for (final e in pickedByBin.entries) e.key: e.value.values.fold(0.0, (s, q) => s + q),
       };
   final int? current;
+
+  /// The current line's bin was scanned (or chosen) by the picker.
   final bool binConfirmed;
+
+  /// Header lock, set only by the picker: every pick comes from the line's
+  /// bin as it is. Scanning or choosing a bin never switches it on.
+  final bool locked;
+
+  /// Quantity of the current line picked with the lock off before a bin was
+  /// scanned for it. It sits on the line's planned bin until the picker
+  /// scans or chooses the bin it really came from, which then takes it.
+  final double unscannedQty;
   final ScanNotice? notice;
 
   PickLine line(int lineNum) => pickList.lines.firstWhere((l) => l.lineNum == lineNum);
@@ -74,18 +89,25 @@ class PickingState {
     int? current,
     bool clearCurrent = false,
     bool? binConfirmed,
+    bool? locked,
+    double? unscannedQty,
     ScanNotice? notice,
-  }) =>
-      PickingState(
-        pickList: pickList,
-        items: items,
-        pickedByBin: pickedByBin ?? this.pickedByBin,
-        serials: serials ?? this.serials,
-        bins: bins ?? this.bins,
-        current: clearCurrent ? null : (current ?? this.current),
-        binConfirmed: binConfirmed ?? this.binConfirmed,
-        notice: notice ?? this.notice,
-      );
+  }) {
+    final next = clearCurrent ? null : (current ?? this.current);
+    return PickingState(
+      pickList: pickList,
+      items: items,
+      pickedByBin: pickedByBin ?? this.pickedByBin,
+      serials: serials ?? this.serials,
+      bins: bins ?? this.bins,
+      current: next,
+      binConfirmed: binConfirmed ?? this.binConfirmed,
+      locked: locked ?? this.locked,
+      // Unscanned picks belong to the current line: another line starts at 0.
+      unscannedQty: unscannedQty ?? (next == this.current ? this.unscannedQty : 0),
+      notice: notice ?? this.notice,
+    );
+  }
 }
 
 class PickingController extends AsyncNotifier<PickingState> {
@@ -132,6 +154,12 @@ class PickingController extends AsyncNotifier<PickingState> {
         final code = res.bin!.code;
         if (res.bin!.warehouseCode != _s.pickList.warehouseCode) {
           return _say(ScanTone.error, NoticeCode.wrongWarehouse, {'warehouse': _s.pickList.warehouseCode});
+        }
+        // Lock off, item scanned first: the bin scanned next is where those
+        // items came from, so they move there.
+        if (current != null && _s.unscannedQty > 0) {
+          changeBin(current.lineNum, code);
+          return ScanTone.success;
         }
         if (current != null && binOf(current.lineNum) == code) {
           _emit(_s.copyWith(binConfirmed: true));
@@ -215,22 +243,37 @@ class PickingController extends AsyncNotifier<PickingState> {
     final bin = binOf(line.lineNum);
     final byBin = {...?_s.pickedByBin[line.lineNum]};
     byBin[bin] = (byBin[bin] ?? 0) + qty;
-    _emit(_s.copyWith(pickedByBin: {..._s.pickedByBin, line.lineNum: byBin}));
+    // Lock off and no bin scanned: the pick waits for the bin scanned next.
+    // A serial was already checked against its bin, so it never waits.
+    final unscanned = !_s.locked && !_s.binConfirmed && !(_s.items[line.itemCode]?.isSerial ?? false);
+    _emit(_s.copyWith(
+      pickedByBin: {..._s.pickedByBin, line.lineNum: byBin},
+      unscannedQty: unscanned ? _s.unscannedQty + qty : 0,
+    ));
     if (next >= line.requiredQty) {
-      final upcoming = _s.pickList.lines.where((l) => !_s.isDone(l)).firstOrNull;
-      if (upcoming == null) {
-        _emit(_s.copyWith(clearCurrent: true, binConfirmed: false));
-        return _say(ScanTone.success, NoticeCode.allComplete);
-      }
-      final sameBin = binOf(upcoming.lineNum) == binOf(line.lineNum);
-      _emit(_s.copyWith(current: upcoming.lineNum, binConfirmed: sameBin));
-      return _say(ScanTone.success, NoticeCode.lineComplete, {'item': line.itemCode});
+      // The line stays selected until its bin is scanned.
+      if (unscanned) return _say(ScanTone.success, NoticeCode.lineComplete, {'item': line.itemCode});
+      return _advance(bin);
     }
     return _say(ScanTone.success, NoticeCode.qtyIncreased, {'item': line.itemCode, 'qty': Fmt.qty(next)});
   }
 
-  /// Selects a line. The bin stays locked when the line is already the
-  /// current one or comes from the locked bin.
+  /// Moves to the next open line once the current one is complete; the bin
+  /// stays confirmed when that line comes from the same [confirmedBin].
+  ScanTone _advance(String? confirmedBin) {
+    final line = _s.currentLine;
+    final upcoming = _s.pickList.lines.where((l) => !_s.isDone(l)).firstOrNull;
+    if (upcoming == null) {
+      _emit(_s.copyWith(clearCurrent: true, binConfirmed: false));
+      return _say(ScanTone.success, NoticeCode.allComplete);
+    }
+    final sameBin = (_s.binConfirmed || _s.locked) && binOf(upcoming.lineNum) == confirmedBin;
+    _emit(_s.copyWith(current: upcoming.lineNum, binConfirmed: sameBin));
+    return line == null ? ScanTone.success : _say(ScanTone.success, NoticeCode.lineComplete, {'item': line.itemCode});
+  }
+
+  /// Selects a line. The bin stays confirmed when the line is already the
+  /// current one or comes from the confirmed bin.
   void select(int lineNum) {
     final current = _s.current;
     final keepLock = _s.binConfirmed && current != null && (current == lineNum || binOf(current) == binOf(lineNum));
@@ -258,24 +301,60 @@ class PickingController extends AsyncNotifier<PickingState> {
     final others = {..._s.pickedBins(lineNum)}..remove(bin);
     final otherQty = others.values.fold(0.0, (s, q) => s + q);
     final byBin = clamped >= otherQty ? {...others, bin: clamped - otherQty} : {bin: clamped};
-    _emit(_s.copyWith(pickedByBin: {..._s.pickedByBin, lineNum: byBin}));
+    // Lock off and no bin scanned: an entered quantity waits for its bin too.
+    final waits = lineNum == _s.current && !_s.locked && !_s.binConfirmed;
+    final unscanned = math.min(math.max(0.0, _s.unscannedQty + clamped - _s.pickedOf(lineNum)), byBin[bin] ?? 0.0);
+    _emit(_s.copyWith(pickedByBin: {..._s.pickedByBin, lineNum: byBin}, unscannedQty: waits ? unscanned : null));
   }
 
+  /// Makes [bin] the line's bin (from a bin scan or the bin picker). With
+  /// the lock off, what was picked on the line before a bin was scanned
+  /// moves to [bin]. The header lock is left as it is.
   void changeBin(int lineNum, String bin) {
-    _emit(_s.copyWith(
-      bins: {..._s.bins, lineNum: bin},
+    final s = _s;
+    final from = binOf(lineNum);
+    final moved = lineNum == s.current && from != bin ? s.unscannedQty : 0.0;
+    var byBin = s.pickedByBin[lineNum] ?? const <String, double>{};
+    if (moved > 0) {
+      byBin = {...byBin};
+      final left = (byBin[from] ?? 0) - moved;
+      if (left > 0) {
+        byBin[from] = left;
+      } else {
+        byBin.remove(from);
+      }
+      byBin[bin] = (byBin[bin] ?? 0) + moved;
+    }
+    final line = s.line(lineNum);
+    _emit(s.copyWith(
+      bins: {...s.bins, lineNum: bin},
+      pickedByBin: {...s.pickedByBin, lineNum: byBin},
       current: lineNum,
       binConfirmed: true,
-      notice: ScanNotice(ScanTone.success, NoticeCode.binConfirmed, {'bin': bin}),
+      unscannedQty: 0,
+      notice: moved > 0
+          ? ScanNotice(ScanTone.success, NoticeCode.rowLocationSet, {'item': line.itemCode, 'location': bin})
+          : ScanNotice(ScanTone.success, NoticeCode.binConfirmed, {'bin': bin}),
     ));
+    // A line completed before its bin was scanned moves on now.
+    if (s.unscannedQty > 0 && _s.isDone(line)) {
+      final notice = _s.notice;
+      _advance(bin);
+      _emit(_s.copyWith(notice: notice));
+    }
   }
 
-  /// Header lock: releases the confirmed bin, or confirms the planned one.
-  void toggleBinLock() => _emit(_s.copyWith(binConfirmed: !_s.binConfirmed));
+  /// Header lock: locking confirms the line's bin (picks waiting for a bin
+  /// stay on it); unlocking releases it.
+  void toggleBinLock() {
+    final lock = !_s.locked;
+    _emit(_s.copyWith(locked: lock, binConfirmed: lock, unscannedQty: 0));
+  }
 
   void resetLine(int lineNum) => _emit(_s.copyWith(
         pickedByBin: {..._s.pickedByBin, lineNum: const {}},
         serials: {..._s.serials, lineNum: const []},
+        unscannedQty: lineNum == _s.current ? 0 : null,
         notice: ScanNotice(ScanTone.info, NoticeCode.lineRemoved, {'item': _s.line(lineNum).itemCode}),
       ));
 
@@ -283,6 +362,7 @@ class PickingController extends AsyncNotifier<PickingState> {
   void resetAll() => _emit(_s.copyWith(
         pickedByBin: {for (final l in _s.pickList.lines) l.lineNum: const {}},
         serials: {for (final l in _s.pickList.lines) l.lineNum: const []},
+        unscannedQty: 0,
         notice: ScanNotice(ScanTone.info, NoticeCode.listCleared),
       ));
 

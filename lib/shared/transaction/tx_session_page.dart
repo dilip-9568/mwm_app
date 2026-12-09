@@ -131,6 +131,9 @@ class _TxSessionPageState extends ConsumerState<TxSessionPage> {
         ],
         form: _ReviewForm(kind: widget.kind),
         postLabel: widget.kind == TxKind.transferRequest ? l.createRequest : null,
+        // New requests go back to the request list; the scanning modules stay
+        // on their own (cleared) screen, ready for the next document.
+        returnTo: widget.kind == TxKind.transferRequest ? '/transfer-request' : null,
         onPost: _ctrl.post,
       ),
     );

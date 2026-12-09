@@ -123,6 +123,7 @@ class _PickingPageState extends ConsumerState<PickingPage> {
               ],
             ),
         ],
+        returnTo: '/picking',
         onPost: _ctrl.save,
       ),
     );
@@ -159,7 +160,7 @@ class _PickingPageState extends ConsumerState<PickingPage> {
             : LocationHeader(
                 from: current == null ? null : LocationRef(s.pickList.warehouseCode, s.bins[current.lineNum]),
                 usesFrom: true,
-                locked: current != null && s.binConfirmed,
+                locked: s.locked,
                 onPickFrom: current == null ? null : () => _changeBin(s, current),
                 onToggleLock: _ctrl.toggleBinLock,
               ),

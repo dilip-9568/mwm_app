@@ -81,6 +81,7 @@ class _DeliveryPageState extends ConsumerState<DeliveryPage> {
               ],
             ),
         ],
+        returnTo: '/delivery',
         onPost: _ctrl.post,
       ),
     );

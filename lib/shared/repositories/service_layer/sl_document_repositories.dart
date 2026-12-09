@@ -200,6 +200,142 @@ Json pickListLine(int lineNum, double pickedQty, List<PickPart> parts, {required
   };
 }
 
+/// Bin stock of one batch: the bin and the quantity it holds.
+typedef BinStock = ({int binAbs, double qty});
+
+/// Every `DocumentLines` entry of a sales order / reserve invoice with the
+/// batches picked from it ([picked]: LineNum -> parts) added, for a PATCH
+/// with replaceCollections. Each line carries ItemCode, WarehouseCode,
+/// Quantity, its full BatchNumbers and, in a bin warehouse, bin allocations
+/// that cover every batch in full; SAP refuses a batch without them (-4014
+/// "Cannot add row without complete selection of batch/serial numbers").
+/// Bins come from the pick first, then from the bins the line already
+/// holds, then from [binStock]. Returns null when no line changes.
+@visibleForTesting
+Future<List<Json>?> baseDocumentLines(
+  List<Json> lines,
+  Map<int, List<PickPart>> picked, {
+  required bool Function(String warehouseCode) binManaged,
+  required Future<List<BinStock>> Function(String itemCode, String warehouseCode, String batch) binStock,
+}) async {
+  var changed = false;
+  final out = <Json>[];
+  for (final l in lines) {
+    final lineNum = _int(l['LineNum']);
+    final item = '${l['ItemCode'] ?? ''}';
+    final whs = '${l['WarehouseCode'] ?? ''}';
+    final oldBatches = _list(l['BatchNumbers']);
+    final oldBins = _list(l['DocumentLinesBinAllocations']);
+    final oldSerials = _list(l['SerialNumbers']);
+
+    // Batch -> quantity the line must hold: what it holds, raised to what was picked.
+    final target = <String, double>{};
+    for (final b in oldBatches) {
+      final no = '${b['BatchNumber']}';
+      target[no] = (target[no] ?? 0) + _num(b['Quantity']);
+    }
+    final pickedQty = <String, double>{};
+    final pickedBins = <String, Map<int, double>>{};
+    for (final p in picked[lineNum] ?? const <PickPart>[]) {
+      final no = p.batch;
+      if (no == null) continue;
+      pickedQty[no] = (pickedQty[no] ?? 0) + p.qty;
+      if (p.binAbs case final abs?) {
+        final at = pickedBins.putIfAbsent(no, () => {});
+        at[abs] = (at[abs] ?? 0) + p.qty;
+      }
+    }
+    for (final MapEntry(key: no, value: qty) in pickedQty.entries) {
+      if (qty > (target[no] ?? 0)) target[no] = qty;
+    }
+
+    final bins = <Json>[];
+    if (target.isEmpty) {
+      bins.addAll([for (final a in oldBins) _binRow(a, lineNum)]);
+    } else if (binManaged(whs)) {
+      for (final (i, MapEntry(key: no, value: qty)) in target.entries.indexed) {
+        final at = <int, double>{...?pickedBins[no]};
+        var left = qty - at.values.fold<double>(0, (s, v) => s + v);
+        void take(int abs, double holds) {
+          final t = holds - (at[abs] ?? 0);
+          if (left <= 1e-9 || t <= 1e-9) return;
+          final q = t < left ? t : left;
+          at[abs] = (at[abs] ?? 0) + q;
+          left -= q;
+        }
+
+        for (final a in oldBins) {
+          final ref = _int(a['SerialAndBatchNumbersBaseLine']);
+          if (ref >= 0 && ref < oldBatches.length && '${oldBatches[ref]['BatchNumber']}' == no) {
+            take(_int(a['BinAbsEntry']), _num(a['Quantity']));
+          }
+        }
+        if (left > 1e-9) {
+          for (final s in await binStock(item, whs, no)) {
+            take(s.binAbs, s.qty);
+          }
+        }
+        if (left > 1e-9) {
+          throw SapException('Line ${lineNum + 1} ($item): no bin in $whs holds the remaining '
+              '${_qty(left)} of batch $no, so it cannot be allocated on the sales order.');
+        }
+        for (final MapEntry(key: abs, value: q) in at.entries) {
+          if (q > 1e-9) {
+            bins.add({
+              'BinAbsEntry': abs,
+              'Quantity': q,
+              'AllowNegativeQuantity': 'tNO',
+              'SerialAndBatchNumbersBaseLine': i,
+              'BaseLineNumber': lineNum,
+            });
+          }
+        }
+      }
+    }
+    final batches = [
+      for (final MapEntry(key: no, value: qty) in target.entries) {'BatchNumber': no, 'Quantity': qty},
+    ];
+    if (target.isNotEmpty &&
+        (_canon(batches, const ['BatchNumber', 'Quantity']) != _canon(oldBatches, const ['BatchNumber', 'Quantity']) ||
+            _canon(bins, _binKeys) != _canon(oldBins, _binKeys))) {
+      changed = true;
+    }
+    out.add({
+      'LineNum': lineNum,
+      'ItemCode': item,
+      'WarehouseCode': whs,
+      'Quantity': _num(l['Quantity']),
+      if (batches.isNotEmpty) 'BatchNumbers': batches,
+      if (oldSerials.isNotEmpty)
+        'SerialNumbers': [
+          for (final s in oldSerials)
+            {
+              if (s['SystemSerialNumber'] != null) 'SystemSerialNumber': s['SystemSerialNumber'],
+              if (s['InternalSerialNumber'] != null) 'InternalSerialNumber': s['InternalSerialNumber'],
+              'Quantity': _num(s['Quantity']),
+            },
+        ],
+      if (bins.isNotEmpty) 'DocumentLinesBinAllocations': bins,
+    });
+  }
+  return changed ? out : null;
+}
+
+const _binKeys = ['BinAbsEntry', 'SerialAndBatchNumbersBaseLine', 'Quantity'];
+
+Json _binRow(Json a, int lineNum) => {
+      'BinAbsEntry': _int(a['BinAbsEntry']),
+      'Quantity': _num(a['Quantity']),
+      'AllowNegativeQuantity': 'tNO',
+      'SerialAndBatchNumbersBaseLine': a['SerialAndBatchNumbersBaseLine'] ?? -1,
+      'BaseLineNumber': lineNum,
+    };
+
+/// Order-independent form of [rows] over [keys], to tell whether they changed.
+String _canon(List<Json> rows, List<String> keys) =>
+    ([for (final r in rows) keys.map((k) => r[k] is num ? _num(r[k]).toString() : '${r[k]}').join('|')]..sort())
+        .join(';');
+
 String sapDate(DateTime d) =>
     '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
@@ -431,8 +567,8 @@ class SlPickListRepository implements PickListRepository {
     final bases = await _p.bases([raw]);
     final pl = await _p.toModel(raw, bases);
     final rawLines = {for (final l in _list(raw['PickListsLines'])) _int(l['LineNumber']): l};
-    // Batches picked per base document line: `objType:docEntry` -> line -> batch -> quantity.
-    final baseBatches = <String, Map<int, Map<String, double>>>{};
+    // Batches picked per base document line: `objType:docEntry` -> line -> parts.
+    final baseBatches = <String, Map<int, List<PickPart>>>{};
     final lines = <Json>[];
     for (final pick in picks) {
       final line = pl.lines.firstWhere((l) => l.lineNum == pick.lineNum);
@@ -463,25 +599,17 @@ class SlPickListRepository implements PickListRepository {
           }
         }
       }
-      final entry = pickListLine(
-        pick.lineNum,
-        pick.pickedQty,
-        [
-          for (final (loc, p) in located)
-            (binAbs: md.binAbs(loc.warehouseCode, loc.binCode), batch: p.batch, serial: p.serial, qty: p.qty),
-        ],
-        binManaged: md.binManaged(pl.warehouseCode),
-      );
+      final parts = <PickPart>[
+        for (final (loc, p) in located)
+          (binAbs: md.binAbs(loc.warehouseCode, loc.binCode), batch: p.batch, serial: p.serial, qty: p.qty),
+      ];
       if (rawLines[pick.lineNum] case final rl?) {
-        final perBatch = baseBatches
+        baseBatches
             .putIfAbsent('${rl['BaseObjectType']}:${rl['OrderEntry']}', () => {})
-            .putIfAbsent(_int(rl['OrderRowID']), () => {});
-        for (final b in _list(entry['BatchNumbers'])) {
-          final no = '${b['BatchNumber']}';
-          perBatch[no] = (perBatch[no] ?? 0) + _num(b['Quantity']);
-        }
+            .putIfAbsent(_int(rl['OrderRowID']), () => [])
+            .addAll(parts.where((p) => p.batch != null));
       }
-      lines.add(entry);
+      lines.add(pickListLine(pick.lineNum, pick.pickedQty, parts, binManaged: md.binManaged(pl.warehouseCode)));
     }
     await _allocateOnBase(bases, baseBatches);
     try {
@@ -501,31 +629,28 @@ class SlPickListRepository implements PickListRepository {
   /// pick list update fails with -4014 "Cannot add row without complete
   /// selection of batch/serial numbers". The old CIT_EWS server therefore
   /// added the picked batches to the base line before updating the pick list
-  /// (UpdateDocuments.UpdatePicklist); this does the same. A batch the line
-  /// already holds in full is left alone; one it holds too little of gets
-  /// the rest added.
-  Future<void> _allocateOnBase(Map<String, Json> bases, Map<String, Map<int, Map<String, double>>> picked) async {
+  /// (UpdateDocuments.UpdatePicklist); this does the same. Every line of the
+  /// base document is sent (see [baseDocumentLines]) with its batches and
+  /// their bins in full, and the collections are replaced, so a re-save
+  /// does not append the same batch twice.
+  Future<void> _allocateOnBase(Map<String, Json> bases, Map<String, Map<int, List<PickPart>>> picked) async {
+    final md = await _d.session.master;
     for (final MapEntry(key: key, value: byLine) in picked.entries) {
       final doc = bases[key];
-      if (doc == null) continue;
-      final docLines = <Json>[];
-      for (final MapEntry(key: lineNum, value: batches) in byLine.entries) {
-        final baseLine = _list(doc['DocumentLines']).where((l) => _int(l['LineNum']) == lineNum).firstOrNull;
-        if (baseLine == null) continue;
-        final held = <String, double>{};
-        for (final b in _list(baseLine['BatchNumbers'])) {
-          final no = '${b['BatchNumber']}';
-          held[no] = (held[no] ?? 0) + _num(b['Quantity']);
-        }
-        final add = [
-          for (final MapEntry(key: no, value: qty) in batches.entries)
-            if (qty - (held[no] ?? 0) > 1e-9) {'BatchNumber': no, 'Quantity': qty - (held[no] ?? 0)},
-        ];
-        if (add.isNotEmpty) docLines.add({'LineNum': lineNum, 'BatchNumbers': add});
-      }
-      if (docLines.isEmpty) continue;
+      if (doc == null || byLine.values.every((p) => p.isEmpty)) continue;
+      final docLines = await baseDocumentLines(
+        _list(doc['DocumentLines']),
+        byLine,
+        binManaged: md.binManaged,
+        binStock: (item, whs, batch) async => [
+          for (final r in await _d.inventory.stockRows(item: item, whs: whs))
+            if (r.batch == batch)
+              if (md.binAbsByCode[r.binCode] case final abs?) (binAbs: abs, qty: r.quantity),
+        ],
+      );
+      if (docLines == null) continue;
       final entity = key.startsWith('${SapObject.reserveInvoice.objType}:') ? 'Invoices' : 'Orders';
-      await _d.sl.patch('$entity(${key.split(':')[1]})', {'DocumentLines': docLines});
+      await _d.sl.patch('$entity(${key.split(':')[1]})', {'DocumentLines': docLines}, replaceCollections: true);
     }
   }
 }

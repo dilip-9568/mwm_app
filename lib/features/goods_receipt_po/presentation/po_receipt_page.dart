@@ -104,6 +104,7 @@ class _PoReceiptPageState extends ConsumerState<PoReceiptPage> {
                 ],
               ),
         ],
+        returnTo: '/goods-receipt-po',
         onPost: _ctrl.post,
       ),
     );

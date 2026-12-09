@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mwm_app/shared/repositories/service_layer/service_layer_client.dart';
 import 'package:mwm_app/shared/repositories/service_layer/sl_document_repositories.dart';
 
 void main() {
@@ -67,6 +68,116 @@ void main() {
       {'BatchNumber': 'B2', 'Quantity': 6.0, 'BaseLineNumber': 0},
     ]);
     expect([for (final a in line['DocumentLinesBinAllocations']! as List) (a as Map)['SerialAndBatchNumbersBaseLine']], [0, 1]);
+  });
+
+  group('sales order lines (PATCH Orders before the pick list)', () {
+    Json orderLine(int n, String item, {List<Json> batches = const [], List<Json> bins = const []}) => {
+          'LineNum': n,
+          'ItemCode': item,
+          'WarehouseCode': 'MGS',
+          'Quantity': 10.0,
+          'BatchNumbers': batches,
+          'DocumentLinesBinAllocations': bins,
+          'SerialNumbers': const <Json>[],
+        };
+    // Bin stock per batch in MGS.
+    const stock = <String, List<BinStock>>{
+      '6900000010': [(binAbs: 13, qty: 5), (binAbs: 20, qty: 30)],
+      '6900000014': [(binAbs: 11, qty: 40)],
+    };
+    Future<List<BinStock>> binStock(String item, String whs, String batch) async => stock[batch] ?? const [];
+
+    test('every line is sent with item, warehouse, quantity, batches and complete bins (client example)', () async {
+      final lines = [
+        orderLine(0, '01HXX000Y1-0360'),
+        orderLine(1, '01HXX000Y1-0518', batches: [
+          {'BatchNumber': '6900000007', 'Quantity': 10.0},
+        ], bins: [
+          {'BinAbsEntry': 11, 'Quantity': 10.0, 'SerialAndBatchNumbersBaseLine': 0},
+        ]),
+        orderLine(2, '02HXX000R2-0518', batches: [
+          {'BatchNumber': '6900000010', 'Quantity': 10.0},
+        ]),
+        orderLine(3, '07HX000WH6-0546', batches: [
+          {'BatchNumber': '6900000014', 'Quantity': 10.0},
+        ]),
+      ];
+      final out = await baseDocumentLines(
+        lines,
+        {
+          0: [
+            (binAbs: 341, batch: '6900000006', serial: null, qty: 4),
+            (binAbs: 375, batch: '6900000006', serial: null, qty: 4),
+            (binAbs: 400, batch: '6900000006', serial: null, qty: 2),
+          ],
+          2: [(binAbs: 13, batch: '6900000010', serial: null, qty: 5)],
+        },
+        binManaged: (_) => true,
+        binStock: binStock,
+      );
+
+      Json bin(int abs, double q, int line) => {
+            'BinAbsEntry': abs,
+            'Quantity': q,
+            'AllowNegativeQuantity': 'tNO',
+            'SerialAndBatchNumbersBaseLine': 0,
+            'BaseLineNumber': line,
+          };
+      Json line(int n, String item, String batch, List<Json> bins) => {
+            'LineNum': n,
+            'ItemCode': item,
+            'WarehouseCode': 'MGS',
+            'Quantity': 10.0,
+            'BatchNumbers': [
+              {'BatchNumber': batch, 'Quantity': 10.0},
+            ],
+            'DocumentLinesBinAllocations': bins,
+          };
+      expect(jsonDecode(jsonEncode({'DocumentLines': out})), {
+        'DocumentLines': [
+          line(0, '01HXX000Y1-0360', '6900000006', [bin(341, 4, 0), bin(375, 4, 0), bin(400, 2, 0)]),
+          line(1, '01HXX000Y1-0518', '6900000007', [bin(11, 10, 1)]),
+          line(2, '02HXX000R2-0518', '6900000010', [bin(13, 5, 2), bin(20, 5, 2)]),
+          line(3, '07HX000WH6-0546', '6900000014', [bin(11, 10, 3)]),
+        ],
+      });
+    });
+
+    test('nothing is sent when the order already holds the picked batches and bins', () async {
+      final out = await baseDocumentLines(
+        [
+          orderLine(0, 'A', batches: [
+            {'BatchNumber': 'B1', 'Quantity': 10.0},
+          ], bins: [
+            {'BinAbsEntry': 11, 'Quantity': 10.0, 'SerialAndBatchNumbersBaseLine': 0},
+          ]),
+        ],
+        {
+          0: [(binAbs: 11, batch: 'B1', serial: null, qty: 10)],
+        },
+        binManaged: (_) => true,
+        binStock: binStock,
+      );
+      expect(out, isNull);
+    });
+
+    test('a batch no bin can cover is refused before SAP is called', () async {
+      expect(
+        baseDocumentLines(
+          [
+            orderLine(0, 'A', batches: [
+              {'BatchNumber': 'NOSTOCK', 'Quantity': 10.0},
+            ]),
+          ],
+          {
+            0: [(binAbs: 11, batch: 'NOSTOCK', serial: null, qty: 4)],
+          },
+          binManaged: (_) => true,
+          binStock: binStock,
+        ),
+        throwsA(isA<SapException>()),
+      );
+    });
   });
 
   test('a reset line sends empty collections', () {

@@ -14,7 +14,8 @@ final _userProvider = Provider<String>((_) => 'manager');
 /// Stands in for a workflow page (picking, delivery, ...): the review is
 /// filled from this page's `ref`.
 class _WorkflowPage extends ConsumerStatefulWidget {
-  const _WorkflowPage();
+  const _WorkflowPage({this.returnTo});
+  final String? returnTo;
 
   @override
   ConsumerState<_WorkflowPage> createState() => _WorkflowPageState();
@@ -30,10 +31,11 @@ class _WorkflowPageState extends ConsumerState<_WorkflowPage> {
           lines: const [],
           facts: [ReviewFact('Picker', ref.read(_userProvider), icon: Icons.person_outline_rounded)],
           postLabel: 'Save pick',
+          returnTo: widget.returnTo,
           onPost: () async {
             // Longer than the confirmation dialog's exit animation, as a real
             // post is. Only then is the review itself the route on top, which
-            // `go('/home')` animates out (and rebuilds) instead of dropping.
+            // `go(returnTo)` animates out (and rebuilds) instead of dropping.
             await Future<void>.delayed(const Duration(seconds: 1));
             return PostingResult(
               object: SapObject.pickList,
@@ -47,58 +49,70 @@ class _WorkflowPageState extends ConsumerState<_WorkflowPage> {
       );
 
   @override
-  Widget build(BuildContext context) => Scaffold(body: TextButton(onPressed: _review, child: const Text('review')));
+  Widget build(BuildContext context) => Scaffold(
+        body: Column(children: [const Text('workflow'), TextButton(onPressed: _review, child: const Text('review'))]),
+      );
+}
+
+Future<void> _postFromReview(WidgetTester tester, {String? returnTo}) async {
+  final router = GoRouter(
+    initialLocation: '/home',
+    routes: [
+      GoRoute(
+        path: '/home',
+        builder: (context, _) =>
+            Scaffold(body: TextButton(onPressed: () => context.push('/list'), child: const Text('dashboard'))),
+      ),
+      GoRoute(
+        path: '/list',
+        builder: (context, _) =>
+            Scaffold(body: TextButton(onPressed: () => context.push('/list/1'), child: const Text('document'))),
+        routes: [GoRoute(path: ':id', builder: (_, _) => _WorkflowPage(returnTo: returnTo))],
+      ),
+    ],
+  );
+  addTearDown(router.dispose);
+  await tester.pumpWidget(ProviderScope(
+    overrides: [scanFeedbackProvider.overrideWithValue(const ScanFeedback(haptics: false, sound: false))],
+    child: MaterialApp.router(
+      theme: AppTheme.light(),
+      locale: const Locale('en'),
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      routerConfig: router,
+    ),
+  ));
+  await tester.pumpAndSettle();
+
+  await tester.tap(find.text('dashboard'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('document'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('review'));
+  await tester.pumpAndSettle();
+  expect(find.text('manager'), findsOneWidget);
+
+  await tester.tap(find.text('Save pick'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('Save pick').last); // confirmation dialog
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 500)); // dialog closed, still posting
+  await tester.pump(const Duration(seconds: 1)); // posted
+  await tester.pumpAndSettle();
+
+  expect(tester.takeException(), isNull);
+  expect(find.byType(TransactionReviewPage), findsNothing);
 }
 
 void main() {
-  testWidgets('posting from the review returns to the dashboard without an error page', (tester) async {
-    final router = GoRouter(
-      initialLocation: '/home',
-      routes: [
-        GoRoute(
-          path: '/home',
-          builder: (context, _) =>
-              Scaffold(body: TextButton(onPressed: () => context.push('/list'), child: const Text('dashboard'))),
-        ),
-        GoRoute(
-          path: '/list',
-          builder: (context, _) =>
-              Scaffold(body: TextButton(onPressed: () => context.push('/list/1'), child: const Text('document'))),
-          routes: [GoRoute(path: ':id', builder: (_, _) => const _WorkflowPage())],
-        ),
-      ],
-    );
-    addTearDown(router.dispose);
-    await tester.pumpWidget(ProviderScope(
-      overrides: [scanFeedbackProvider.overrideWithValue(const ScanFeedback(haptics: false, sound: false))],
-      child: MaterialApp.router(
-        theme: AppTheme.light(),
-        locale: const Locale('en'),
-        supportedLocales: AppLocalizations.supportedLocales,
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        routerConfig: router,
-      ),
-    ));
-    await tester.pumpAndSettle();
+  testWidgets('posting with returnTo goes to that list screen without an error page', (tester) async {
+    await _postFromReview(tester, returnTo: '/list');
+    expect(find.text('document'), findsOneWidget);
+    expect(find.text('workflow'), findsNothing);
+  });
 
-    await tester.tap(find.text('dashboard'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('document'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('review'));
-    await tester.pumpAndSettle();
-    expect(find.text('manager'), findsOneWidget);
-
-    await tester.tap(find.text('Save pick'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Save pick').last); // confirmation dialog
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500)); // dialog closed, still posting
-    await tester.pump(const Duration(seconds: 1)); // posted
-    await tester.pumpAndSettle();
-
-    expect(tester.takeException(), isNull);
-    expect(find.text('dashboard'), findsOneWidget);
-    expect(find.byType(TransactionReviewPage), findsNothing);
+  testWidgets('posting without returnTo closes the review back to the workflow page', (tester) async {
+    await _postFromReview(tester);
+    expect(find.text('workflow'), findsOneWidget);
   });
 }
