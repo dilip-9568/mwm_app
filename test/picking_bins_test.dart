@@ -198,11 +198,12 @@ void main() {
     await c.handleScan('MGS9099');
     await scanTimes(c, 'A/X1', 5);
 
+    // The locked bin is replaced; the line takes it at its next item scan.
     expect(await c.handleScan('MGS0101B'), ScanTone.success);
-    expect(state().bins[0], 'MGS0101B');
-    expect(state().binConfirmed, isTrue);
+    expect(state().sourceBin, 'MGS0101B');
 
     await scanTimes(c, 'A/X1', 5);
+    expect(state().bins[0], 'MGS0101B');
     expect(state().pickedBins(0), {'MGS9099': 5.0, 'MGS0101B': 5.0});
     expect(state().pickedOf(0), 10);
   });
@@ -244,6 +245,7 @@ void main() {
 
   test("mid-line, another line's bin becomes the current line's bin", () async {
     final c = await open();
+    c.select(0);
     await c.handleScan('MGS9099');
     await scanTimes(c, 'A/X1', 2);
     await c.handleScan('MGS9098');
@@ -387,6 +389,7 @@ void main() {
     test('a bin without stock of the item is refused right away', () async {
       inv.stock['A|MGS0101B'] = 0;
       final c = await open();
+      c.select(0);
       await c.handleScan('MGS9099');
       await scanTimes(c, 'A/X1', 2);
 
@@ -646,6 +649,28 @@ void main() {
       expect(state().sourceBin, 'MGS0303D');
       await c.handleScan('A/X1');
       expect(state().pickedBins(0), {'MGS0202C': 1.0, 'MGS0303D': 1.0});
+    });
+
+    test("another bin is not checked against the selected line's item, only the next item scanned", () async {
+      // MGS0303D holds B but none of A, the line selected after the first pick.
+      inv.stock['A|MGS0303D'] = 0;
+      final c = await open();
+      await c.handleScan('MGS0202C');
+      await c.handleScan('A/X1');
+      expect(state().current, 0);
+
+      expect(await c.handleScan('MGS0303D'), ScanTone.success);
+      expect(state().notice?.code, NoticeCode.sourceSet);
+      expect(state().sourceBin, 'MGS0303D');
+      expect(state().bins[0], 'MGS0202C');
+
+      expect(await c.handleScan('B'), ScanTone.success);
+      expect(state().pickedBins(1), {'MGS0303D': 1.0});
+
+      // A itself is still refused there, at its scan.
+      expect(await c.handleScan('A/X1'), ScanTone.error);
+      expect(state().notice?.code, NoticeCode.notInStock);
+      expect(state().pickedBins(0), {'MGS0202C': 1.0});
     });
 
     test('the header lock releases a locked bin', () async {

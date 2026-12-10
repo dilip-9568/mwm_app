@@ -277,9 +277,12 @@ class PickingController extends AsyncNotifier<PickingState> {
         }
         // With no line selected the bin is locked as the source of the items
         // scanned next, whatever their line (old app). It selects no line:
-        // only an item scan does.
-        if (current == null) {
-          _emit(_s.copyWith(sourceBin: code));
+        // only an item scan does. With a bin already locked, another bin
+        // just takes its place, even with a line selected: the item scanned
+        // next may be of another line, so the stock is checked against that
+        // item at its scan, not against the selected line's item here.
+        if (current == null || (_s.sourceBin != null && _s.unscannedQty <= 0)) {
+          _emit(_s.copyWith(sourceBin: code, binConfirmed: current == null ? null : false));
           return _say(ScanTone.success, NoticeCode.sourceSet, {'location': code});
         }
         // A line is selected: the bin is for it, and a locked bin follows.
