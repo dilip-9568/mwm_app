@@ -79,7 +79,7 @@ class _PickingPageState extends ConsumerState<PickingPage> {
       title: line.itemCode,
       subtitle: item?.description,
       initial: s.pickedOf(line.lineNum),
-      max: line.requiredQty,
+      max: _ctrl.maxEntered(line.lineNum),
       maxLabel: context.l10n.requiredQty(Fmt.qty(line.requiredQty)),
       uom: item?.uom ?? '',
     );

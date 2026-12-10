@@ -50,9 +50,11 @@ class ParsedBarcode {
   /// (legacy `App.IdentIgnoreList`, loaded at login).
   final List<String> noContainerPrefixes;
 
+  /// The value of [ai], or null when it is missing or left empty: a label
+  /// printed without a batch still carries AI 10 with nothing in it.
   String? _ai(String ai) {
     for (final e in elements) {
-      if (e.ai == ai) return e.value;
+      if (e.ai == ai) return e.value.trim().isEmpty ? null : e.value;
     }
     return null;
   }

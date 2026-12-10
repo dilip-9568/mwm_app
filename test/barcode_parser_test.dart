@@ -131,6 +131,13 @@ void main() {
       expect(s3.quantity, closeTo(1.113, 0.00001));
     });
 
+    test('a label printed without a batch (empty AI 10) has no batch', () {
+      final r = parser.parse('24007HX000WH6-0546ñ10ñ3101000010');
+      expect(r.itemCode, '07HX000WH6-0546');
+      expect(r.batch, isNull);
+      expect(r.quantity, closeTo(1, 0.0001));
+    });
+
     test('day 00 means end of month', () {
       expect(BarcodeParser.parseGs1Date('260200'), DateTime(2026, 2, 28));
     });
