@@ -290,6 +290,12 @@ class SlInventoryRepository implements InventoryRepository {
     return out;
   }
 
+  /// System number (OSRN.SysNumber) per serial number of [itemCode].
+  Future<Map<String, int>> serialSysNumbers(String itemCode) async => {
+        for (final r in await _sl.sql(SlQueries.serialNumbers, {'item': itemCode}))
+          '${r['DistNumber']}': (r['SysNumber'] as num).toInt(),
+      };
+
   /// Expiry and admission date per `item|batch-or-serial`.
   Future<Map<String, ({DateTime? expiry, DateTime? inDate})>> lotDates(String itemCode) async => {
         for (final r in await _sl.sql(SlQueries.lots, {'item': itemCode}))

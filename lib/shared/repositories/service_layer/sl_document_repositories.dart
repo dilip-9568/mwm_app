@@ -52,9 +52,27 @@ class _Docs {
         user,
       );
 
+  /// System numbers of [serials] of [itemCode], for serials SAP already
+  /// holds (issues, transfers, picks). SAP finds such a serial in its bin by
+  /// `SystemSerialNumber`: with only `InternalSerialNumber` it reads system
+  /// number 0 and refuses with 1980000073 'Serial number "" of item ...
+  /// does not exist in bin location ...'. A serial SAP lacks is named here.
+  Future<Map<String, int>> sysNumbers(String itemCode, Iterable<String> serials) async {
+    if (serials.isEmpty) return const {};
+    final known = await inventory.serialSysNumbers(itemCode);
+    final missing = serials.where((s) => !known.containsKey(s)).toList();
+    if (missing.isNotEmpty) {
+      throw SapException('Serial number ${missing.join(', ')} of item $itemCode does not exist in SAP.');
+    }
+    return known;
+  }
+
   /// Batches, serials and bin allocations of one document line. [to] is the
   /// receiving (or, for issues, the issuing) location; transfers pass both.
-  Future<Json> details(List<_Part> parts, {LocationRef? to, LocationRef? from, bool transfer = false}) async {
+  /// Serials taken [from] a location are existing ones of [itemCode] and go
+  /// with their system number; received serials are new and have none.
+  Future<Json> details(List<_Part> parts,
+      {required String itemCode, LocationRef? to, LocationRef? from, bool transfer = false}) async {
     final md = await session.master;
     final batches = <String, ({double qty, DateTime? expiry})>{};
     final serials = <String>[];
@@ -69,6 +87,7 @@ class _Docs {
         plain += p.qty;
       }
     }
+    final sys = from == null ? const <String, int>{} : await sysNumbers(itemCode, serials);
     final entries = <({int baseLine, double qty})>[
       for (final (i, b) in batches.values.indexed) (baseLine: i, qty: b.qty),
       for (var i = 0; i < serials.length; i++) (baseLine: i, qty: 1),
@@ -100,7 +119,7 @@ class _Docs {
         ],
       if (serials.isNotEmpty)
         'SerialNumbers': [
-          for (final s in serials) {'InternalSerialNumber': s, 'Quantity': 1},
+          for (final s in serials) serialRow(s, sys),
         ],
       if (transfer)
         'StockTransferLinesBinAllocations': [...alloc(from, 'batFromWarehouse'), ...alloc(to, 'batToWarehouse')]
@@ -167,9 +186,11 @@ typedef PickPart = ({int? binAbs, String? batch, String? serial, double qty});
 /// points at it by index. So 5 of batch X from bin 11 and 5 of batch X from
 /// bin 375 give one batch row (X × 10) and two bin rows (11 × 5, 375 × 5).
 /// Batches, serials and (in a bin warehouse) bin allocations are always
-/// sent, empty when none, so a reset line drops what it held.
+/// sent, empty when none, so a reset line drops what it held. Each serial
+/// goes with its system number from [sysNumbers] (see [_Docs.sysNumbers]).
 @visibleForTesting
-Json pickListLine(int lineNum, double pickedQty, List<PickPart> parts, {required bool binManaged}) {
+Json pickListLine(int lineNum, double pickedQty, List<PickPart> parts,
+    {required bool binManaged, Map<String, int> sysNumbers = const {}}) {
   final batchQty = <String, double>{};
   final serials = <String>[];
   final alloc = <(int, int), double>{};
@@ -205,28 +226,43 @@ Json pickListLine(int lineNum, double pickedQty, List<PickPart> parts, {required
       for (final e in batchQty.entries) {'BatchNumber': e.key, 'Quantity': e.value, 'BaseLineNumber': lineNum},
     ],
     'SerialNumbers': [
-      for (final s in serials) {'InternalSerialNumber': s, 'Quantity': 1, 'BaseLineNumber': lineNum},
+      for (final s in serials) serialRow(s, sysNumbers, baseLineNumber: lineNum),
     ],
   };
 }
+
+/// One `SerialNumbers` entry: the serial by number and, when SAP already
+/// holds it, by its system number too ([sysNumbers]: serial -> OSRN.SysNumber).
+@visibleForTesting
+Json serialRow(String serial, Map<String, int> sysNumbers, {int? baseLineNumber}) => {
+      'SystemSerialNumber': ?sysNumbers[serial],
+      'InternalSerialNumber': serial,
+      'Quantity': 1,
+      'BaseLineNumber': ?baseLineNumber,
+    };
 
 /// Bin stock of one batch: the bin and the quantity it holds.
 typedef BinStock = ({int binAbs, double qty});
 
 /// Every `DocumentLines` entry of a sales order / reserve invoice with the
-/// batches picked from it ([picked]: LineNum -> parts) added, for a PATCH
+/// batches and serials picked from it ([picked]: LineNum -> parts) added,
+/// serials with their system number from [sysNumbers] (item -> serial ->
+/// OSRN.SysNumber), for a PATCH
 /// with replaceCollections. Each line carries ItemCode, WarehouseCode,
 /// Quantity, its full BatchNumbers and, in a bin warehouse, bin allocations
 /// that cover every batch in full; SAP refuses a batch without them (-4014
 /// "Cannot add row without complete selection of batch/serial numbers").
 /// Bins come from the pick first, then from the bins the line already
-/// holds, then from [binStock]. Returns null when no line changes.
+/// holds, then from [binStock] (by batch or serial number). A picked serial
+/// the line does not hold yet is added after those it holds, with one bin
+/// allocation where it was picked. Returns null when no line changes.
 @visibleForTesting
 Future<List<Json>?> baseDocumentLines(
   List<Json> lines,
   Map<int, List<PickPart>> picked, {
   required bool Function(String warehouseCode) binManaged,
-  required Future<List<BinStock>> Function(String itemCode, String warehouseCode, String batch) binStock,
+  required Future<List<BinStock>> Function(String itemCode, String warehouseCode, String lot) binStock,
+  Map<String, Map<String, int>> sysNumbers = const {},
 }) async {
   var changed = false;
   final out = <Json>[];
@@ -259,9 +295,36 @@ Future<List<Json>?> baseDocumentLines(
       if (qty > (target[no] ?? 0)) target[no] = qty;
     }
 
+    // Serials picked that the line does not hold yet (by number or system number).
+    final sys = sysNumbers[item] ?? const <String, int>{};
+    bool holds(String serial) => oldSerials.any((s) =>
+        s['InternalSerialNumber'] == serial ||
+        (sys[serial] != null && _int(s['SystemSerialNumber']) == sys[serial]));
+    final newSerials = <String, int?>{};
+    for (final p in picked[lineNum] ?? const <PickPart>[]) {
+      if (p.serial case final no? when !holds(no)) newSerials[no] = p.binAbs;
+    }
+
     final bins = <Json>[];
     if (target.isEmpty) {
       bins.addAll([for (final a in oldBins) _binRow(a, lineNum)]);
+      if (newSerials.isNotEmpty) changed = true;
+      if (newSerials.isNotEmpty && binManaged(whs)) {
+        for (final (i, MapEntry(key: no, value: pickedBin)) in newSerials.entries.indexed) {
+          final abs = pickedBin ?? (await binStock(item, whs, no)).where((s) => s.qty > 0).firstOrNull?.binAbs;
+          if (abs == null) {
+            throw SapException('Line ${lineNum + 1} ($item): serial number $no is in no bin of $whs, '
+                'so it cannot be allocated on the sales order.');
+          }
+          bins.add({
+            'BinAbsEntry': abs,
+            'Quantity': 1.0,
+            'AllowNegativeQuantity': 'tNO',
+            'SerialAndBatchNumbersBaseLine': oldSerials.length + i,
+            'BaseLineNumber': lineNum,
+          });
+        }
+      }
     } else if (binManaged(whs)) {
       for (final (i, MapEntry(key: no, value: qty)) in target.entries.indexed) {
         final at = <int, double>{...?pickedBins[no]};
@@ -316,14 +379,15 @@ Future<List<Json>?> baseDocumentLines(
       'WarehouseCode': whs,
       'Quantity': _num(l['Quantity']),
       if (batches.isNotEmpty) 'BatchNumbers': batches,
-      if (oldSerials.isNotEmpty)
+      if (oldSerials.isNotEmpty || newSerials.isNotEmpty)
         'SerialNumbers': [
           for (final s in oldSerials)
             {
-              if (s['SystemSerialNumber'] != null) 'SystemSerialNumber': s['SystemSerialNumber'],
-              if (s['InternalSerialNumber'] != null) 'InternalSerialNumber': s['InternalSerialNumber'],
+              'SystemSerialNumber': ?s['SystemSerialNumber'],
+              'InternalSerialNumber': ?s['InternalSerialNumber'],
               'Quantity': _num(s['Quantity']),
             },
+          for (final no in newSerials.keys) serialRow(no, sys),
         ],
       if (bins.isNotEmpty) 'DocumentLinesBinAllocations': bins,
     });
@@ -479,7 +543,8 @@ class SlPurchaseOrderRepository implements PurchaseOrderRepository {
           'BaseLine': e.key,
           'Quantity': e.value.fold<double>(0, (s, p) => s + p.qty),
           'WarehouseCode': destination.warehouseCode,
-          ...await _d.details(e.value, to: destination),
+          ...await _d.details(e.value,
+              itemCode: po.lines.firstWhere((l) => l.lineNum == e.key).itemCode, to: destination),
         },
     ];
     final res = await _d.sl.post('PurchaseDeliveryNotes', {
@@ -583,8 +648,12 @@ class _PickLists {
             if (b['BatchNumber'] case final String no) no,
         ],
         serials: [
+          // Service Layer may give an unset number as "" rather than null.
           for (final s in _list(l['SerialNumbers']))
-            if ((s['InternalSerialNumber'] ?? s['ManufacturerSerialNumber']) case final String v) v,
+            ?[s['InternalSerialNumber'], s['ManufacturerSerialNumber']]
+                .whereType<String>()
+                .where((v) => v.trim().isNotEmpty)
+                .firstOrNull,
         ],
         pickedByBin: byBin,
         batchesByBin: batchesByBin,
@@ -646,6 +715,8 @@ class SlPickListRepository implements PickListRepository {
     final rawLines = {for (final l in _list(raw['PickListsLines'])) _int(l['LineNumber']): l};
     // Batches picked per base document line: `objType:docEntry` -> line -> parts.
     final baseBatches = <String, Map<int, List<PickPart>>>{};
+    // System numbers of the picked serials per item, for the base document too.
+    final serialSys = <String, Map<String, int>>{};
     final lines = <Json>[];
     // A scanned batch SAP does not hold for the item is named here, before
     // anything is sent: SAP itself only says "Batch/serial number selected
@@ -705,11 +776,14 @@ class SlPickListRepository implements PickListRepository {
         baseBatches
             .putIfAbsent('${rl['BaseObjectType']}:${rl['OrderEntry']}', () => {})
             .putIfAbsent(_int(rl['OrderRowID']), () => [])
-            .addAll(parts.where((p) => p.batch != null));
+            .addAll(parts.where((p) => p.batch != null || p.serial != null));
       }
-      lines.add(pickListLine(pick.lineNum, pick.pickedQty, parts, binManaged: md.binManaged(pl.warehouseCode)));
+      final sys = await _d.sysNumbers(line.itemCode, [for (final p in parts) ?p.serial]);
+      if (sys.isNotEmpty) serialSys[line.itemCode] = sys;
+      lines.add(pickListLine(pick.lineNum, pick.pickedQty, parts,
+          binManaged: md.binManaged(pl.warehouseCode), sysNumbers: sys));
     }
-    await _allocateOnBase(bases, baseBatches);
+    await _allocateOnBase(bases, baseBatches, serialSys);
     if (kDebugMode) debugPrint('MWMDBG PATCH PickLists($absEntry) ${jsonEncode({'PickListsLines': lines})}');
     try {
       // Every line is sent, so replacing collections drops no line; without
@@ -723,8 +797,8 @@ class SlPickListRepository implements PickListRepository {
     return _d.record(SapObject.pickList, absEntry, [for (final p in picks) p.pickedQty], pl.customer.name, user);
   }
 
-  /// SAP accepts a picked batch only when the base document line (sales
-  /// order or reserve invoice) holds it as a batch allocation; otherwise the
+  /// SAP accepts a picked batch or serial only when the base document line
+  /// (sales order or reserve invoice) holds it as an allocation; otherwise the
   /// pick list update fails with -4014 "Cannot add row without complete
   /// selection of batch/serial numbers". The old CIT_EWS server therefore
   /// added the picked batches to the base line before updating the pick list
@@ -732,7 +806,8 @@ class SlPickListRepository implements PickListRepository {
   /// base document is sent (see [baseDocumentLines]) with its batches and
   /// their bins in full, and the collections are replaced, so a re-save
   /// does not append the same batch twice.
-  Future<void> _allocateOnBase(Map<String, Json> bases, Map<String, Map<int, List<PickPart>>> picked) async {
+  Future<void> _allocateOnBase(Map<String, Json> bases, Map<String, Map<int, List<PickPart>>> picked,
+      Map<String, Map<String, int>> serialSys) async {
     final md = await _d.session.master;
     for (final MapEntry(key: key, value: byLine) in picked.entries) {
       final doc = bases[key];
@@ -741,9 +816,10 @@ class SlPickListRepository implements PickListRepository {
         _list(doc['DocumentLines']),
         byLine,
         binManaged: md.binManaged,
-        binStock: (item, whs, batch) async => [
+        sysNumbers: serialSys,
+        binStock: (item, whs, lot) async => [
           for (final r in await _d.inventory.stockRows(item: item, whs: whs))
-            if (r.batch == batch)
+            if (r.batch == lot || r.serial == lot)
               if (md.binAbsByCode[r.binCode] case final abs?) (binAbs: abs, qty: r.quantity),
         ],
       );
@@ -793,7 +869,11 @@ class SlDeliveryRepository implements DeliveryRepository {
         if (_list(l['SerialNumbers']).isNotEmpty)
           'SerialNumbers': [
             for (final s in _list(l['SerialNumbers']))
-              {'InternalSerialNumber': s['InternalSerialNumber'], 'Quantity': 1},
+              {
+                'SystemSerialNumber': ?s['SystemSerialNumber'],
+                'InternalSerialNumber': s['InternalSerialNumber'],
+                'Quantity': 1,
+              },
           ],
         if (_list(l['DocumentLinesBinAllocations']).isNotEmpty)
           'DocumentLinesBinAllocations': [
@@ -923,7 +1003,7 @@ class SlTransferRequestRepository implements TransferRequestRepository {
         'BaseType': 'InventoryTransferRequest',
         'BaseEntry': docEntry,
         'BaseLine': input.lineNum,
-        ...await _d.details(parts, from: from, to: to, transfer: true),
+        ...await _d.details(parts, itemCode: line.itemCode, from: from, to: to, transfer: true),
       });
     }
     final res = await _d.sl.post('StockTransfers', {
@@ -1126,20 +1206,20 @@ class SlTransactionRepository implements TransactionRepository {
             'ItemCode': l.item.code,
             'Quantity': l.quantity,
             'WarehouseCode': to!.warehouseCode,
-            ...await _d.details(parts, to: to),
+            ...await _d.details(parts, itemCode: l.item.code, to: to),
           },
         TxKind.goodsIssue => {
             'ItemCode': l.item.code,
             'Quantity': l.quantity,
             'WarehouseCode': from!.warehouseCode,
-            ...await _d.details(parts, from: from),
+            ...await _d.details(parts, itemCode: l.item.code, from: from),
           },
         TxKind.stockTransfer => {
             'ItemCode': l.item.code,
             'Quantity': l.quantity,
             'FromWarehouseCode': from!.warehouseCode,
             'WarehouseCode': to!.warehouseCode,
-            ...await _d.details(parts, from: from, to: to, transfer: true),
+            ...await _d.details(parts, itemCode: l.item.code, from: from, to: to, transfer: true),
           },
         TxKind.transferRequest => throw UnsupportedError('Transfer requests are created via TransferRequestRepository'),
       });

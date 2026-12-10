@@ -43,6 +43,14 @@ abstract final class SlQueries {
     'SELECT N."ItemCode", N."DistNumber" FROM OSRN N WHERE N."DistNumber" = :serial',
   );
 
+  /// Serial numbers of one item with their system number (OSRN.SysNumber,
+  /// Service Layer's `SystemSerialNumber`). Param: `item`.
+  static const serialNumbers = SlQuery(
+    'MWM_SERIAL_SYS_V1',
+    'CIT MWM serial system numbers',
+    'SELECT N."DistNumber", N."SysNumber" FROM OSRN N WHERE N."ItemCode" = :item',
+  );
+
   /// Distinct items per bin. Param: `whs`.
   static const binItems = SlQuery(
     'MWM_BIN_ITEMS_V1',
@@ -80,5 +88,5 @@ abstract final class SlQueries {
       'INNER JOIN OSRN N ON N."ItemCode" = T."ItemCode" AND N."SysNumber" = T."SysNumber" '
       'WHERE T."Quantity" > 0 AND T."ItemCode" LIKE :item AND T."WhsCode" LIKE :whs';
 
-  static const all = [stock, lots, serial, binItems, onHand];
+  static const all = [stock, lots, serial, serialNumbers, binItems, onHand];
 }

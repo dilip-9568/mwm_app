@@ -167,6 +167,82 @@ void main() {
       });
     });
 
+    test('a picked serial is allocated on the order line with its system number and bin', () async {
+      // Device case: X00640 (SysNumber 3) of 1010ABC-0638 picked in MGS10102A
+      // (AbsEntry 397) on pick list 16. Without it on SO 11 SAP refused the
+      // pick list with -4014 "Cannot add row without complete selection".
+      final out = await baseDocumentLines(
+        [
+          {
+            'LineNum': 0,
+            'ItemCode': '1010ABC-0638',
+            'WarehouseCode': 'MGS',
+            'Quantity': 2.0,
+            'BatchNumbers': const <Json>[],
+            'DocumentLinesBinAllocations': const <Json>[],
+            'SerialNumbers': const <Json>[],
+          },
+        ],
+        {
+          0: [(binAbs: 397, batch: null, serial: 'X00640', qty: 1)],
+        },
+        binManaged: (_) => true,
+        binStock: binStock,
+        sysNumbers: const {
+          '1010ABC-0638': {'X00640': 3},
+        },
+      );
+      expect(jsonDecode(jsonEncode({'DocumentLines': out})), {
+        'DocumentLines': [
+          {
+            'LineNum': 0,
+            'ItemCode': '1010ABC-0638',
+            'WarehouseCode': 'MGS',
+            'Quantity': 2.0,
+            'SerialNumbers': [
+              {'SystemSerialNumber': 3, 'InternalSerialNumber': 'X00640', 'Quantity': 1},
+            ],
+            'DocumentLinesBinAllocations': [
+              {
+                'BinAbsEntry': 397,
+                'Quantity': 1.0,
+                'AllowNegativeQuantity': 'tNO',
+                'SerialAndBatchNumbersBaseLine': 0,
+                'BaseLineNumber': 0,
+              },
+            ],
+          },
+        ],
+      });
+
+      // Saved again: the order already holds it, so nothing is sent.
+      final again = await baseDocumentLines(
+        [
+          {
+            'LineNum': 0,
+            'ItemCode': '1010ABC-0638',
+            'WarehouseCode': 'MGS',
+            'Quantity': 2.0,
+            'SerialNumbers': [
+              {'SystemSerialNumber': 3, 'InternalSerialNumber': 'X00640', 'Quantity': 1.0},
+            ],
+            'DocumentLinesBinAllocations': [
+              {'BinAbsEntry': 397, 'Quantity': 1.0, 'SerialAndBatchNumbersBaseLine': 0},
+            ],
+          },
+        ],
+        {
+          0: [(binAbs: 397, batch: null, serial: 'X00640', qty: 1)],
+        },
+        binManaged: (_) => true,
+        binStock: binStock,
+        sysNumbers: const {
+          '1010ABC-0638': {'X00640': 3},
+        },
+      );
+      expect(again, isNull);
+    });
+
     test('nothing is sent when the order already holds the picked batches and bins', () async {
       final out = await baseDocumentLines(
         [
@@ -210,6 +286,37 @@ void main() {
     expect(line['DocumentLinesBinAllocations'], isEmpty);
     expect(line['BatchNumbers'], isEmpty);
     expect(line['SerialNumbers'], isEmpty);
+  });
+
+  test('a picked serial goes with its system number and points its bin row at it', () {
+    // Device case: 2401010ABC-0638 · 21 X00640 scanned in MGS10102A. With
+    // only InternalSerialNumber SAP refused it with 1980000073 'Serial
+    // number "" of item "1010ABC-0638" does not exist in bin location'.
+    final line = pickListLine(
+      0,
+      1,
+      [(binAbs: 412, batch: null, serial: 'X00640', qty: 1)],
+      binManaged: true,
+      sysNumbers: const {'X00640': 7},
+    );
+
+    expect(line['SerialNumbers'], [
+      {'SystemSerialNumber': 7, 'InternalSerialNumber': 'X00640', 'Quantity': 1, 'BaseLineNumber': 0},
+    ]);
+    expect(line['BatchNumbers'], isEmpty);
+    expect(line['DocumentLinesBinAllocations'], [
+      {
+        'BinAbsEntry': 412,
+        'Quantity': 1.0,
+        'SerialAndBatchNumbersBaseLine': 0,
+        'AllowNegativeQuantity': 'tNO',
+        'BaseLineNumber': 0,
+      },
+    ]);
+  });
+
+  test('a new serial (receipt) has no system number yet', () {
+    expect(serialRow('NEW1', const {}), {'InternalSerialNumber': 'NEW1', 'Quantity': 1});
   });
 
   group('scanned batches SAP does not hold', () {
