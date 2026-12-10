@@ -1249,6 +1249,21 @@ class AppLocalizationsEn extends AppLocalizations {
   String get postedTitle => 'Posted successfully';
 
   @override
+  String postedDeliveryMessage(String number) {
+    return 'Delivery note No $number successfully created';
+  }
+
+  @override
+  String postedPickListMessage(String number) {
+    return 'Pick list No $number successfully saved';
+  }
+
+  @override
+  String postedDocMessage(String document, String number) {
+    return '$document No $number successfully created';
+  }
+
+  @override
   String get postedBy => 'User';
 
   @override

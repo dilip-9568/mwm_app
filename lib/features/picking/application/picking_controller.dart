@@ -178,9 +178,14 @@ class PickingController extends AsyncNotifier<PickingState> {
   /// in a bin that has enough stays as fast as before.
   final _stock = <String, double>{};
 
+  /// Batches SAP holds per item in the pick list's warehouse (any bin),
+  /// looked up again when a scanned batch is not among them.
+  final _batchesInSap = <String, Set<String>>{};
+
   @override
   Future<PickingState> build() async {
     _stock.clear();
+    _batchesInSap.clear();
     final pl = await ref.read(pickListRepositoryProvider).pickList(absEntry);
     final items = await ref.read(itemCatalogProvider.future);
     return PickingState(
@@ -213,6 +218,19 @@ class PickingController extends AsyncNotifier<PickingState> {
   double _takenFrom(String itemCode, String bin) => _s.pickList.lines
       .where((l) => l.itemCode == itemCode)
       .fold(0.0, (s, l) => s + (_s.pickedByBin[l.lineNum]?[bin] ?? 0));
+
+  /// Whether SAP holds [batch] of [itemCode] in the pick list's warehouse,
+  /// in any bin: SAP refuses to save a batch it does not hold (480000112).
+  Future<bool> _batchInSap(String itemCode, String batch) async {
+    if (_batchesInSap[itemCode]?.contains(batch) ?? false) return true;
+    final whs = _s.pickList.warehouseCode;
+    final known = {
+      for (final r in await ref.read(inventoryRepositoryProvider).stockForItem(itemCode))
+        if (r.warehouseCode == whs && r.quantity > 0) ?r.batch,
+    };
+    _batchesInSap[itemCode] = known;
+    return known.contains(batch);
+  }
 
   /// Checks right at the scan, not at save, that [bin] holds enough of
   /// [line]'s item for what this list takes from it plus [extra]. Only the
@@ -362,9 +380,15 @@ class PickingController extends AsyncNotifier<PickingState> {
     if (!_s.binConfirmed && bin.isEmpty) {
       return _say(ScanTone.warning, NoticeCode.rowLocationMissing, {'item': item.code});
     }
-    // Any batch of the item may be picked (as in the old app); the one
-    // scanned is the one saved.
+    // Any batch of the item may be picked (as in the old app), in any bin;
+    // the one scanned is the one saved, so SAP must hold it in the warehouse.
     final batch = item.isBatch ? res.batch : null;
+    if (batch != null && !await _batchInSap(item.code, batch)) {
+      if (!ref.mounted) return ScanTone.error;
+      return _say(ScanTone.error, NoticeCode.notInStock,
+          {'item': '${item.code} · $batch', 'location': bin.isEmpty ? _s.pickList.warehouseCode : bin});
+    }
+    if (!ref.mounted) return ScanTone.error;
 
     final open = line.requiredQty - _s.pickedOf(line.lineNum);
     if (item.isSerial) {

@@ -1252,6 +1252,21 @@ class AppLocalizationsDe extends AppLocalizations {
   String get postedTitle => 'Erfolgreich gebucht';
 
   @override
+  String postedDeliveryMessage(String number) {
+    return 'Lieferschein Nr. $number erfolgreich erstellt';
+  }
+
+  @override
+  String postedPickListMessage(String number) {
+    return 'Pickliste Nr. $number erfolgreich gespeichert';
+  }
+
+  @override
+  String postedDocMessage(String document, String number) {
+    return '$document Nr. $number erfolgreich erstellt';
+  }
+
+  @override
   String get postedBy => 'Benutzer';
 
   @override

@@ -120,4 +120,16 @@ void main() {
     await _postFromReview(tester);
     expect(find.text('workflow'), findsOneWidget);
   });
+
+  testWidgets('the saved pick list number is shown for a few seconds', (tester) async {
+    await _postFromReview(tester, returnTo: '/list');
+    expect(find.text('Pick list No 7 successfully saved'), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 4));
+    expect(find.text('Pick list No 7 successfully saved'), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(find.text('Pick list No 7 successfully saved'), findsNothing);
+  });
 }

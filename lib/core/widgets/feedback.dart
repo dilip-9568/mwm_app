@@ -69,7 +69,13 @@ class ErrorState extends StatelessWidget {
       );
 }
 
-void showToast(BuildContext context, String message, {Tone tone = Tone.neutral, IconData? icon}) {
+void showToast(
+  BuildContext context,
+  String message, {
+  Tone tone = Tone.neutral,
+  IconData? icon,
+  Duration duration = const Duration(milliseconds: 2600),
+}) {
   final p = context.palette;
   final color = switch (tone) {
     Tone.success => p.success,
@@ -80,7 +86,7 @@ void showToast(BuildContext context, String message, {Tone tone = Tone.neutral, 
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(
-      duration: const Duration(milliseconds: 2600),
+      duration: duration,
       content: Row(
         children: [
           Icon(

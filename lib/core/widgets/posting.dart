@@ -247,12 +247,20 @@ class _TransactionReviewPageState extends State<TransactionReviewPage> {
       final result = await widget.onPost();
       if (!mounted) return;
       unawaited(feedback.signal(FeedbackSignal.success));
-      // The toast lives on the app-wide messenger, so it survives the navigation.
+      // The toast lives on the app-wide messenger, so it survives the
+      // navigation; it stays a few seconds so the number can be read (the
+      // old app's "Everything done: <number>").
+      final number = '${result.docNum}';
       showToast(
         context,
-        '${l.postedTitle} · ${Fmt.doc(result.object, result.docNum)}',
+        switch (result.object) {
+          SapObject.delivery => l.postedDeliveryMessage(number),
+          SapObject.pickList => l.postedPickListMessage(number),
+          final other => l.postedDocMessage(other.label(l), number),
+        },
         tone: Tone.success,
         icon: Icons.check_circle_rounded,
+        duration: const Duration(seconds: 5),
       );
       final returnTo = widget.returnTo;
       final workflow = _WorkflowRoute.of(context);

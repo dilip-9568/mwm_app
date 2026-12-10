@@ -1220,6 +1220,21 @@ class AppLocalizationsHu extends AppLocalizations {
   String get postedTitle => 'Sikeres könyvelés';
 
   @override
+  String postedDeliveryMessage(String number) {
+    return 'A(z) $number. sz. szállítólevél sikeresen létrehozva';
+  }
+
+  @override
+  String postedPickListMessage(String number) {
+    return 'A(z) $number. sz. szedési lista sikeresen mentve';
+  }
+
+  @override
+  String postedDocMessage(String document, String number) {
+    return '$document $number. sz. sikeresen létrehozva';
+  }
+
+  @override
   String get postedBy => 'Felhasználó';
 
   @override

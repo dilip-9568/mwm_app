@@ -2182,6 +2182,24 @@ abstract class AppLocalizations {
   /// **'Posted successfully'**
   String get postedTitle;
 
+  /// No description provided for @postedDeliveryMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Delivery note No {number} successfully created'**
+  String postedDeliveryMessage(String number);
+
+  /// No description provided for @postedPickListMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick list No {number} successfully saved'**
+  String postedPickListMessage(String number);
+
+  /// No description provided for @postedDocMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'{document} No {number} successfully created'**
+  String postedDocMessage(String document, String number);
+
   /// No description provided for @postedBy.
   ///
   /// In en, this message translates to:

@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mwm_app/shared/repositories/service_layer/service_layer_client.dart';
+import 'package:mwm_app/shared/models/documents.dart';
+import 'package:mwm_app/shared/repositories/document_repositories.dart';
 import 'package:mwm_app/shared/repositories/service_layer/sl_document_repositories.dart';
 
 void main() {
@@ -208,5 +210,46 @@ void main() {
     expect(line['DocumentLinesBinAllocations'], isEmpty);
     expect(line['BatchNumbers'], isEmpty);
     expect(line['SerialNumbers'], isEmpty);
+  });
+
+  group('scanned batches SAP does not hold', () {
+    final pl = PickList(
+      absEntry: 8,
+      salesOrderNum: 4,
+      customer: const BusinessPartner(cardCode: 'C1', name: 'Customer', city: ''),
+      shipTo: '',
+      pickDate: DateTime(2026),
+      warehouseCode: 'MGS',
+      lines: const [PickLine(lineNum: 2, itemCode: '02HXX000R2-0518', binCode: 'MGS10802A', requiredQty: 10)],
+    );
+    const known = {
+      '02HXX000R2-0518': {'6900000010'},
+    };
+
+    test('are named with item, batch, quantity and bin (pick list 8)', () {
+      final message = unknownBatchesMessage(pl, const [
+        PickInput(lineNum: 2, pickedQty: 5, binCode: 'MGS10802B', batchesByBin: {
+          'MGS10802A': {'6900000010': 3},
+          'MGS10802B': {'6900000005': 1, '6900000004': 1},
+        }),
+      ], known);
+
+      expect(message, contains('These batches are not in SAP'));
+      expect(message, contains('Batch 6900000005 · Qty 1 · Bin MGS10802B'));
+      expect(message, contains('Batch 6900000004 · Qty 1 · Bin MGS10802B'));
+      expect(message, isNot(contains('6900000010')));
+      expect(message, contains('Nothing was saved.'));
+    });
+
+    test('none when every scanned batch is in SAP', () {
+      expect(
+        unknownBatchesMessage(pl, const [
+          PickInput(lineNum: 2, pickedQty: 3, binCode: 'MGS10802A', batchesByBin: {
+            'MGS10802A': {'6900000010': 3},
+          }),
+        ], known),
+        isNull,
+      );
+    });
   });
 }

@@ -7,6 +7,7 @@ import 'package:mwm_app/shared/models/documents.dart';
 import 'package:mwm_app/shared/models/item.dart';
 import 'package:mwm_app/shared/models/location.dart';
 import 'package:mwm_app/shared/models/scan_resolution.dart';
+import 'package:mwm_app/shared/models/stock.dart';
 import 'package:mwm_app/shared/models/transaction.dart';
 import 'package:mwm_app/shared/repositories/document_repositories.dart';
 import 'package:mwm_app/shared/repositories/inventory_repository.dart';
@@ -51,6 +52,24 @@ class _Scans implements InventoryRepository {
   /// On-hand per "item|bin" (or "item|bin|batch"); a bin not listed holds plenty.
   final stock = <String, double>{};
   int lookups = 0;
+
+  /// Batches SAP holds per item in warehouse MGS (any bin).
+  final sapBatches = <String, Set<String>>{
+    'A': {'X1', 'X2', 'X7'},
+    '02HXX000R2-0518': {'6900000004', '6900000005', '6900000008', '6900000010'},
+  };
+  int stockLookups = 0;
+
+  @override
+  Future<List<StockRecord>> stockForItem(String itemCode) async {
+    stockLookups++;
+    return [
+      for (final b in sapBatches[itemCode] ?? const <String>{})
+        StockRecord(itemCode: itemCode, warehouseCode: 'MGS', binCode: 'MGS9099', quantity: 5, batch: b),
+      // Another warehouse does not count for a pick list of MGS.
+      StockRecord(itemCode: itemCode, warehouseCode: 'OTH', binCode: 'OTHER1', quantity: 5, batch: 'ELSEWHERE'),
+    ];
+  }
 
   @override
   Future<double> available(String itemCode, LocationRef location, {String? batch, String? serial}) async {
@@ -622,6 +641,62 @@ void main() {
 
       expect(state().sourceBin, isNull);
       expect(state().locked, isFalse);
+    });
+  });
+
+  group('a scanned batch SAP does not hold', () {
+    test('is refused at the scan with the not-in-stock message', () async {
+      final c = await open();
+      await c.handleScan('MGS9099');
+
+      expect(await c.handleScan('A/X9'), ScanTone.error);
+      expect(state().notice?.code, NoticeCode.notInStock);
+      expect(state().notice?.args, {'item': 'A · X9', 'location': 'MGS9099'});
+      expect(state().pickedOf(0), 0);
+    });
+
+    test('in another warehouse only is refused too', () async {
+      final c = await open();
+      await c.handleScan('MGS9099');
+
+      expect(await c.handleScan('A/ELSEWHERE'), ScanTone.error);
+      expect(state().notice?.code, NoticeCode.notInStock);
+    });
+
+    test('any batch SAP holds is picked, in any bin', () async {
+      final c = await open();
+      await c.handleScan('MGS0202C');
+
+      expect(await c.handleScan('A/X7'), ScanTone.success);
+      expect(state().pickedBatches(0), {
+        'MGS0202C': {'X7': 1},
+      });
+    });
+
+    test('is looked up again, so a batch received meanwhile is accepted', () async {
+      final c = await open();
+      await c.handleScan('MGS9099');
+      expect(await c.handleScan('A/X9'), ScanTone.error);
+
+      inv.sapBatches['A']!.add('X9');
+      expect(await c.handleScan('A/X9'), ScanTone.success);
+    });
+
+    test('known batches are looked up once per item', () async {
+      final c = await open();
+      await c.handleScan('MGS9099');
+      await scanTimes(c, 'A/X1', 3);
+      await c.handleScan('A/X2');
+
+      expect(inv.stockLookups, 1);
+    });
+
+    test('an item scanned without a batch is not checked', () async {
+      final c = await open();
+      await c.handleScan('MGS9099');
+
+      expect(await c.handleScan('A'), ScanTone.success);
+      expect(inv.stockLookups, 0);
     });
   });
 }
