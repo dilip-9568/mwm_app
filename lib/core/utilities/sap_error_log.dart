@@ -5,7 +5,9 @@ import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 /// Keeps every failed Service Layer call in a plain-text file on the device,
-/// one file per day (`sap-errors-YYYY-MM-DD.log`), in every build mode.
+/// one file per day (`sap-errors-YYYY-MM-DD.log`), in every build mode, and
+/// every successful write (POST/PATCH/DELETE) in `sap-success-YYYY-MM-DD.log`
+/// next to it, with the request sent and the reply.
 ///
 /// On Android the files go to the public `Download/CIT MWM` folder, so any
 /// file manager on the phone opens them (Android 11+ lets an app create
@@ -80,13 +82,27 @@ abstract final class SapErrorLog {
     int? code,
     String? request,
     String? reply,
-  }) {
+  }) =>
+      _record('sap-errors', method, target, message, status, code, request, reply);
+
+  /// Records one successful write; [request] must not hold a password.
+  static void success({
+    required String method,
+    required String target,
+    required int status,
+    String? request,
+    String? reply,
+  }) =>
+      _record('sap-success', method, target, null, status, null, request, reply);
+
+  static void _record(String prefix, String method, String target, String? message, int? status, int? code,
+      String? request, String? reply) {
     final now = DateTime.now();
     final entry = StringBuffer()
       ..writeln('==== ${_stamp(now)} ====')
       ..writeln('$method ${target.isEmpty ? '/' : target} -> '
-          '${status == null ? 'not reached' : 'HTTP $status'}${code == null ? '' : ', SAP $code'}')
-      ..writeln(message);
+          '${status == null ? 'not reached' : 'HTTP $status'}${code == null ? '' : ', SAP $code'}');
+    if (message != null) entry.writeln(message);
     if (request != null && request.isNotEmpty) entry.writeln('request: ${_cap(request)}');
     if (reply != null && reply.trim().isNotEmpty) entry.writeln('reply: ${_cap(reply.trim())}');
     entry.writeln();
@@ -95,18 +111,18 @@ abstract final class SapErrorLog {
     if (kDebugMode) debugPrint(text);
     final dir = _dir;
     if (dir == null) return;
-    final day = _stamp(now).substring(0, 10);
+    final day = '$prefix-${_stamp(now).substring(0, 10)}';
     _writes = _writes
         .then((_) => _append(dir, day, text))
         .then<void>((_) {}, onError: (Object e) => debugPrint('SAP error log write failed: $e'));
   }
 
-  /// Appends [text] to [day]'s file, moving on to `… (2).log`, `… (3).log`
-  /// when a file cannot be written.
+  /// Appends [text] to the file named [day] (`sap-errors-YYYY-MM-DD`),
+  /// moving on to `… (2).log`, `… (3).log` when a file cannot be written.
   static Future<void> _append(Directory dir, String day, String text) async {
     for (var attempt = 0; ; attempt++) {
       final n = _fileSuffix[day] ?? 1;
-      final file = File('${dir.path}/sap-errors-$day${n == 1 ? '' : ' ($n)'}.log');
+      final file = File('${dir.path}/$day${n == 1 ? '' : ' ($n)'}.log');
       try {
         await file.writeAsString(text, mode: FileMode.append, flush: true);
         return;

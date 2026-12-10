@@ -35,7 +35,7 @@ class _WorkflowPageState extends ConsumerState<_WorkflowPage> {
           onPost: () async {
             // Longer than the confirmation dialog's exit animation, as a real
             // post is. Only then is the review itself the route on top, which
-            // `go(returnTo)` animates out (and rebuilds) instead of dropping.
+            // the navigation animates out (and rebuilds) instead of dropping.
             await Future<void>.delayed(const Duration(seconds: 1));
             return PostingResult(
               object: SapObject.pickList,
@@ -66,7 +66,7 @@ Future<void> _postFromReview(WidgetTester tester, {String? returnTo}) async {
       GoRoute(
         path: '/list',
         builder: (context, _) =>
-            Scaffold(body: TextButton(onPressed: () => context.push('/list/1'), child: const Text('document'))),
+            Scaffold(appBar: AppBar(), body: TextButton(onPressed: () => context.push('/list/1'), child: const Text('document'))),
         routes: [GoRoute(path: ':id', builder: (_, _) => _WorkflowPage(returnTo: returnTo))],
       ),
     ],
@@ -105,10 +105,15 @@ Future<void> _postFromReview(WidgetTester tester, {String? returnTo}) async {
 }
 
 void main() {
-  testWidgets('posting with returnTo goes to that list screen without an error page', (tester) async {
+  testWidgets('posting with returnTo goes back to the list, keeping the dashboard below it', (tester) async {
     await _postFromReview(tester, returnTo: '/list');
     expect(find.text('document'), findsOneWidget);
     expect(find.text('workflow'), findsNothing);
+
+    // The list was not rebuilt as the only page: back still reaches the dashboard.
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('dashboard'), findsOneWidget);
   });
 
   testWidgets('posting without returnTo closes the review back to the workflow page', (tester) async {

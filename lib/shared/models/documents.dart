@@ -121,8 +121,10 @@ class PickLine {
     required this.binCode,
     required this.requiredQty,
     this.pickedQty = 0,
-    this.batch,
+    this.batches = const [],
     this.serials = const [],
+    this.pickedByBin = const {},
+    this.batchesByBin = const {},
   });
 
   final int lineNum;
@@ -130,8 +132,18 @@ class PickLine {
   final String binCode;
   final double requiredQty;
   final double pickedQty;
-  final String? batch;
+
+  /// Every batch saved on the line; a line may be picked from several.
+  final List<String> batches;
   final List<String> serials;
+
+  /// Quantity saved on the pick list per bin (e.g. 4 + 4 + 2 from three
+  /// bins); empty when the warehouse has no bins or nothing is picked.
+  final Map<String, double> pickedByBin;
+
+  /// Batches saved on the pick list per bin: bin -> batch -> quantity. In a
+  /// warehouse without bins the warehouse code stands for the bin.
+  final Map<String, Map<String, double>> batchesByBin;
 
   bool get isComplete => pickedQty >= requiredQty;
 
@@ -141,8 +153,10 @@ class PickLine {
         binCode: binCode ?? this.binCode,
         requiredQty: requiredQty,
         pickedQty: pickedQty ?? this.pickedQty,
-        batch: batch,
+        batches: batches,
         serials: serials ?? this.serials,
+        pickedByBin: pickedByBin,
+        batchesByBin: batchesByBin,
       );
 }
 

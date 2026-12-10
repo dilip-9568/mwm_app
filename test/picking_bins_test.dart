@@ -14,12 +14,15 @@ import 'package:mwm_app/shared/repositories/providers.dart';
 import 'package:mwm_app/shared/state/data_providers.dart';
 import 'package:mwm_app/shared/state/settings_controller.dart';
 
-const _itemA = Item(code: 'A', description: 'Item A', group: '', uom: 'Kg', gtin: '');
+const _itemA = Item(code: 'A', description: 'Item A', group: '', uom: 'Kg', gtin: '', management: ItemManagement.batch);
 const _itemB = Item(code: 'B', description: 'Item B', group: '', uom: 'Kg', gtin: '');
 const _itemC = Item(code: 'C', description: 'Item C', group: '', uom: 'Kg', gtin: '');
+const _itemR = Item(
+    code: '02HXX000R2-0518', description: 'Item R2', group: '', uom: 'Kg', gtin: '', management: ItemManagement.batch);
+const _items = {'A': _itemA, 'B': _itemB, 'C': _itemC, '02HXX000R2-0518': _itemR};
 
 /// Bins are codes starting with "MGS" (OTHER… is another warehouse);
-/// anything else is the item of that code.
+/// anything else is the item of that code, "A/X1" being item A of batch X1.
 class _Scans implements InventoryRepository {
   @override
   Future<ScanResolution> resolve(String raw, BarcodeParser parser) async {
@@ -31,7 +34,28 @@ class _Scans implements InventoryRepository {
         bin: BinLocation(code: raw, warehouseCode: raw.startsWith('MGS') ? 'MGS' : 'OTH', zone: ''),
       );
     }
-    return ScanResolution(parsed: parsed, target: ScanTarget.item, item: {'A': _itemA, 'B': _itemB, 'C': _itemC}[raw]);
+    final [code, ...batch] = raw.split('/');
+    return ScanResolution(
+      parsed: ParsedBarcode(
+        raw: raw,
+        normalized: raw,
+        format: BarcodeFormat.plain,
+        symbology: '',
+        elements: [for (final b in batch) Gs1Element('10', b)],
+      ),
+      target: ScanTarget.item,
+      item: _items[code],
+    );
+  }
+
+  /// On-hand per "item|bin" (or "item|bin|batch"); a bin not listed holds plenty.
+  final stock = <String, double>{};
+  int lookups = 0;
+
+  @override
+  Future<double> available(String itemCode, LocationRef location, {String? batch, String? serial}) async {
+    lookups++;
+    return stock['$itemCode|${location.binCode}${batch == null ? '' : '|$batch'}'] ?? 1000;
   }
 
   @override
@@ -40,6 +64,12 @@ class _Scans implements InventoryRepository {
 
 class _PickLists implements PickListRepository {
   List<PickInput>? saved;
+  List<PickLine> lines = const [
+    PickLine(lineNum: 0, itemCode: 'A', binCode: 'MGS9099', requiredQty: 10),
+    PickLine(lineNum: 1, itemCode: 'B', binCode: 'MGS9098', requiredQty: 10),
+    // No allocation and no warehouse default bin.
+    PickLine(lineNum: 2, itemCode: 'C', binCode: '', requiredQty: 10),
+  ];
 
   @override
   Future<PickList> pickList(int absEntry) async => PickList(
@@ -49,12 +79,7 @@ class _PickLists implements PickListRepository {
         shipTo: '',
         pickDate: DateTime(2026),
         warehouseCode: 'MGS',
-        lines: const [
-          PickLine(lineNum: 0, itemCode: 'A', binCode: 'MGS9099', requiredQty: 10),
-          PickLine(lineNum: 1, itemCode: 'B', binCode: 'MGS9098', requiredQty: 10),
-          // No allocation and no warehouse default bin.
-          PickLine(lineNum: 2, itemCode: 'C', binCode: '', requiredQty: 10),
-        ],
+        lines: lines,
       );
 
   @override
@@ -70,13 +95,15 @@ class _PickLists implements PickListRepository {
 void main() {
   late ProviderContainer container;
   late _PickLists repo;
+  late _Scans inv;
 
   setUp(() {
     repo = _PickLists();
+    inv = _Scans();
     container = ProviderContainer(overrides: [
-      inventoryRepositoryProvider.overrideWithValue(_Scans()),
+      inventoryRepositoryProvider.overrideWithValue(inv),
       pickListRepositoryProvider.overrideWithValue(repo),
-      itemCatalogProvider.overrideWith((_) async => {'A': _itemA, 'B': _itemB, 'C': _itemC}),
+      itemCatalogProvider.overrideWith((_) async => _items),
       barcodeParserProvider.overrideWithValue(const BarcodeParser()),
     ]);
   });
@@ -95,6 +122,29 @@ void main() {
       await c.handleScan(code);
     }
   }
+
+  test('a line saved from three bins reopens as 4 + 4 + 2 and is not changed', () async {
+    repo.lines = const [
+      PickLine(
+        lineNum: 0,
+        itemCode: 'A',
+        binCode: 'MGS341',
+        requiredQty: 10,
+        pickedQty: 10,
+        batches: ['6900000006'],
+        pickedByBin: {'MGS341': 4, 'MGS375': 4, 'MGS400': 2},
+        batchesByBin: {
+          'MGS341': {'6900000006': 4},
+          'MGS375': {'6900000006': 4},
+          'MGS400': {'6900000006': 2},
+        },
+      ),
+    ];
+    await open();
+
+    expect(state().pickedBins(0), {'MGS341': 4, 'MGS375': 4, 'MGS400': 2});
+    expect(state().changed, isFalse);
+  });
 
   test('no line is selected when the pick list opens', () async {
     await open();
@@ -247,6 +297,20 @@ void main() {
       expect(state().current, 1);
     });
 
+    test('a fully picked line drops off the list right away', () async {
+      final c = await open();
+      expect(state().shownLines.map((l) => l.lineNum), [0, 1, 2]);
+
+      await scanTimes(c, 'A', 9);
+      expect(state().shownLines.map((l) => l.lineNum), [0, 1, 2]);
+
+      await c.handleScan('A');
+      expect(state().shownLines.map((l) => l.lineNum), [1, 2]);
+
+      c.setPicked(1, 10);
+      expect(state().shownLines.map((l) => l.lineNum), [2]);
+    });
+
     test('items of an earlier line stay on its bin once another item is scanned', () async {
       final c = await open();
       await scanTimes(c, 'A', 2);
@@ -284,5 +348,280 @@ void main() {
 
     c.setPicked(0, 4);
     expect(state().pickedBins(0), {'MGS0101B': 4.0});
+  });
+
+  group('stock in the bin is checked at the scan', () {
+    test('a bin without stock of the item is refused right away', () async {
+      inv.stock['A|MGS0101B'] = 0;
+      final c = await open();
+      await c.handleScan('MGS9099');
+      await scanTimes(c, 'A', 2);
+
+      expect(await c.handleScan('MGS0101B'), ScanTone.error);
+      expect(state().notice?.code, NoticeCode.notInStock);
+      expect(state().notice?.args, {'item': 'A', 'location': 'MGS0101B'});
+      expect(state().bins[0], 'MGS9099');
+      expect(state().pickedBins(0), {'MGS9099': 2.0});
+    });
+
+    test('lock off: items scanned first do not move to a bin without stock', () async {
+      inv.stock['A|MGS0101B'] = 0;
+      final c = await open();
+      await scanTimes(c, 'A', 3);
+
+      expect(await c.handleScan('MGS0101B'), ScanTone.error);
+      expect(state().notice?.code, NoticeCode.notInStock);
+      expect(state().pickedBins(0), {'MGS9099': 3.0});
+      expect(state().unscannedQty, 3);
+    });
+
+    test('lock off: items scanned first do not move to a bin holding fewer', () async {
+      inv.stock['A|MGS0101B'] = 2;
+      final c = await open();
+      await scanTimes(c, 'A', 3);
+
+      expect(await c.handleScan('MGS0101B'), ScanTone.error);
+      expect(state().notice?.code, NoticeCode.insufficientStock);
+      expect(state().pickedBins(0), {'MGS9099': 3.0});
+    });
+
+    test('an item scan beyond the stock of the confirmed bin is refused', () async {
+      inv.stock['A|MGS0101B'] = 2;
+      final c = await open();
+      c.select(0);
+      await c.handleScan('MGS0101B');
+      await scanTimes(c, 'A', 2);
+
+      expect(await c.handleScan('A'), ScanTone.error);
+      expect(state().notice?.code, NoticeCode.insufficientStock);
+      expect(state().notice?.args['available'], '2');
+      expect(state().pickedBins(0), {'MGS0101B': 2.0});
+    });
+
+    test("the planned bin's own scan is refused when it holds nothing", () async {
+      inv.stock['A|MGS9099'] = 0;
+      final c = await open();
+      c.select(0);
+
+      expect(await c.handleScan('MGS9099'), ScanTone.error);
+      expect(state().binConfirmed, isFalse);
+    });
+
+    test('stock of a bin is looked up once while it is enough', () async {
+      final c = await open();
+      await c.handleScan('MGS9099');
+      await scanTimes(c, 'A', 5);
+
+      expect(state().pickedOf(0), 5);
+      expect(inv.lookups, 1);
+    });
+  });
+
+  group('batches', () {
+    test('any batch may be picked on a line that already holds another', () async {
+      repo.lines = const [
+        PickLine(
+          lineNum: 0,
+          itemCode: 'A',
+          binCode: 'MGS9099',
+          requiredQty: 10,
+          pickedQty: 2,
+          batches: ['6900000006'],
+          pickedByBin: {'MGS9099': 2},
+          batchesByBin: {
+            'MGS9099': {'6900000006': 2},
+          },
+        ),
+      ];
+      final c = await open();
+      await c.handleScan('MGS9099');
+
+      expect(await c.handleScan('A/X1'), ScanTone.success);
+      expect(await c.handleScan('A/X1'), ScanTone.success);
+      expect(state().pickedBatches(0), {
+        'MGS9099': {'6900000006': 2, 'X1': 2},
+      });
+      expect(state().changed, isTrue);
+
+      await c.save();
+      expect(repo.saved!.single.batchesByBin, {
+        'MGS9099': {'6900000006': 2, 'X1': 2},
+      });
+    });
+
+    test('pick list 8: batch 6900000008 is added in MGS10802B next to the saved 6900000010', () async {
+      repo.lines = const [
+        PickLine(
+          lineNum: 1,
+          itemCode: '02HXX000R2-0518',
+          binCode: 'MGS10802B',
+          requiredQty: 10,
+          pickedQty: 3,
+          batches: ['6900000010'],
+          pickedByBin: {'MGS10802B': 3},
+          batchesByBin: {
+            'MGS10802B': {'6900000010': 3},
+          },
+        ),
+      ];
+      inv.stock['02HXX000R2-0518|MGS10802B|6900000008'] = 5;
+      final c = await open();
+      await c.handleScan('MGS10802B');
+
+      expect(await c.handleScan('02HXX000R2-0518/6900000008'), ScanTone.success);
+      expect(await c.handleScan('02HXX000R2-0518/6900000008'), ScanTone.success);
+      expect(state().pickedOf(1), 5);
+      expect(state().pickedBatches(1), {
+        'MGS10802B': {'6900000010': 3, '6900000008': 2},
+      });
+
+      await c.save();
+      expect(repo.saved!.single.pickedQty, 5);
+      expect(repo.saved!.single.byBin, {'MGS10802B': 5});
+      expect(repo.saved!.single.batchesByBin, {
+        'MGS10802B': {'6900000010': 3, '6900000008': 2},
+      });
+    });
+
+    test('only the item is checked against the bin, not the scanned batch', () async {
+      inv.stock['A|MGS9099|X7'] = 0;
+      inv.stock['A|MGS9099'] = 2;
+      final c = await open();
+      await c.handleScan('MGS9099');
+
+      expect(await c.handleScan('A/X7'), ScanTone.success);
+      expect(await c.handleScan('A/X1'), ScanTone.success);
+      // The bin holds 2 of the item: a third is refused, whatever its batch.
+      expect(await c.handleScan('A/X1'), ScanTone.error);
+      expect(state().notice?.code, NoticeCode.insufficientStock);
+      expect(state().pickedBatches(0), {
+        'MGS9099': {'X7': 1, 'X1': 1},
+      });
+    });
+
+    test('mid-line, another bin takes the next batch', () async {
+      final c = await open();
+      await c.handleScan('MGS9099');
+      await c.handleScan('A/X1');
+      await c.handleScan('MGS0202C');
+      await c.handleScan('A/X7');
+
+      expect(state().pickedBatches(0), {
+        'MGS9099': {'X1': 1},
+        'MGS0202C': {'X7': 1},
+      });
+      expect(state().pickedBins(0), {'MGS9099': 1, 'MGS0202C': 1});
+    });
+
+    test('lock off: batches scanned before a bin move with their items', () async {
+      final c = await open();
+      await c.handleScan('A/X1');
+      await c.handleScan('A/X2');
+      await c.handleScan('MGS0101B');
+
+      expect(state().pickedBatches(0), {
+        'MGS0101B': {'X1': 1, 'X2': 1},
+      });
+    });
+
+    test('lowering the quantity drops the last scanned batch first', () async {
+      final c = await open();
+      await c.handleScan('MGS9099');
+      await scanTimes(c, 'A/X1', 2);
+      await scanTimes(c, 'A/X2', 2);
+
+      c.setPicked(0, 3);
+      expect(state().pickedBatches(0), {
+        'MGS9099': {'X1': 2, 'X2': 1},
+      });
+      // Entered by hand: the extra has no batch and is filled at save.
+      c.setPicked(0, 6);
+      expect(state().pickedOf(0), 6);
+      expect(state().pickedBatches(0), {
+        'MGS9099': {'X1': 2, 'X2': 1},
+      });
+    });
+
+    test('removing a line clears its batches', () async {
+      final c = await open();
+      await c.handleScan('A/X1');
+      c.resetLine(0);
+
+      expect(state().pickedBatches(0), isEmpty);
+    });
+  });
+
+  group('bin scanned with no line selected (old app lock-on)', () {
+    test('any bin of the warehouse is locked, not refused', () async {
+      final c = await open();
+
+      expect(await c.handleScan('MGS0202C'), ScanTone.success);
+      expect(state().notice?.code, NoticeCode.sourceSet);
+      expect(state().sourceBin, 'MGS0202C');
+      expect(state().current, isNull);
+    });
+
+    test('every item scanned next is picked from the locked bin, whatever its line', () async {
+      final c = await open();
+      await c.handleScan('MGS0202C');
+
+      expect(await c.handleScan('A'), ScanTone.success);
+      expect(await c.handleScan('B'), ScanTone.success);
+      expect(state().pickedBins(0), {'MGS0202C': 1.0});
+      expect(state().pickedBins(1), {'MGS0202C': 1.0});
+      // Picked from a scanned bin: nothing waits for another bin scan.
+      expect(state().unscannedQty, 0);
+    });
+
+    test('a line without a planned bin takes the locked bin', () async {
+      final c = await open();
+      await c.handleScan('MGS0202C');
+
+      expect(await c.handleScan('C'), ScanTone.success);
+      expect(state().pickedBins(2), {'MGS0202C': 1.0});
+    });
+
+    test('the item must be in stock in the locked bin', () async {
+      inv.stock['A|MGS0202C'] = 0;
+      final c = await open();
+      await c.handleScan('MGS0202C');
+
+      expect(await c.handleScan('A'), ScanTone.error);
+      expect(state().notice?.code, NoticeCode.notInStock);
+      expect(state().pickedOf(0), 0);
+    });
+
+    test('scanning the locked bin again releases it', () async {
+      final c = await open();
+      await c.handleScan('MGS0202C');
+      await c.handleScan('A');
+
+      expect(await c.handleScan('MGS0202C'), ScanTone.info);
+      expect(state().notice?.code, NoticeCode.locationUnlocked);
+      expect(state().sourceBin, isNull);
+      // Back to the planned bin for a line not picked from the locked one.
+      await c.handleScan('B');
+      expect(state().pickedBins(1), {'MGS9098': 1.0});
+    });
+
+    test('another bin takes the place of the locked one', () async {
+      final c = await open();
+      await c.handleScan('MGS0202C');
+      await c.handleScan('A');
+      await c.handleScan('MGS0303D');
+
+      expect(state().sourceBin, 'MGS0303D');
+      await c.handleScan('A');
+      expect(state().pickedBins(0), {'MGS0202C': 1.0, 'MGS0303D': 1.0});
+    });
+
+    test('the header lock releases a locked bin', () async {
+      final c = await open();
+      await c.handleScan('MGS0202C');
+      c.toggleBinLock();
+
+      expect(state().sourceBin, isNull);
+      expect(state().locked, isFalse);
+    });
   });
 }

@@ -52,6 +52,28 @@ void main() {
     expect(jsonDecode(jsonEncode({'PickListsLines': [line0, line1]})), expected);
   });
 
+  test('pick list 8: 3 of 6900000010 and 2 of 6900000008 in MGS10802B (AbsEntry 13)', () {
+    final line = pickListLine(
+      1,
+      5,
+      [
+        (binAbs: 13, batch: '6900000010', serial: null, qty: 3),
+        (binAbs: 13, batch: '6900000008', serial: null, qty: 2),
+      ],
+      binManaged: true,
+    );
+
+    expect(line['PickedQuantity'], 5);
+    expect(line['BatchNumbers'], [
+      {'BatchNumber': '6900000010', 'Quantity': 3.0, 'BaseLineNumber': 1},
+      {'BatchNumber': '6900000008', 'Quantity': 2.0, 'BaseLineNumber': 1},
+    ]);
+    expect(line['DocumentLinesBinAllocations'], [
+      {'BinAbsEntry': 13, 'Quantity': 3.0, 'SerialAndBatchNumbersBaseLine': 0, 'AllowNegativeQuantity': 'tNO', 'BaseLineNumber': 1},
+      {'BinAbsEntry': 13, 'Quantity': 2.0, 'SerialAndBatchNumbersBaseLine': 1, 'AllowNegativeQuantity': 'tNO', 'BaseLineNumber': 1},
+    ]);
+  });
+
   test('two batches in one bin point at their own batch row', () {
     final line = pickListLine(
       0,

@@ -103,6 +103,49 @@ void main() {
     expect(text, contains('second'));
   });
 
+  test('a successful write goes to the success file; reads and Login do not', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((req) async {
+      await req.drain<void>();
+      final login = req.uri.path.endsWith('/Login');
+      req.response
+        ..statusCode = req.method == 'PATCH' ? 204 : 200
+        ..headers.contentType = ContentType.json
+        ..write(req.method == 'PATCH' ? '' : login ? '{"SessionId":"s"}' : '{"value":[]}');
+      await req.response.close();
+    });
+    final client = ServiceLayerClient(baseUrl: 'http://127.0.0.1:${server.port}/b1s/v1');
+    addTearDown(() => server.close(force: true));
+
+    await client.login(companyDb: 'SBODEMO', user: 'manager', password: 'secret');
+    await client.get('Items');
+    await client.patch('Orders(4)', {
+      'DocumentLines': [
+        {'LineNum': 0, 'Quantity': 10.0},
+      ],
+    });
+
+    await SapErrorLog.flush();
+    final file = dir.listSync().whereType<File>().single;
+    expect(file.path, matches(RegExp(r'sap-success-\d{4}-\d{2}-\d{2}\.log$')));
+    final text = file.readAsStringSync();
+    expect(text, contains('PATCH Orders(4) -> HTTP 204'));
+    expect(text, contains('request: {"DocumentLines":[{"LineNum":0,"Quantity":10.0}]}'));
+    expect(text, isNot(contains('Items')));
+    expect(text, isNot(contains('Login')));
+    expect(text, isNot(contains('secret')));
+  });
+
+  test('only calls that change data count as writes', () {
+    expect(ServiceLayerClient.isWrite('PATCH', 'Orders(4)'), isTrue);
+    expect(ServiceLayerClient.isWrite('POST', 'DeliveryNotes'), isTrue);
+    expect(ServiceLayerClient.isWrite('POST', 'CompanyService_GetAdminInfo'), isFalse);
+    expect(ServiceLayerClient.isWrite('POST', 'CompanyService_GetCompanyInfo'), isFalse);
+    expect(ServiceLayerClient.isWrite('POST', "SQLQueries('MWM_STOCK_V1')/List"), isFalse);
+    expect(ServiceLayerClient.isWrite('POST', r'$batch'), isFalse);
+    expect(ServiceLayerClient.isWrite('GET', 'Items'), isFalse);
+  });
+
   test('an unreachable server is logged', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final port = server.port;

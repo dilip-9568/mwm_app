@@ -319,6 +319,15 @@ class ServiceLayerClient {
         }
         throw error;
       }
+      if (isWrite(method, target)) {
+        SapErrorLog.success(
+          method: method,
+          target: target,
+          status: res.statusCode,
+          request: body == null ? null : contentType == null ? jsonEncode(body) : '$body',
+          reply: text,
+        );
+      }
       return _Response(
         text,
         json,
@@ -346,6 +355,18 @@ class ServiceLayerClient {
       (e.status == 401 && e.code == 301) ||
       (target.isEmpty && e.code != null) ||
       (method == 'GET' && e.status == 404 && target.startsWith('SQLQueries('));
+
+  /// Calls that change data in SAP, logged when they succeed. Reads sent as
+  /// POST (saved query lists, `$batch`, service getters such as
+  /// `CompanyService_GetAdminInfo`) and Login/Logout are left out.
+  @visibleForTesting
+  static bool isWrite(String method, String target) =>
+      method != 'GET' &&
+      target != 'Login' &&
+      target != 'Logout' &&
+      target != r'$batch' &&
+      !RegExp(r'^\w+Service_Get').hasMatch(target) &&
+      !(target.startsWith('SQLQueries(') && target.contains(')/List'));
 
   /// Writes [error] to [SapErrorLog] and returns it. The Login password is
   /// masked.

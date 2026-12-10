@@ -166,18 +166,38 @@ class _HeroMetric extends StatelessWidget {
 
 /// Opens the review [page] on top of a workflow page.
 ///
-/// Takes a finished page instead of a builder on purpose: after posting,
-/// `go(returnTo)` rebuilds this route once more while the workflow page below
-/// is already deactivated, so a builder using that page's `ref` would throw.
-Future<void> showTransactionReview(BuildContext context, TransactionReviewPage page) =>
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+/// Takes a finished page instead of a builder on purpose: after posting, the
+/// navigation rebuilds this route once more while the workflow page below is
+/// already deactivated, so a builder using that page's `ref` would throw.
+Future<void> showTransactionReview(BuildContext context, TransactionReviewPage page) {
+  final workflow = ModalRoute.of(context);
+  return Navigator.of(context).push(
+    MaterialPageRoute<void>(builder: (_) => _WorkflowRoute(route: workflow, child: page)),
+  );
+}
+
+/// Hands the review the route of the workflow page it was opened from.
+class _WorkflowRoute extends InheritedWidget {
+  const _WorkflowRoute({required this.route, required super.child});
+  final ModalRoute<Object?>? route;
+
+  static ModalRoute<Object?>? of(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_WorkflowRoute>()?.route;
+
+  @override
+  bool updateShouldNotify(_WorkflowRoute old) => old.route != route;
+}
 
 /// Generic posting preview used by every workflow.
 ///
 /// Shows the summary, validation issues and lines, then runs [onPost]
 /// behind a confirmation. On success it shows a toast naming the created
-/// document and goes to [returnTo] (the workflow's document list), or, when
-/// that is null, closes the review back to the (now cleared) workflow page.
+/// document, then:
+/// * with [returnTo] (the workflow's document list): closes the review and
+///   the workflow page, back to the list the document was opened from, so the
+///   dashboard stays below it and the back arrow keeps working. Only when
+///   nothing is below the workflow page does it `go(returnTo)` instead;
+/// * without it: closes the review back to the (now cleared) workflow page.
 class TransactionReviewPage extends StatefulWidget {
   const TransactionReviewPage({
     super.key,
@@ -235,10 +255,16 @@ class _TransactionReviewPageState extends State<TransactionReviewPage> {
         icon: Icons.check_circle_rounded,
       );
       final returnTo = widget.returnTo;
-      if (returnTo != null) {
-        context.go(returnTo);
+      final workflow = _WorkflowRoute.of(context);
+      final nav = Navigator.of(context);
+      if (returnTo == null) {
+        nav.pop();
+      } else if (workflow != null && !workflow.isFirst) {
+        nav
+          ..pop() // review
+          ..pop(); // workflow page
       } else {
-        Navigator.of(context).pop();
+        context.go(returnTo);
       }
     } on SapException catch (e) {
       unawaited(feedback.signal(FeedbackSignal.failed));

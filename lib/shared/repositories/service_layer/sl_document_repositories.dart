@@ -110,8 +110,10 @@ class _Docs {
   }
 
   /// Splits [qty] of an item at [from] into batches (first expiry first)
-  /// or serials when the caller did not choose them.
-  Future<List<_Part>> allocate(String itemCode, LocationRef from, double qty) async {
+  /// or serials when the caller did not choose them. [taken] (batch ->
+  /// quantity) is already used at [from] and is not handed out again.
+  Future<List<_Part>> allocate(String itemCode, LocationRef from, double qty,
+      {Map<String, double> taken = const {}}) async {
     final md = await session.master;
     final item = md.items[itemCode];
     if (item == null || (!item.isBatch && !item.isSerial)) return [_Part(qty)];
@@ -121,6 +123,7 @@ class _Docs {
         .toList()
       ..sort((a, b) => (a.expiry ?? DateTime(2100)).compareTo(b.expiry ?? DateTime(2100)));
     final parts = <_Part>[];
+    final used = {...taken};
     var left = qty;
     for (final r in rows) {
       if (left <= 0) break;
@@ -128,7 +131,14 @@ class _Docs {
         parts.add(_Part(1, serial: r.serial));
         left -= 1;
       } else {
-        final take = left < r.quantity ? left : r.quantity;
+        var free = r.quantity;
+        if (used[r.batch] case final u? when u > 0) {
+          final d = u < free ? u : free;
+          free -= d;
+          used[r.batch!] = u - d;
+        }
+        if (free <= 1e-9) continue;
+        final take = left < free ? left : free;
         parts.add(_Part(take, batch: r.batch));
         left -= take;
       }
@@ -345,6 +355,34 @@ String _comments(Iterable<String?> parts) {
 }
 
 double _num(Object? v) => (v as num?)?.toDouble() ?? 0;
+/// The picker-facing message for scanned batches that SAP does not hold
+/// for their item in the pick list's warehouse ([known]: item -> batches
+/// in stock there), or null when every batch is known.
+@visibleForTesting
+String? unknownBatchesMessage(PickList pl, List<PickInput> picks, Map<String, Set<String>> known) {
+  final rows = <String>[];
+  for (final pick in picks) {
+    if (pick.pickedQty <= 0) continue;
+    final line = pl.lines.where((l) => l.lineNum == pick.lineNum).firstOrNull;
+    if (line == null) continue;
+    final inStock = known[line.itemCode];
+    if (inStock == null) continue;
+    for (final MapEntry(key: bin, value: batches) in pick.batchesByBin.entries) {
+      for (final MapEntry(key: batch, value: qty) in batches.entries) {
+        if (qty > 0 && !inStock.contains(batch)) {
+          rows.add('• ${line.itemCode}\n   Batch $batch · Qty ${_qty(qty)}${bin.isEmpty || bin == pl.warehouseCode ? '' : ' · Bin $bin'}');
+        }
+      }
+    }
+  }
+  if (rows.isEmpty) return null;
+  final one = rows.length == 1;
+  return '${one ? 'This batch is' : 'These batches are'} not in SAP for ${one ? 'its' : 'their'} item '
+      '(not created, or no stock in warehouse ${pl.warehouseCode}):\n\n'
+      '${rows.join('\n')}\n\n'
+      'Remove ${one ? 'it' : 'them'} from the line and scan a batch that SAP holds. Nothing was saved.';
+}
+
 String _qty(double v) => v == v.roundToDouble() ? v.toInt().toString() : '$v';
 int _int(Object? v) => (v as num?)?.toInt() ?? 0;
 List<Json> _list(Object? v) => ((v as List?) ?? const []).cast<Json>();
@@ -506,17 +544,50 @@ class _PickLists {
       final bin = md.binManaged(whs) ? suggested ?? md.warehouses[whs]?.defaultBin ?? '' : whs;
       final picked = _num(l['PickedQuantity']);
       final released = _num(l['PreviouslyReleasedQuantity']);
+      final batchRows = _list(l['BatchNumbers']);
+      final byBin = <String, double>{};
+      final batchesByBin = <String, Map<String, double>>{};
+      void addBatch(String bin, String batch, double qty) {
+        final m = batchesByBin.putIfAbsent(bin, () => {});
+        m[batch] = (m[batch] ?? 0) + qty;
+      }
+
+      if (md.binManaged(whs)) {
+        for (final a in allocs) {
+          final code = md.binCodeByAbs[_int(a['BinAbsEntry'])];
+          final q = _num(a['Quantity']);
+          if (code == null || q <= 0) continue;
+          byBin[code] = (byBin[code] ?? 0) + q;
+          final ref = _int(a['SerialAndBatchNumbersBaseLine'] ?? -1);
+          final no = ref >= 0 && ref < batchRows.length ? batchRows[ref]['BatchNumber'] : null;
+          if (no is String) addBatch(code, no, q);
+        }
+        // Bins that do not add up to the picked quantity are not trusted.
+        if ((byBin.values.fold<double>(0, (s, q) => s + q) - picked).abs() > 1e-9) {
+          byBin.clear();
+          batchesByBin.clear();
+        }
+      } else {
+        for (final b in batchRows) {
+          if (b['BatchNumber'] case final String no) addBatch(whs, no, _num(b['Quantity']));
+        }
+      }
       lines.add(PickLine(
         lineNum: _int(l['LineNumber']),
         itemCode: '${bl['ItemCode']}',
         binCode: bin,
         requiredQty: released > 0 ? released : _num(l['ReleasedQuantity']) + picked,
         pickedQty: picked,
-        batch: _list(l['BatchNumbers']).map((b) => b['BatchNumber'] as String?).nonNulls.firstOrNull,
+        batches: [
+          for (final b in batchRows)
+            if (b['BatchNumber'] case final String no) no,
+        ],
         serials: [
           for (final s in _list(l['SerialNumbers']))
             if ((s['InternalSerialNumber'] ?? s['ManufacturerSerialNumber']) case final String v) v,
         ],
+        pickedByBin: byBin,
+        batchesByBin: batchesByBin,
       ));
     }
     final fromInvoice = first?['BaseObjectType'] == SapObject.reserveInvoice.objType ||
@@ -557,6 +628,12 @@ class SlPickListRepository implements PickListRepository {
   @override
   Future<PickList> pickList(int absEntry) async {
     final raw = await _p.raw(absEntry);
+    if (kDebugMode) {
+      for (final l in _list(raw['PickListsLines'])) {
+        debugPrint('MWMDBG PickLists($absEntry) line ${l['LineNumber']}: picked=${l['PickedQuantity']} '
+            'bins=${jsonEncode(l['DocumentLinesBinAllocations'])} batches=${jsonEncode(l['BatchNumbers'])}');
+      }
+    }
     return _p.toModel(raw, await _p.bases([raw]));
   }
 
@@ -570,6 +647,19 @@ class SlPickListRepository implements PickListRepository {
     // Batches picked per base document line: `objType:docEntry` -> line -> parts.
     final baseBatches = <String, Map<int, List<PickPart>>>{};
     final lines = <Json>[];
+    // A scanned batch SAP does not hold for the item is named here, before
+    // anything is sent: SAP itself only says "Batch/serial number selected
+    // in row 1 does not exist" (480000112).
+    final known = <String, Set<String>>{};
+    for (final pick in picks) {
+      if (pick.pickedQty <= 0 || pick.batchesByBin.values.every((m) => m.isEmpty)) continue;
+      final item = pl.lines.firstWhere((l) => l.lineNum == pick.lineNum).itemCode;
+      if (known.containsKey(item)) continue;
+      known[item] = {
+        for (final r in await _d.inventory.stockRows(item: item, whs: pl.warehouseCode)) ?r.batch,
+      };
+    }
+    if (unknownBatchesMessage(pl, picks, known) case final message?) throw SapException(message);
     for (final pick in picks) {
       final line = pl.lines.firstWhere((l) => l.lineNum == pick.lineNum);
       final perBin = pick.pickedQty <= 0
@@ -590,10 +680,18 @@ class SlPickListRepository implements PickListRepository {
       } else {
         for (final MapEntry(key: bin, value: qty) in perBin.entries) {
           if (qty <= 0) continue;
-          // A batch saved on the line earlier came from the bin SAP planned.
-          final parts = line.batch != null && bin == line.binCode
-              ? [_Part(qty, batch: line.batch)]
-              : await _d.allocate(line.itemCode, at(bin), qty);
+          // The batches the picker scanned in this bin go as they are; only
+          // a quantity beyond them gets batches from the bin's stock.
+          final scanned = pick.batchesByBin[bin] ?? const <String, double>{};
+          final parts = <_Part>[];
+          var left = qty;
+          for (final MapEntry(key: batch, value: q) in scanned.entries) {
+            if (left <= 1e-9) break;
+            final take = q < left ? q : left;
+            parts.add(_Part(take, batch: batch));
+            left -= take;
+          }
+          if (left > 1e-9) parts.addAll(await _d.allocate(line.itemCode, at(bin), left, taken: scanned));
           for (final p in parts) {
             located.add((at(bin), p));
           }
@@ -612,6 +710,7 @@ class SlPickListRepository implements PickListRepository {
       lines.add(pickListLine(pick.lineNum, pick.pickedQty, parts, binManaged: md.binManaged(pl.warehouseCode)));
     }
     await _allocateOnBase(bases, baseBatches);
+    if (kDebugMode) debugPrint('MWMDBG PATCH PickLists($absEntry) ${jsonEncode({'PickListsLines': lines})}');
     try {
       // Every line is sent, so replacing collections drops no line; without
       // it Service Layer appends to the batches/bins a line already holds
@@ -650,6 +749,7 @@ class SlPickListRepository implements PickListRepository {
       );
       if (docLines == null) continue;
       final entity = key.startsWith('${SapObject.reserveInvoice.objType}:') ? 'Invoices' : 'Orders';
+      if (kDebugMode) debugPrint('MWMDBG PATCH $entity(${key.split(':')[1]}) ${jsonEncode({'DocumentLines': docLines})}');
       await _d.sl.patch('$entity(${key.split(':')[1]})', {'DocumentLines': docLines}, replaceCollections: true);
     }
   }

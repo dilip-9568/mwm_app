@@ -76,8 +76,9 @@ class DeliveryController extends AsyncNotifier<DeliveryState> {
     if (res.serial != null && !lines.any((l) => l.serials.contains(res.serial))) {
       return _say(ScanTone.error, NoticeCode.serialNotInSource, {'serial': res.serial!, 'location': 'OPKL $absEntry'});
     }
-    if (res.batch != null && lines.every((l) => l.batch != null && l.batch != res.batch)) {
-      return _say(ScanTone.error, NoticeCode.wrongBatch, {'expected': lines.first.batch!});
+    // A line may hold several batches: any of them verifies it.
+    if (res.batch != null && lines.every((l) => l.batches.isNotEmpty && !l.batches.contains(res.batch))) {
+      return _say(ScanTone.error, NoticeCode.wrongBatch, {'expected': lines.expand((l) => l.batches).toSet().join(', ')});
     }
     final pending = lines.where((l) => !_s.verified.contains(l.lineNum)).firstOrNull;
     if (pending == null) return _say(ScanTone.info, NoticeCode.alreadyVerified, {'item': item.code});

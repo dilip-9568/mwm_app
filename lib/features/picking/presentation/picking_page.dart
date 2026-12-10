@@ -45,6 +45,15 @@ List<LineChip> _binChips(PickingState s, PickLine line) {
   ];
 }
 
+/// The batches the line was picked in, with their quantity when more than one.
+List<LineChip> _batchChips(PickingState s, PickLine line) {
+  final batches = s.batchesOf(line.lineNum);
+  return [
+    for (final e in batches.entries)
+      LineChip(icon: Icons.layers_rounded, text: batches.length == 1 ? e.key : '${e.key} · ${Fmt.qty(e.value)}'),
+  ];
+}
+
 class _PickingPageState extends ConsumerState<PickingPage> {
   final _scanKey = GlobalKey<ScanPanelState>();
 
@@ -58,7 +67,7 @@ class _PickingPageState extends ConsumerState<PickingPage> {
       title: context.l10n.changeSourceBin,
       initial: LocationRef(s.pickList.warehouseCode, s.bins[line.lineNum]),
       fixedWarehouse: s.pickList.warehouseCode,
-      highlightBins: {for (final r in stock) if (line.batch == null || r.batch == line.batch) r.binCode},
+      highlightBins: {for (final r in stock) r.binCode},
     );
     if (loc?.binCode != null) _ctrl.changeBin(line.lineNum, loc!.binCode!);
   }
@@ -117,7 +126,7 @@ class _PickingPageState extends ConsumerState<PickingPage> {
                   text: l.requiredQty(Fmt.qty(line.requiredQty)),
                   tone: s.isDone(line) ? Tone.success : Tone.warning,
                 ),
-                if (line.batch != null) LineChip(icon: Icons.layers_rounded, text: line.batch!),
+                ..._batchChips(s, line),
                 for (final serial in s.serials[line.lineNum] ?? const <String>[])
                   LineChip(icon: Icons.tag_rounded, text: serial),
               ],
@@ -158,87 +167,98 @@ class _PickingPageState extends ConsumerState<PickingPage> {
         header: s == null
             ? null
             : LocationHeader(
-                from: current == null ? null : LocationRef(s.pickList.warehouseCode, s.bins[current.lineNum]),
+                from: s.sourceBin != null
+                    ? LocationRef(s.pickList.warehouseCode, s.sourceBin)
+                    : current == null
+                        ? null
+                        : LocationRef(s.pickList.warehouseCode, s.bins[current.lineNum]),
                 usesFrom: true,
-                locked: s.locked,
+                locked: s.locked || s.sourceBin != null,
                 onPickFrom: current == null ? null : () => _changeBin(s, current),
                 onToggleLock: _ctrl.toggleBinLock,
               ),
         body: AsyncValueView(
           value: async,
           onRetry: () => ref.invalidate(pickingControllerProvider(widget.absEntry)),
-          data: (s) => CustomScrollView(
-            slivers: [
-              SliverToBoxAdapter(
-                child: DocumentHeader(
-                  object: SapObject.salesOrder,
-                  docNum: s.pickList.salesOrderNum,
-                  title: s.pickList.customer.name,
-                  subtitle: s.pickList.shipTo,
-                  progress: s.progress,
-                  badges: [StatusBadge(label: s.pickList.priority.label(l), tone: s.pickList.priority.tone)],
-                  meta: [
-                    (Icons.checklist_rounded, l.linesDone(s.doneLines, s.pickList.lines.length)),
-                    (Icons.warehouse_outlined, s.pickList.warehouseCode),
-                  ],
+          data: (s) {
+            final shown = s.shownLines;
+            return CustomScrollView(
+              slivers: [
+                SliverToBoxAdapter(
+                  child: DocumentHeader(
+                    object: SapObject.salesOrder,
+                    docNum: s.pickList.salesOrderNum,
+                    title: s.pickList.customer.name,
+                    subtitle: s.pickList.shipTo,
+                    progress: s.progress,
+                    badges: [StatusBadge(label: s.pickList.priority.label(l), tone: s.pickList.priority.tone)],
+                    meta: [
+                      (Icons.checklist_rounded, l.linesDone(s.doneLines, s.pickList.lines.length)),
+                      (Icons.warehouse_outlined, s.pickList.warehouseCode),
+                    ],
+                  ),
                 ),
-              ),
-              if (s.pickList.lines.isNotEmpty && s.doneLines == s.pickList.lines.length)
-                const SliverToBoxAdapter(child: _AllPickedCard()),
-              SliverToBoxAdapter(
-                child: ScanPanel(
-                  key: _scanKey,
-                  onScan: _ctrl.handleScan,
-                  notice: s.notice,
-                  hint: current == null ? null : (s.binConfirmed ? l.scanItemHint : l.scanBinHint(s.bins[current.lineNum]!)),
+                if (s.pickList.lines.isNotEmpty && s.doneLines == s.pickList.lines.length)
+                  const SliverToBoxAdapter(child: _AllPickedCard()),
+                SliverToBoxAdapter(
+                  child: ScanPanel(
+                    key: _scanKey,
+                    onScan: _ctrl.handleScan,
+                    notice: s.notice,
+                    hint: s.sourceBin != null || (current != null && s.binConfirmed)
+                      ? l.scanItemHint
+                      : current == null
+                          ? null
+                          : l.scanBinHint(s.bins[current.lineNum]!),
+                  ),
                 ),
-              ),
-              SliverToBoxAdapter(child: SectionHeader(title: l.pickLines, count: s.pickList.lines.length)),
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(AppSpace.md, 0, AppSpace.md, AppSpace.lg),
-                sliver: SliverList.builder(
-                  itemCount: s.pickList.lines.length,
-                  itemBuilder: (_, i) {
-                    final line = s.pickList.lines[i];
-                    final picked = s.pickedOf(line.lineNum);
-                    final done = s.isDone(line);
-                    final p = context.palette;
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: AppSpace.xs),
-                      child: ItemLineTile(
-                        code: line.itemCode,
-                        description: s.items[line.itemCode]?.description ?? '',
-                        selected: s.current == line.lineNum,
-                        statusColor: done ? p.success : (picked > 0 ? p.warning : p.borderStrong),
-                        leading: Icon(
-                          done ? Icons.check_circle_rounded : (picked > 0 ? Icons.timelapse_rounded : Icons.radio_button_unchecked_rounded),
-                          color: done ? p.success : (picked > 0 ? p.warning : p.textTertiary),
-                          size: 22,
+                SliverToBoxAdapter(child: SectionHeader(title: l.pickLines, count: shown.length)),
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(AppSpace.md, 0, AppSpace.md, AppSpace.lg),
+                  sliver: SliverList.builder(
+                    itemCount: shown.length,
+                    itemBuilder: (_, i) {
+                      final line = shown[i];
+                      final picked = s.pickedOf(line.lineNum);
+                      final done = s.isDone(line);
+                      final p = context.palette;
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: AppSpace.xs),
+                        child: ItemLineTile(
+                          code: line.itemCode,
+                          description: s.items[line.itemCode]?.description ?? '',
+                          selected: s.current == line.lineNum,
+                          statusColor: done ? p.success : (picked > 0 ? p.warning : p.borderStrong),
+                          leading: Icon(
+                            done ? Icons.check_circle_rounded : (picked > 0 ? Icons.timelapse_rounded : Icons.radio_button_unchecked_rounded),
+                            color: done ? p.success : (picked > 0 ? p.warning : p.textTertiary),
+                            size: 22,
+                          ),
+                          onTap: () {
+                            _ctrl.select(line.lineNum);
+                            _enterQty(s, line);
+                          },
+                          onLongPress: () => _enterQty(s, line),
+                          chips: [
+                            ..._binChips(s, line),
+                            ..._batchChips(s, line),
+                            if ((s.serials[line.lineNum] ?? const []).isNotEmpty)
+                              LineChip(icon: Icons.tag_rounded, text: l.serialsCount(s.serials[line.lineNum]!.length)),
+                          ],
+                          trailing: QtyProgressText(
+                            done: Fmt.qty(picked),
+                            total: Fmt.qty(line.requiredQty),
+                            uom: s.items[line.itemCode]?.uom ?? '',
+                            color: done ? p.success : null,
+                          ),
                         ),
-                        onTap: () {
-                          _ctrl.select(line.lineNum);
-                          _enterQty(s, line);
-                        },
-                        onLongPress: () => _enterQty(s, line),
-                        chips: [
-                          ..._binChips(s, line),
-                          if (line.batch != null) LineChip(icon: Icons.layers_rounded, text: line.batch!),
-                          if ((s.serials[line.lineNum] ?? const []).isNotEmpty)
-                            LineChip(icon: Icons.tag_rounded, text: l.serialsCount(s.serials[line.lineNum]!.length)),
-                        ],
-                        trailing: QtyProgressText(
-                          done: Fmt.qty(picked),
-                          total: Fmt.qty(line.requiredQty),
-                          uom: s.items[line.itemCode]?.uom ?? '',
-                          color: done ? p.success : null,
-                        ),
-                      ),
-                    );
-                  },
+                      );
+                    },
+                  ),
                 ),
-              ),
-            ],
-          ),
+              ],
+            );
+          },
         ),
         bottomBar: s == null
             ? null

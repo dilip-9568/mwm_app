@@ -40,6 +40,7 @@ class PickInput {
     required this.pickedQty,
     required this.binCode,
     this.byBin = const {},
+    this.batchesByBin = const {},
     this.serials = const [],
   });
   final int lineNum;
@@ -51,6 +52,11 @@ class PickInput {
 
   /// Quantity picked per source bin, when the line was picked from bins.
   final Map<String, double> byBin;
+
+  /// Batches picked per source bin: bin -> batch -> quantity. Quantity of a
+  /// bin beyond its batches (entered by hand, no batch scanned) is filled
+  /// from the bin's stock, earliest expiry first.
+  final Map<String, Map<String, double>> batchesByBin;
   final List<String> serials;
 }
 

@@ -76,7 +76,7 @@ class _DeliveryPageState extends ConsumerState<DeliveryPage> {
               uom: s.items[line.itemCode]?.uom ?? '',
               chips: [
                 LineChip(icon: Icons.place_outlined, text: line.binCode),
-                if (line.batch != null) LineChip(icon: Icons.layers_rounded, text: line.batch!),
+                for (final b in line.batches) LineChip(icon: Icons.layers_rounded, text: b),
                 for (final serial in line.serials) LineChip(icon: Icons.tag_rounded, text: serial),
               ],
             ),
@@ -199,7 +199,7 @@ class _DeliveryPageState extends ConsumerState<DeliveryPage> {
                           ),
                           chips: [
                             LineChip(icon: Icons.place_outlined, text: line.binCode),
-                            if (line.batch != null) LineChip(icon: Icons.layers_rounded, text: line.batch!),
+                            for (final b in line.batches) LineChip(icon: Icons.layers_rounded, text: b),
                             for (final serial in line.serials) LineChip(icon: Icons.tag_rounded, text: serial),
                             if (line.pickedQty < line.requiredQty)
                               LineChip(
