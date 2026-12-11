@@ -1,4 +1,4 @@
-package com.collin_it.cit_mwm
+package com.hubergroup.mwm
 
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -228,7 +228,7 @@ class HardwareScanner(private val context: Context, messenger: BinaryMessenger) 
     }
 
     companion object {
-        const val ACTION_SCAN = "com.collin_it.cit_mwm.SCAN"
+        const val ACTION_SCAN = "com.hubergroup.mwm.SCAN"
         const val HONEYWELL_PKG = "com.intermec.datacollectionservice"
         const val ZEBRA_PKG = "com.symbol.datawedge"
         const val DW_ACTION = "com.symbol.datawedge.api.ACTION"

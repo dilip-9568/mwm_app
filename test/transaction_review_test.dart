@@ -14,8 +14,9 @@ final _userProvider = Provider<String>((_) => 'manager');
 /// Stands in for a workflow page (picking, delivery, ...): the review is
 /// filled from this page's `ref`.
 class _WorkflowPage extends ConsumerStatefulWidget {
-  const _WorkflowPage({this.returnTo});
+  const _WorkflowPage({this.returnTo, this.partial = false});
   final String? returnTo;
+  final bool partial;
 
   @override
   ConsumerState<_WorkflowPage> createState() => _WorkflowPageState();
@@ -43,6 +44,7 @@ class _WorkflowPageState extends ConsumerState<_WorkflowPage> {
               postedAt: DateTime(2026),
               lineCount: 1,
               quantity: 1,
+              partial: widget.partial,
             );
           },
         ),
@@ -54,7 +56,7 @@ class _WorkflowPageState extends ConsumerState<_WorkflowPage> {
       );
 }
 
-Future<void> _postFromReview(WidgetTester tester, {String? returnTo}) async {
+Future<void> _postFromReview(WidgetTester tester, {String? returnTo, bool partial = false}) async {
   final router = GoRouter(
     initialLocation: '/home',
     routes: [
@@ -67,7 +69,7 @@ Future<void> _postFromReview(WidgetTester tester, {String? returnTo}) async {
         path: '/list',
         builder: (context, _) =>
             Scaffold(appBar: AppBar(), body: TextButton(onPressed: () => context.push('/list/1'), child: const Text('document'))),
-        routes: [GoRoute(path: ':id', builder: (_, _) => _WorkflowPage(returnTo: returnTo))],
+        routes: [GoRoute(path: ':id', builder: (_, _) => _WorkflowPage(returnTo: returnTo, partial: partial))],
       ),
     ],
   );
@@ -131,5 +133,12 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     await tester.pumpAndSettle();
     expect(find.text('Pick list No 7 successfully saved'), findsNothing);
+  });
+
+  testWidgets('a pick saved with lines still open says it was saved as partial', (tester) async {
+    await _postFromReview(tester, returnTo: '/list', partial: true);
+    expect(find.text('Pick list No 7 partially saved successfully'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
   });
 }

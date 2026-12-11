@@ -365,6 +365,7 @@
   "postedTitle": "Erfolgreich gebucht",
   "postedDeliveryMessage": "Lieferschein Nr. {number} erfolgreich erstellt",
   "postedPickListMessage": "Pickliste Nr. {number} erfolgreich gespeichert",
+  "postedPickListPartialMessage": "Pickliste Nr. {number} erfolgreich teilweise gespeichert",
   "postedDocMessage": "{document} Nr. {number} erfolgreich erstellt",
   "postedBy": "Benutzer",
   "postingDate": "Buchungsdatum",

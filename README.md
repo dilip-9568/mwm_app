@@ -9,7 +9,7 @@ real SAP document.
 
 | | |
 |---|---|
-| Package ID | `com.collin_it.cit_mwm` |
+| Package ID | `com.hubergroup.mwm` |
 | Platform | Android 11+ (`minSdk 30`) |
 | Stack | Flutter 3.47 · Riverpod 3 · GoRouter 18 · Material 3 (custom design system) |
 | Languages | English, German, Hungarian |

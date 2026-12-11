@@ -110,6 +110,7 @@ class PostingResult {
     required this.lineCount,
     required this.quantity,
     this.summary = '',
+    this.partial = false,
   });
 
   final SapObject object;
@@ -118,4 +119,7 @@ class PostingResult {
   final int lineCount;
   final double quantity;
   final String summary;
+
+  /// Saved with lines still open (a partial pick).
+  final bool partial;
 }

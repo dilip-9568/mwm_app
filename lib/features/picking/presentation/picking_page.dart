@@ -57,6 +57,10 @@ List<LineChip> _batchChips(PickingState s, PickLine line) {
 class _PickingPageState extends ConsumerState<PickingPage> {
   final _scanKey = GlobalKey<ScanPanelState>();
 
+  /// Lines just fully picked: they stay on the list a moment, marked done,
+  /// then slide away slowly so the picker sees where the line went.
+  final _leaving = <int>{};
+
   PickingController get _ctrl => ref.read(pickingControllerProvider(widget.absEntry).notifier);
 
   Future<void> _changeBin(PickingState s, PickLine line) async {
@@ -146,6 +150,18 @@ class _PickingPageState extends ConsumerState<PickingPage> {
     final s = async.value;
     final current = s?.currentLine;
 
+    ref.listen(pickingControllerProvider(widget.absEntry), (prev, next) {
+      final a = prev?.value, b = next.value;
+      // Only picks on the same list: a reload (after saving) animates nothing.
+      if (a == null || b == null || !identical(a.pickList, b.pickList)) return;
+      final completed = {for (final l in b.pickList.lines) if (!a.isDone(l) && b.isDone(l)) l.lineNum};
+      final reopened = {for (final n in _leaving) if (!b.isDone(b.line(n))) n};
+      if (completed.isEmpty && reopened.isEmpty) return;
+      setState(() => _leaving
+        ..addAll(completed)
+        ..removeAll(reopened));
+    });
+
     final keys = [
       FnKey(LogicalKeyboardKey.f1, 'F1', l.fnChangeBin, Icons.place_rounded,
           s == null || current == null ? null : () => _changeBin(s, current)),
@@ -181,7 +197,7 @@ class _PickingPageState extends ConsumerState<PickingPage> {
           value: async,
           onRetry: () => ref.invalidate(pickingControllerProvider(widget.absEntry)),
           data: (s) {
-            final shown = s.shownLines;
+            final shown = s.pickList.lines.where((l) => !s.isDone(l) || _leaving.contains(l.lineNum)).toList();
             return CustomScrollView(
               slivers: [
                 SliverToBoxAdapter(
@@ -212,7 +228,7 @@ class _PickingPageState extends ConsumerState<PickingPage> {
                           : l.scanBinHint(s.bins[current.lineNum]!),
                   ),
                 ),
-                SliverToBoxAdapter(child: SectionHeader(title: l.pickLines, count: shown.length)),
+                SliverToBoxAdapter(child: SectionHeader(title: l.pickLines, count: s.shownLines.length)),
                 SliverPadding(
                   padding: const EdgeInsets.fromLTRB(AppSpace.md, 0, AppSpace.md, AppSpace.lg),
                   sliver: SliverList.builder(
@@ -222,7 +238,8 @@ class _PickingPageState extends ConsumerState<PickingPage> {
                       final picked = s.pickedOf(line.lineNum);
                       final done = s.isDone(line);
                       final p = context.palette;
-                      return Padding(
+                      final tile = Padding(
+                        key: ValueKey(line.lineNum),
                         padding: const EdgeInsets.only(bottom: AppSpace.xs),
                         child: ItemLineTile(
                           code: line.itemCode,
@@ -253,6 +270,14 @@ class _PickingPageState extends ConsumerState<PickingPage> {
                           ),
                         ),
                       );
+                      if (!done) return tile;
+                      return _LeavingLine(
+                        key: ValueKey('leaving-${line.lineNum}'),
+                        onGone: () {
+                          if (mounted) setState(() => _leaving.remove(line.lineNum));
+                        },
+                        child: tile,
+                      );
                     },
                   ),
                 ),
@@ -274,6 +299,45 @@ class _PickingPageState extends ConsumerState<PickingPage> {
       ),
     );
   }
+}
+
+/// A fully picked line on its way off the list: it shows as done for a
+/// moment, then fades and slides out while the lines below close the gap.
+class _LeavingLine extends StatefulWidget {
+  const _LeavingLine({super.key, required this.onGone, required this.child});
+  final VoidCallback onGone;
+  final Widget child;
+
+  @override
+  State<_LeavingLine> createState() => _LeavingLineState();
+}
+
+class _LeavingLineState extends State<_LeavingLine> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400))
+    ..forward().whenComplete(widget.onGone);
+
+  /// Held as done for the first half, then out.
+  late final _out = CurvedAnimation(parent: _c, curve: const Interval(0.5, 1, curve: Curves.easeInOutCubic));
+
+  @override
+  void dispose() {
+    _out.dispose();
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SizeTransition(
+        sizeFactor: ReverseAnimation(_out),
+        alignment: Alignment.topCenter,
+        child: FadeTransition(
+          opacity: ReverseAnimation(_out),
+          child: SlideTransition(
+            position: Tween(begin: Offset.zero, end: const Offset(0.25, 0)).animate(_out),
+            child: widget.child,
+          ),
+        ),
+      );
 }
 
 class _AllPickedCard extends StatelessWidget {

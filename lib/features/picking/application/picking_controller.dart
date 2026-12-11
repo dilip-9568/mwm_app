@@ -590,7 +590,17 @@ class PickingController extends AsyncNotifier<PickingState> {
     final result = await ref.read(pickListRepositoryProvider).savePick(absEntry, picks, user: ref.read(currentUserNameProvider));
     ref.read(dataRevisionProvider.notifier).bump();
     if (ref.mounted) ref.invalidateSelf();
-    return result;
+    // Lines still open: the pick is saved as partial, and the toast says so.
+    final partial = s.pickList.lines.any((l) => !s.isDone(l));
+    return PostingResult(
+      object: result.object,
+      docNum: result.docNum,
+      postedAt: result.postedAt,
+      lineCount: result.lineCount,
+      quantity: result.quantity,
+      summary: result.summary,
+      partial: partial,
+    );
   }
 }
 

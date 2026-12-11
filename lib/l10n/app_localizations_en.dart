@@ -1259,6 +1259,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String postedPickListPartialMessage(String number) {
+    return 'Pick list No $number partially saved successfully';
+  }
+
+  @override
   String postedDocMessage(String document, String number) {
     return '$document No $number successfully created';
   }

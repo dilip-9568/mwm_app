@@ -365,6 +365,7 @@
   "postedTitle": "Sikeres könyvelés",
   "postedDeliveryMessage": "A(z) {number}. sz. szállítólevél sikeresen létrehozva",
   "postedPickListMessage": "A(z) {number}. sz. szedési lista sikeresen mentve",
+  "postedPickListPartialMessage": "A(z) {number}. sz. szedési lista részlegesen, sikeresen mentve",
   "postedDocMessage": "{document} {number}. sz. sikeresen létrehozva",
   "postedBy": "Felhasználó",
   "postingDate": "Könyvelési dátum",

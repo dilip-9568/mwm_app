@@ -2194,6 +2194,12 @@ abstract class AppLocalizations {
   /// **'Pick list No {number} successfully saved'**
   String postedPickListMessage(String number);
 
+  /// No description provided for @postedPickListPartialMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick list No {number} partially saved successfully'**
+  String postedPickListPartialMessage(String number);
+
   /// No description provided for @postedDocMessage.
   ///
   /// In en, this message translates to:

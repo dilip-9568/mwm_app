@@ -255,6 +255,7 @@ class _TransactionReviewPageState extends State<TransactionReviewPage> {
         context,
         switch (result.object) {
           SapObject.delivery => l.postedDeliveryMessage(number),
+          SapObject.pickList when result.partial => l.postedPickListPartialMessage(number),
           SapObject.pickList => l.postedPickListMessage(number),
           final other => l.postedDocMessage(other.label(l), number),
         },

@@ -222,6 +222,13 @@ void main() {
     expect(line0.byBin, {'MGS9099': 4.0, 'MGS0101B': 6.0});
   });
 
+  test('a save with lines still open is reported as partial', () async {
+    final c = await open();
+    await c.handleScan('MGS9099');
+    await scanTimes(c, 'A/X1', 3);
+    expect((await c.save()).partial, isTrue);
+  });
+
   test('a bin scan selects no line, even the one planned on it: only an item scan does', () async {
     final c = await open();
     await c.handleScan('MGS9098');

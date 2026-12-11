@@ -1262,6 +1262,11 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
+  String postedPickListPartialMessage(String number) {
+    return 'Pickliste Nr. $number erfolgreich teilweise gespeichert';
+  }
+
+  @override
   String postedDocMessage(String document, String number) {
     return '$document Nr. $number erfolgreich erstellt';
   }

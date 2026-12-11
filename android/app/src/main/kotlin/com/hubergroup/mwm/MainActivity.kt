@@ -1,4 +1,4 @@
-package com.collin_it.cit_mwm
+package com.hubergroup.mwm
 
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine

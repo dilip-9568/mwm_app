@@ -1230,6 +1230,11 @@ class AppLocalizationsHu extends AppLocalizations {
   }
 
   @override
+  String postedPickListPartialMessage(String number) {
+    return 'A(z) $number. sz. szedési lista részlegesen, sikeresen mentve';
+  }
+
+  @override
   String postedDocMessage(String document, String number) {
     return '$document $number. sz. sikeresen létrehozva';
   }

@@ -435,6 +435,8 @@
   "@postedDeliveryMessage": {"placeholders": {"number": {"type": "String"}}},
   "postedPickListMessage": "Pick list No {number} successfully saved",
   "@postedPickListMessage": {"placeholders": {"number": {"type": "String"}}},
+  "postedPickListPartialMessage": "Pick list No {number} partially saved successfully",
+  "@postedPickListPartialMessage": {"placeholders": {"number": {"type": "String"}}},
   "postedDocMessage": "{document} No {number} successfully created",
   "@postedDocMessage": {"placeholders": {"document": {"type": "String"}, "number": {"type": "String"}}},
   "postedBy": "User",
