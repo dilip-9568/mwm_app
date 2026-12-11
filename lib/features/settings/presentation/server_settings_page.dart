@@ -305,7 +305,7 @@ class _ServerSettingsPageState extends ConsumerState<ServerSettingsPage> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(AppInfo.appName, style: context.text.titleMedium),
-                          Text('Collin IT', style: context.text.bodySmall),
+                          Text(AppInfo.tagline, style: context.text.bodySmall),
                         ],
                       ),
                     ),
