@@ -27,12 +27,12 @@ class _Docs {
 
   ServiceLayerClient get sl => session.client;
 
-  /// Stock transfer type UDF (OWTR.U_stType), as the old CIT_EWS set it:
-  /// 'I' = "Internal – Bin to Bin" for free transfers; a transfer based on a
-  /// request takes the request's type. Empty when the company lacks the UDF.
-  Future<Json> transferType([String? type]) async {
+  /// Stock transfer type UDF (OWTR.U_stType) for a transfer based on a
+  /// request of [requestType] (null for a free transfer), see
+  /// [transferTypeFor]. Empty when the company lacks the UDF.
+  Future<Json> transferType([String? requestType]) async {
     if (!await session.hasUserField('OWTR', 'stType')) return const {};
-    return {'U_stType': (type == null || type.isEmpty) ? 'I' : type};
+    return {'U_stType': transferTypeFor(requestType)};
   }
 
   /// DocDate/TaxDate when the session fixes the posting date.
@@ -248,6 +248,86 @@ Json serialRow(String serial, Map<String, int> sysNumbers, {int? baseLineNumber}
       'Quantity': 1,
       'BaseLineNumber': ?baseLineNumber,
     };
+
+// Stock transfer types (U_stType on OWTQ/OWTR), from "Updating Mandatory
+// fields" v2.1 and "BC_Stock Transfer with Transit" v1.1: I Internal /
+// Bin-to-Bin, B Branch Transfer, R Branch Transfer Received, T Branch
+// Transfer Transit, C Consignment Fillup, D Consignment Pickup, A
+// Consignment Addition, S Consignment Transit, J Jobwork; -1 = not chosen.
+
+/// U_stType of a stock transfer. A free (bin-to-bin) transfer, or one
+/// whose request has no type, is 'I'. A transfer that receives a branch
+/// transit request (T) is 'R' (Branch Transfer Received). Any other request
+/// type is copied.
+@visibleForTesting
+String transferTypeFor(String? requestType) => switch (requestType?.trim()) {
+      null || '' || '-1' => 'I',
+      'T' => 'R',
+      final t => t,
+    };
+
+/// Goods in transit: a transfer from a request of type B (branch) or C/A
+/// (consignment) moves the stock into the GIT warehouse (the request's To
+/// warehouse); a second request, RFST-2, then asks to move it on from there
+/// to the line's destination warehouse (WTQ1.U_dWhsCode). Returns RFST-2's
+/// type (T = Branch Transfer Transit, S = Consignment Transit), or null when
+/// the request is not a GIT one.
+@visibleForTesting
+String? gitRequestTypeFor(String? requestType) => switch (requestType?.trim()) {
+      'B' => 'T',
+      'C' || 'A' => 'S',
+      _ => null,
+    };
+
+/// The GIT follow-up request (RFST-2) for a transfer into [gitWarehouse]:
+/// each posted transfer line moves on from [gitWarehouse] to its destination
+/// warehouse ([destinations]: transfer line index -> WTQ1.U_dWhsCode) with
+/// the same batches and serials. Lines without a destination, or whose
+/// destination is the GIT warehouse itself, are left out; null when none is
+/// left.
+@visibleForTesting
+Json? gitRequestBody({
+  required String type,
+  required String gitWarehouse,
+  required List<Json> transferLines,
+  required Map<int, String> destinations,
+  required String comments,
+  Json dates = const {},
+  bool withType = true,
+}) {
+  final lines = <Json>[
+    for (final (i, l) in transferLines.indexed)
+      if (destinations[i] case final dest? when dest.isNotEmpty && dest != gitWarehouse)
+        {
+          'ItemCode': l['ItemCode'],
+          'Quantity': l['Quantity'],
+          'FromWarehouseCode': gitWarehouse,
+          'WarehouseCode': dest,
+          if (_list(l['BatchNumbers']).isNotEmpty)
+            'BatchNumbers': [
+              for (final b in _list(l['BatchNumbers'])) {'BatchNumber': b['BatchNumber'], 'Quantity': b['Quantity']},
+            ],
+          if (_list(l['SerialNumbers']).isNotEmpty)
+            'SerialNumbers': [
+              for (final s in _list(l['SerialNumbers']))
+                {
+                  'SystemSerialNumber': ?s['SystemSerialNumber'],
+                  'InternalSerialNumber': s['InternalSerialNumber'],
+                  'Quantity': 1,
+                },
+            ],
+        },
+  ];
+  if (lines.isEmpty) return null;
+  return {
+    ...dates,
+    if (withType) 'U_stType': type,
+    'FromWarehouse': gitWarehouse,
+    'ToWarehouse': lines.first['WarehouseCode'],
+    'Comments': comments,
+    'StockTransferLines': lines,
+  };
+}
 
 /// Bin stock of one batch: the bin and the quantity it holds.
 typedef BinStock = ({int binAbs, double qty});
@@ -996,7 +1076,16 @@ class SlTransferRequestRepository implements TransferRequestRepository {
   @override
   Future<PostingResult> transferFromRequest(int docEntry, String destinationBin, List<RequestTransferInput> lines,
       {required String user}) async {
-    final req = await request(docEntry);
+    // The request's type (OWTQ.U_stType) and, per line, its destination
+    // warehouse (WTQ1.U_dWhsCode, read only when the company has it).
+    final hasType = await _d.session.hasUserField('OWTQ', 'stType');
+    final raw = await _d.sl.get('InventoryTransferRequests($docEntry)',
+        query: {r'$select': hasType ? '$_select,U_stType' : _select});
+    final req = _model(raw, await _d.session.master, await _createdHere());
+    final requestType = hasType ? (raw['U_stType'] as String?)?.trim() : null;
+    final destByLine = {
+      for (final l in _list(raw['StockTransferLines'])) _int(l['LineNum']): '${l['U_dWhsCode'] ?? ''}'.trim(),
+    };
     final to = LocationRef(req.toWarehouse, destinationBin.isEmpty ? null : destinationBin);
     final docLines = <Json>[];
     for (final input in lines) {
@@ -1014,21 +1103,44 @@ class SlTransferRequestRepository implements TransferRequestRepository {
         ...await _d.details(parts, itemCode: line.itemCode, from: from, to: to, transfer: true),
       });
     }
-    String? requestType;
-    if (await _d.session.hasUserField('OWTQ', 'stType')) {
-      final r = await _d.sl.get('InventoryTransferRequests($docEntry)', query: {r'$select': 'U_stType'});
-      requestType = (r['U_stType'] as String?)?.trim();
-    }
-    final res = await _d.sl.post('StockTransfers', {
+    final transfer = {
       ..._d.dates,
       'FromWarehouse': req.fromWarehouse,
       'ToWarehouse': req.toWarehouse,
       'Comments': _comments(['CIT MWM', 'Request ${req.docNum}']),
       ...await _d.transferType(requestType),
       'StockTransferLines': docLines,
-    });
-    return _d.record(SapObject.stockTransfer, _int(res['DocNum']), [for (final l in lines) l.quantity],
-        'OWTQ ${req.docNum} · ${req.fromWarehouse} → ${to.label}', user);
+    };
+    final gitType = gitRequestTypeFor(requestType);
+    final git = gitType == null
+        ? null
+        : gitRequestBody(
+            type: gitType,
+            gitWarehouse: req.toWarehouse,
+            transferLines: docLines,
+            destinations: {for (final (i, input) in lines.indexed) i: destByLine[input.lineNum] ?? ''},
+            comments: _comments(['CIT MWM', 'GIT', 'Request ${req.docNum}']),
+            dates: _d.dates,
+            withType: hasType,
+          );
+    final summary = 'OWTQ ${req.docNum} · ${req.fromWarehouse} → ${to.label}';
+    final quantities = [for (final l in lines) l.quantity];
+    if (git == null) {
+      final res = await _d.sl.post('StockTransfers', transfer);
+      return _d.record(SapObject.stockTransfer, _int(res['DocNum']), quantities, summary, user);
+    }
+    // Both documents in one changeset, like the old CIT_EWS transaction: a
+    // transfer into the GIT warehouse without its onward request (or the
+    // other way round) is never left behind.
+    final [st, rfst] = await _d.sl.postAll([('StockTransfers', transfer), ('InventoryTransferRequests', git)]);
+    await _d.record(
+        SapObject.transferRequest,
+        _int(rfst['DocNum']),
+        [for (final l in _list(git['StockTransferLines'])) _num(l['Quantity'])],
+        '${req.toWarehouse} → ${git['ToWarehouse']} · GIT',
+        user);
+    return _d.record(
+        SapObject.stockTransfer, _int(st['DocNum']), quantities, '$summary · GIT OWTQ ${_int(rfst['DocNum'])}', user);
   }
 }
 

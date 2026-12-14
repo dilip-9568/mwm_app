@@ -204,8 +204,41 @@ class ServiceLayerClient {
     return [for (final p in parts) p.body];
   }
 
+  /// Creates several entities in one `$batch` changeset: Service Layer adds
+  /// all of them or, when one fails, none, as the old CIT_EWS did with a DI
+  /// API transaction. [posts] are (entity set, JSON body); returns each
+  /// created entity in order. Throws the failing part's error.
+  Future<List<Json>> postAll(List<(String, Object)> posts) async {
+    const boundary = 'mwm_batch', changeset = 'mwm_changeset';
+    final body = StringBuffer('--$boundary\r\nContent-Type: multipart/mixed;boundary=$changeset\r\n\r\n');
+    for (final (i, (path, json)) in posts.indexed) {
+      body.write('--$changeset\r\nContent-Type: application/http\r\nContent-Transfer-Encoding: binary\r\n'
+          'Content-ID: ${i + 1}\r\n\r\n'
+          'POST ${baseUri.path}$path HTTP/1.1\r\nContent-Type: application/json\r\n\r\n${jsonEncode(json)}\r\n\r\n');
+    }
+    body.write('--$changeset--\r\n--$boundary--\r\n');
+    final res = await _send('POST', r'$batch', body: body.toString(), contentType: 'multipart/mixed;boundary=$boundary');
+    final parts = parseBatch(res.text, res.boundary ?? '');
+    // A failed changeset comes back as one error part instead of one per POST.
+    for (final (i, p) in parts.indexed) {
+      if (p.status < 200 || p.status >= 300) {
+        final (path, json) = posts[parts.length == posts.length ? i : 0];
+        throw _log('POST', path, _error(p.status, _tryJson(p.body), p.body), body: json, reply: p.body);
+      }
+    }
+    if (parts.length != posts.length) {
+      throw SapException('Service Layer \$batch returned ${parts.length} of ${posts.length} replies.');
+    }
+    for (final (i, p) in parts.indexed) {
+      SapErrorLog.success(
+          method: 'POST', target: posts[i].$1, status: p.status, request: jsonEncode(posts[i].$2), reply: p.body);
+    }
+    return [for (final p in parts) _tryJson(p.body) ?? const {}];
+  }
+
   /// Splits a `multipart/mixed` `$batch` reply into HTTP status and body
-  /// per part.
+  /// per part. A changeset part (itself multipart) yields one entry per
+  /// request in it.
   @visibleForTesting
   static List<({int status, String body})> parseBatch(String text, String boundary) {
     if (boundary.isEmpty) return const [];
@@ -214,6 +247,12 @@ class ServiceLayerClient {
       if (part.startsWith('--')) break;
       final status = RegExp(r'HTTP/1\.1 (\d{3})').firstMatch(part);
       if (status == null) continue;
+      final inner = RegExp(r'boundary="?([^";\r\n]+)"?', caseSensitive: false)
+          .firstMatch(part.substring(0, status.start));
+      if (inner != null) {
+        out.addAll(parseBatch(part, inner[1]!.trim()));
+        continue;
+      }
       // Part headers, blank line, status line + headers, blank line, body.
       final rest = part.substring(status.start);
       final bodyStart = rest.indexOf('\r\n\r\n');
