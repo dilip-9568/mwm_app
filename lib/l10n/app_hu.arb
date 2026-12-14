@@ -244,6 +244,8 @@
   "noticeScanSourceFirst": "Először szkennelje vagy válassza ki a forrást",
   "noticeScanTargetFirst": "Először szkennelje vagy válassza ki a célt",
   "noticeScanBinFirst": "{item} nincs hozzáadva – először a tárhelyet szkennelje, utána a cikket",
+  "noticeSaveSourceBinMissing": "Nem menthető – {count, plural, =1{1 sornak} other{{count} sornak}} nincs forrás tárhelye ({items}). Először a forrás tárhelyet szkennelje.",
+  "noticeSaveTargetBinMissing": "Nem menthető – {count, plural, =1{1 sornak} other{{count} sornak}} nincs cél tárhelye ({items}). Szkennelje a cél tárhelyet, majd mentsen.",
   "noticeSerialNotInSource": "A(z) {serial} sorozatszám nincs a(z) {location} helyen",
   "noticeNotInStock": "{item} nincs készleten itt: {location}",
   "noticeInsufficientStock": "Nincs elég {item} – csak {available} elérhető",

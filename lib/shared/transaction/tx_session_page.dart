@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/theme/app_theme.dart';
 import '../../app/theme/tokens.dart';
+import '../../core/scanner/scan_feedback.dart';
+import '../../core/scanner/scan_notice.dart';
 import '../../core/utilities/context_ext.dart';
 import '../../core/utilities/formatters.dart';
 import '../../core/utilities/labels.dart';
@@ -99,6 +103,12 @@ class _TxSessionPageState extends ConsumerState<TxSessionPage> {
   }
 
   Future<void> _review() async {
+    // Rows without their bin: alert on the scan screen, no review.
+    if (!_ctrl.checkBeforeReview()) {
+      unawaited(ref.read(scanFeedbackProvider).play(ScanTone.error));
+      _scanKey.currentState?.focus();
+      return;
+    }
     final l = context.l10n;
     final s = ref.read(txSessionProvider(widget.kind));
     final whs = ref.read(warehouseMapProvider);

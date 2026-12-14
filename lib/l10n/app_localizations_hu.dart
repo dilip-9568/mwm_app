@@ -755,6 +755,28 @@ class AppLocalizationsHu extends AppLocalizations {
   }
 
   @override
+  String noticeSaveSourceBinMissing(int count, String items) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count sornak',
+      one: '1 sornak',
+    );
+    return 'Nem menthető – $_temp0 nincs forrás tárhelye ($items). Először a forrás tárhelyet szkennelje.';
+  }
+
+  @override
+  String noticeSaveTargetBinMissing(int count, String items) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count sornak',
+      one: '1 sornak',
+    );
+    return 'Nem menthető – $_temp0 nincs cél tárhelye ($items). Szkennelje a cél tárhelyet, majd mentsen.';
+  }
+
+  @override
   String noticeSerialNotInSource(String serial, String location) {
     return 'A(z) $serial sorozatszám nincs a(z) $location helyen';
   }

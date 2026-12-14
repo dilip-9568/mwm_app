@@ -770,6 +770,28 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String noticeSaveSourceBinMissing(int count, String items) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count rows have',
+      one: '1 row has',
+    );
+    return 'Cannot save – $_temp0 no source bin ($items). Scan the source bin first.';
+  }
+
+  @override
+  String noticeSaveTargetBinMissing(int count, String items) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count rows have',
+      one: '1 row has',
+    );
+    return 'Cannot save – $_temp0 no destination bin ($items). Scan the destination bin, then save.';
+  }
+
+  @override
   String noticeSerialNotInSource(String serial, String location) {
     return 'Serial $serial is not stored in $location';
   }

@@ -19,6 +19,8 @@ enum NoticeCode {
   scanSourceFirst,
   scanTargetFirst,
   scanBinFirst,
+  saveSourceBinMissing,
+  saveTargetBinMissing,
   serialNotInSource,
   notInStock,
   insufficientStock,

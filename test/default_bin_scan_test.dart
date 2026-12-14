@@ -169,6 +169,27 @@ void main() {
     expect(s.locked, isFalse);
   });
 
+  test('stock transfer: saving without the destination bin alerts on the scan screen', () async {
+    final c = session(TxKind.stockTransfer);
+    await c.handleScan('MGS0100');
+    await c.handleScan('D');
+    await c.handleScan('N');
+
+    expect(c.checkBeforeReview(), isFalse);
+    var s = state(TxKind.stockTransfer);
+    expect(s.notice!.tone, ScanTone.error);
+    expect(s.notice!.code, NoticeCode.saveTargetBinMissing);
+    expect(s.notice!.arg('count'), '2');
+    expect(s.notice!.arg('items'), 'D, N');
+    // The oldest waiting row is selected, ready for the bin scan.
+    expect(s.selected!.item.code, 'D');
+
+    await c.handleScan('MGS0200');
+    s = state(TxKind.stockTransfer);
+    expect(s.lines.every((l) => l.to == const LocationRef('MGS', 'MGS0200')), isTrue);
+    expect(c.checkBeforeReview(), isTrue);
+  });
+
   test('goods issue checks stock in the default bin', () async {
     final c = session(TxKind.goodsIssue);
 

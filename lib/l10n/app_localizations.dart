@@ -1486,6 +1486,18 @@ abstract class AppLocalizations {
   /// **'{item} not added – scan the bin location first, then the item'**
   String noticeScanBinFirst(String item);
 
+  /// No description provided for @noticeSaveSourceBinMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot save – {count, plural, =1{1 row has} other{{count} rows have}} no source bin ({items}). Scan the source bin first.'**
+  String noticeSaveSourceBinMissing(int count, String items);
+
+  /// No description provided for @noticeSaveTargetBinMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'Cannot save – {count, plural, =1{1 row has} other{{count} rows have}} no destination bin ({items}). Scan the destination bin, then save.'**
+  String noticeSaveTargetBinMissing(int count, String items);
+
   /// No description provided for @noticeSerialNotInSource.
   ///
   /// In en, this message translates to:

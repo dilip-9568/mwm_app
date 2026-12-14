@@ -773,6 +773,28 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
+  String noticeSaveSourceBinMissing(int count, String items) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count Zeilen haben',
+      one: '1 Zeile hat',
+    );
+    return 'Speichern nicht möglich – $_temp0 keinen Quell-Lagerplatz ($items). Zuerst den Quell-Lagerplatz scannen.';
+  }
+
+  @override
+  String noticeSaveTargetBinMissing(int count, String items) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count Zeilen haben',
+      one: '1 Zeile hat',
+    );
+    return 'Speichern nicht möglich – $_temp0 keinen Ziel-Lagerplatz ($items). Ziel-Lagerplatz scannen, dann speichern.';
+  }
+
+  @override
   String noticeSerialNotInSource(String serial, String location) {
     return 'Seriennummer $serial liegt nicht auf $location';
   }

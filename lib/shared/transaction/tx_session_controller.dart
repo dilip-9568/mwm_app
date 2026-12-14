@@ -151,6 +151,28 @@ class TxSessionController extends Notifier<TxSessionState> {
   void setTo(LocationRef loc, {bool lock = true}) => state =
       state.copyWith(to: loc, toLocked: lock, notice: ScanNotice(ScanTone.success, NoticeCode.targetSet, {'location': loc.label}));
 
+  /// Run when Save is pressed, before the review opens: rows still without
+  /// their ⊖ or ⊕ bin (row bin, else the header's) keep the operator on the
+  /// scan screen with an error alert that names the side and the items,
+  /// instead of a vague "Select a destination." on the review. The first
+  /// such row is selected, so the next bin scan fills it (in the two-sided
+  /// flow, every waiting row). Returns whether the review may open.
+  bool checkBeforeReview() {
+    if (!kind.binLevel || state.lines.isEmpty) return true;
+    final noSource = kind.usesSource ? state.lines.where((l) => (l.from ?? state.from) == null).toList() : <TxLine>[];
+    final noTarget = kind.usesTarget ? state.lines.where((l) => (l.to ?? state.to) == null).toList() : <TxLine>[];
+    final (missing, code) = noSource.isNotEmpty
+        ? (noSource, NoticeCode.saveSourceBinMissing)
+        : (noTarget, NoticeCode.saveTargetBinMissing);
+    if (missing.isEmpty) return true;
+    final codes = {for (final l in missing.reversed) l.item.code}.toList();
+    final items = codes.length <= 3 ? codes.join(', ') : '${codes.take(3).join(', ')} +${codes.length - 3}';
+    // Lines are newest first: select the oldest row still waiting.
+    state = state.copyWith(selectedId: missing.last.id);
+    _say(ScanTone.error, code, {'count': '${missing.length}', 'items': items});
+    return false;
+  }
+
   /// Header lock: releases every lock, or locks every location already set.
   void toggleLock() => state = state.locked
       ? state.copyWith(fromLocked: false, toLocked: false)
