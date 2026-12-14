@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../models/item.dart';
@@ -90,6 +91,25 @@ class SlSession {
 
   /// Drops cached master data, e.g. after the item catalogue changed.
   void refreshMaster() => _master = null;
+
+  final _userFields = <String, Future<bool>>{};
+
+  /// Whether user-defined field `U_[name]` exists on SAP table [table]
+  /// (e.g. OWTR / stType), cached for the session. Postings set a UDF only
+  /// when it exists, as the old CIT_EWS did (`Info.UDfExists`): sending an
+  /// unknown `U_` property makes Service Layer reject the whole document.
+  /// A failed lookup is not cached and counts as "missing".
+  Future<bool> hasUserField(String table, String name) {
+    final key = '$table.$name';
+    return _userFields[key] ??= client.getAll('UserFieldsMD', query: {
+      r'$select': 'TableName,Name',
+      r'$filter': "TableName eq '$table' and Name eq '$name'",
+    }).then((rows) => rows.isNotEmpty).catchError((Object e) {
+      _userFields.remove(key);
+      debugPrint('UDF lookup $key failed: $e');
+      return false;
+    });
+  }
 
   final _partnerCity = <String, String>{};
 

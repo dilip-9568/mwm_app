@@ -1129,6 +1129,16 @@ class AppLocalizationsHu extends AppLocalizations {
   }
 
   @override
+  String noticeScanTargetForRows(String item) {
+    return '$item hozzáadva – szkennelje a cél tárhelyet';
+  }
+
+  @override
+  String noticeRowsTargetSet(String location, String count) {
+    return 'Cél $location beállítva $count sorra';
+  }
+
+  @override
   String get aiContainer => 'Göngyöleg';
 
   @override

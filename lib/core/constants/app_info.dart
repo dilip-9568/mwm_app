@@ -4,5 +4,5 @@ abstract final class AppInfo {
   static const tagline = 'Mobile Warehouse Management';
   static const packageId = 'com.hubergroup.mwm';
   static const version = '2.1.0';
-  static const build = '2';
+  static const build = '3';
 }

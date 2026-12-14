@@ -44,6 +44,8 @@ enum NoticeCode {
   listCleared,
   rowLocationSet,
   rowLocationMissing,
+  scanTargetForRows,
+  rowsTargetSet,
   labelFilled,
   scanItemLabel,
 }

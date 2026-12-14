@@ -44,6 +44,8 @@ String noticeText(AppLocalizations l, ScanNotice n) {
     NoticeCode.listCleared => l.noticeListCleared,
     NoticeCode.rowLocationSet => l.noticeRowLocationSet(a('location'), a('item')),
     NoticeCode.rowLocationMissing => l.noticeRowLocationMissing(a('item')),
+    NoticeCode.scanTargetForRows => l.noticeScanTargetForRows(a('item')),
+    NoticeCode.rowsTargetSet => l.noticeRowsTargetSet(a('location'), a('count')),
     NoticeCode.labelFilled => l.noticeLabelFilled(a('item')),
     NoticeCode.scanItemLabel => l.noticeScanItemLabel,
   };

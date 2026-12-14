@@ -1158,6 +1158,16 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String noticeScanTargetForRows(String item) {
+    return '$item added – scan the destination bin';
+  }
+
+  @override
+  String noticeRowsTargetSet(String location, String count) {
+    return 'Destination $location set for $count rows';
+  }
+
+  @override
   String get aiContainer => 'Container';
 
   @override

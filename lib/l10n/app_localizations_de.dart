@@ -1161,6 +1161,16 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
+  String noticeScanTargetForRows(String item) {
+    return '$item hinzugefügt – Zielplatz scannen';
+  }
+
+  @override
+  String noticeRowsTargetSet(String location, String count) {
+    return 'Ziel $location für $count Zeilen gesetzt';
+  }
+
+  @override
   String get aiContainer => 'Gebinde';
 
   @override

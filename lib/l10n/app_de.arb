@@ -335,6 +335,8 @@
   "removeSelectedMessage": "Sind Sie sicher, dass Sie die ausgewählte Zeile ({item}) löschen möchten?",
   "noticeRowLocationSet": "{location} für {item} gesetzt",
   "noticeRowLocationMissing": "{item}: Lagerplatz fehlt – Platz für diese Zeile scannen",
+  "noticeScanTargetForRows": "{item} hinzugefügt – Zielplatz scannen",
+  "noticeRowsTargetSet": "Ziel {location} für {count} Zeilen gesetzt",
   "aiContainer": "Gebinde",
   "aiContainerSerial": "Gebinde-Seriennr.",
   "itemIdentifier": "Artikelkennung (240)",

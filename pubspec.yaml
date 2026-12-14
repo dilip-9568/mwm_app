@@ -2,7 +2,7 @@ name: mwm_app
 description: "CIT Mobile Warehouse (CIT_MWM) – enterprise warehouse operations for SAP Business One. UI-first build running on local demo data."
 publish_to: 'none'
 
-version: 2.1.0+2
+version: 2.1.0+3
 
 environment:
   sdk: ^3.13.3

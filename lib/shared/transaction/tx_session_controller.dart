@@ -190,6 +190,13 @@ class TxSessionController extends Notifier<TxSessionState> {
       state = state.copyWith(toLocked: false);
       return _say(ScanTone.info, NoticeCode.locationUnlocked, {'location': loc.label});
     }
+    // Legacy two-sided flow: lock ⊖, scan items, then the ⊕ bin fills every
+    // row still waiting for it and releases both locks (CITContentPage
+    // `RequiredLocation.Both`).
+    if (_awaitsTarget) {
+      final waiting = state.lines.where((l) => l.to == null).toList();
+      if (waiting.isNotEmpty) return _fillTargets(waiting, loc);
+    }
     // Legacy rule: a bin scanned while a row without a location is selected
     // goes to that row, not to the header.
     final selected = state.selected;
@@ -204,6 +211,22 @@ class TxSessionController extends Notifier<TxSessionState> {
         setTo(loc);
         return ScanTone.success;
     }
+  }
+
+  /// Bin-level two-sided page with only ⊖ locked: new rows wait for ⊕.
+  bool get _awaitsTarget =>
+      kind.binLevel && kind.usesSource && kind.usesTarget && state.fromLocked && !state.toLocked;
+
+  ScanTone _fillTargets(List<TxLine> waiting, LocationRef loc) {
+    final ids = {for (final l in waiting) l.id};
+    state = state.copyWith(
+      lines: [for (final l in state.lines) ids.contains(l.id) ? l.copyWith(to: loc) : l],
+      to: loc,
+      fromLocked: false,
+      toLocked: false,
+      clearSelection: true,
+    );
+    return _say(ScanTone.success, NoticeCode.rowsTargetSet, {'location': loc.label, 'count': '${waiting.length}'});
   }
 
   /// Fills the missing ⊖ (first) or ⊕ side of [line] with [loc].
@@ -256,6 +279,11 @@ class TxSessionController extends Notifier<TxSessionState> {
   ScanTone _checkRowLocation(ScanTone tone) {
     final line = state.selected;
     if (line == null || !line.missingLocation(kind)) return tone;
+    // Expected in the two-sided flow: the ⊕ scan fills it. Same signal as
+    // the legacy terminal, but not phrased as a problem.
+    if (_awaitsTarget && line.from != null) {
+      return _say(ScanTone.warning, NoticeCode.scanTargetForRows, {'item': line.item.code});
+    }
     return _say(ScanTone.warning, NoticeCode.rowLocationMissing, {'item': line.item.code});
   }
 

@@ -27,6 +27,14 @@ class _Docs {
 
   ServiceLayerClient get sl => session.client;
 
+  /// Stock transfer type UDF (OWTR.U_stType), as the old CIT_EWS set it:
+  /// 'I' = "Internal – Bin to Bin" for free transfers; a transfer based on a
+  /// request takes the request's type. Empty when the company lacks the UDF.
+  Future<Json> transferType([String? type]) async {
+    if (!await session.hasUserField('OWTR', 'stType')) return const {};
+    return {'U_stType': (type == null || type.isEmpty) ? 'I' : type};
+  }
+
   /// DocDate/TaxDate when the session fixes the posting date.
   Json get dates {
     final d = session.postingDate;
@@ -1006,11 +1014,17 @@ class SlTransferRequestRepository implements TransferRequestRepository {
         ...await _d.details(parts, itemCode: line.itemCode, from: from, to: to, transfer: true),
       });
     }
+    String? requestType;
+    if (await _d.session.hasUserField('OWTQ', 'stType')) {
+      final r = await _d.sl.get('InventoryTransferRequests($docEntry)', query: {r'$select': 'U_stType'});
+      requestType = (r['U_stType'] as String?)?.trim();
+    }
     final res = await _d.sl.post('StockTransfers', {
       ..._d.dates,
       'FromWarehouse': req.fromWarehouse,
       'ToWarehouse': req.toWarehouse,
       'Comments': _comments(['CIT MWM', 'Request ${req.docNum}']),
+      ...await _d.transferType(requestType),
       'StockTransferLines': docLines,
     });
     return _d.record(SapObject.stockTransfer, _int(res['DocNum']), [for (final l in lines) l.quantity],
@@ -1237,6 +1251,7 @@ class SlTransactionRepository implements TransactionRepository {
             'FromWarehouse': firstFrom!.warehouseCode,
             'ToWarehouse': firstTo!.warehouseCode,
             'Comments': comments,
+            ...await _d.transferType(),
             'StockTransferLines': docLines,
           }
         ),

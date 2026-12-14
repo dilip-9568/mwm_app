@@ -123,6 +123,27 @@ void main() {
     expect(line.missingLocation(TxKind.stockTransfer), isFalse);
   });
 
+  test('stock transfer: source bin, items, then the destination fills every row', () async {
+    final c = session(TxKind.stockTransfer);
+    await c.handleScan('MGS0100');
+
+    await c.handleScan('D');
+    expect(state(TxKind.stockTransfer).notice!.code, NoticeCode.scanTargetForRows);
+    // The next item is not blocked by the row still waiting for its target.
+    await c.handleScan('N');
+    expect(state(TxKind.stockTransfer).lines, hasLength(2));
+
+    expect(await c.handleScan('MGS0200'), ScanTone.success);
+    final s = state(TxKind.stockTransfer);
+    expect(s.notice!.code, NoticeCode.rowsTargetSet);
+    for (final l in s.lines) {
+      expect(l.from, const LocationRef('MGS', 'MGS0100'));
+      expect(l.to, const LocationRef('MGS', 'MGS0200'));
+    }
+    // As on the legacy terminal, the move is done: both locks are released.
+    expect(s.locked, isFalse);
+  });
+
   test('goods issue checks stock in the default bin', () async {
     final c = session(TxKind.goodsIssue);
 

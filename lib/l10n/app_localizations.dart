@@ -2020,6 +2020,18 @@ abstract class AppLocalizations {
   /// **'{item}: bin missing – scan the bin for this row'**
   String noticeRowLocationMissing(String item);
 
+  /// No description provided for @noticeScanTargetForRows.
+  ///
+  /// In en, this message translates to:
+  /// **'{item} added – scan the destination bin'**
+  String noticeScanTargetForRows(String item);
+
+  /// No description provided for @noticeRowsTargetSet.
+  ///
+  /// In en, this message translates to:
+  /// **'Destination {location} set for {count} rows'**
+  String noticeRowsTargetSet(String location, String count);
+
   /// No description provided for @aiContainer.
   ///
   /// In en, this message translates to:
