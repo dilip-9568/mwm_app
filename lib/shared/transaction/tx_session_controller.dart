@@ -78,6 +78,7 @@ class TxSessionState {
   TxSessionState copyWith({
     LocationRef? from,
     LocationRef? to,
+    bool clearLocations = false,
     bool? fromLocked,
     bool? toLocked,
     List<TxLine>? lines,
@@ -93,8 +94,8 @@ class TxSessionState {
   }) =>
       TxSessionState(
         kind: kind,
-        from: from ?? this.from,
-        to: to ?? this.to,
+        from: clearLocations ? null : from ?? this.from,
+        to: clearLocations ? null : to ?? this.to,
         fromLocked: fromLocked ?? this.fromLocked,
         toLocked: toLocked ?? this.toLocked,
         lines: lines ?? this.lines,
@@ -239,11 +240,14 @@ class TxSessionController extends Notifier<TxSessionState> {
   bool get _awaitsTarget =>
       kind.binLevel && kind.usesSource && kind.usesTarget && state.fromLocked && !state.toLocked;
 
+  /// The ⊕ scan ends the move: the waiting rows get [loc], and ⊖ and ⊕ are
+  /// cleared from the header, as the legacy terminal does
+  /// (`AppShell.SetLockOn(true, "", "")`). Each row keeps its own bins.
   ScanTone _fillTargets(List<TxLine> waiting, LocationRef loc) {
     final ids = {for (final l in waiting) l.id};
     state = state.copyWith(
       lines: [for (final l in state.lines) ids.contains(l.id) ? l.copyWith(to: loc) : l],
-      to: loc,
+      clearLocations: true,
       fromLocked: false,
       toLocked: false,
       clearSelection: true,

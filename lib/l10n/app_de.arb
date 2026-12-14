@@ -243,6 +243,7 @@
   "noticeDuplicateBarcode": "{code} wurde bereits gescannt",
   "noticeScanSourceFirst": "Zuerst den Quellplatz scannen oder wählen",
   "noticeScanTargetFirst": "Zuerst das Ziel scannen oder wählen",
+  "lineScanBin": "Platz scannen",
   "noticeScanBinFirst": "{item} nicht übernommen – zuerst den Lagerplatz scannen, dann den Artikel",
   "noticeSaveSourceBinMissing": "Speichern nicht möglich – {count, plural, =1{1 Zeile hat} other{{count} Zeilen haben}} keinen Quell-Lagerplatz ({items}). Zuerst den Quell-Lagerplatz scannen.",
   "noticeSaveTargetBinMissing": "Speichern nicht möglich – {count, plural, =1{1 Zeile hat} other{{count} Zeilen haben}} keinen Ziel-Lagerplatz ({items}). Ziel-Lagerplatz scannen, dann speichern.",

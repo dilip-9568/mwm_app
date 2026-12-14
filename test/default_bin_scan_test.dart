@@ -165,8 +165,11 @@ void main() {
       expect(l.from, const LocationRef('MGS', 'MGS0100'));
       expect(l.to, const LocationRef('MGS', 'MGS0200'));
     }
-    // As on the legacy terminal, the move is done: both locks are released.
+    // As on the legacy terminal, the move is done: both locks are released
+    // and ⊖/⊕ are cleared from the header (SetLockOn(true, "", "")).
     expect(s.locked, isFalse);
+    expect(s.from, isNull);
+    expect(s.to, isNull);
   });
 
   test('stock transfer: saving without the destination bin alerts on the scan screen', () async {

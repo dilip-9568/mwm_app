@@ -1480,6 +1480,12 @@ abstract class AppLocalizations {
   /// **'Scan or select the destination first'**
   String get noticeScanTargetFirst;
 
+  /// No description provided for @lineScanBin.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan bin'**
+  String get lineScanBin;
+
   /// No description provided for @noticeScanBinFirst.
   ///
   /// In en, this message translates to:

@@ -78,7 +78,7 @@ class _TxSessionPageState extends ConsumerState<TxSessionPage> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (_) => _LineEditorSheet(line: line, kind: widget.kind, source: s.from, available: s.available[line.id]),
+      builder: (_) => _LineEditorSheet(line: line, kind: widget.kind, source: line.from ?? s.from, available: s.available[line.id]),
     );
     if (updated == null || !mounted) return;
     if (updated.remove) {
@@ -114,6 +114,16 @@ class _TxSessionPageState extends ConsumerState<TxSessionPage> {
     final whs = ref.read(warehouseMapProvider);
     final user = ref.read(currentUserNameProvider);
     String loc(LocationRef? r) => r == null ? '–' : (r.hasBin ? r.label : '${r.warehouseCode} · ${whs[r.warehouseCode]?.name ?? ''}');
+    // The rows' own bins (header ⊖/⊕ are cleared once a move is complete):
+    // one bin, or the first two and how many more.
+    String locs(LocationRef? Function(TxLine) side, LocationRef? header) {
+      final all = <LocationRef?>{for (final line in s.lines.reversed) side(line) ?? header}.nonNulls.toList();
+      if (all.length <= 1) return loc(all.firstOrNull ?? header);
+      final shown = all.take(2).map(loc).join(', ');
+      return all.length > 2 ? '$shown +${all.length - 2}' : shown;
+    }
+    bool binned(LocationRef? Function(TxLine) side, LocationRef? header) =>
+        s.lines.any((line) => (side(line) ?? header)?.hasBin ?? false) || (header?.hasBin ?? false);
     await showTransactionReview(
       context,
       TransactionReviewPage(
@@ -121,8 +131,10 @@ class _TxSessionPageState extends ConsumerState<TxSessionPage> {
         object: widget.kind.sapObject,
         issues: _ctrl.validate(),
         facts: [
-          if (widget.kind.usesSource) ReviewFact(l.from, loc(s.from), icon: Icons.logout_rounded, mono: s.from?.hasBin ?? false),
-          if (widget.kind.usesTarget) ReviewFact(l.to, loc(s.to), icon: Icons.login_rounded, mono: s.to?.hasBin ?? false),
+          if (widget.kind.usesSource)
+            ReviewFact(l.from, locs((x) => x.from, s.from), icon: Icons.logout_rounded, mono: binned((x) => x.from, s.from)),
+          if (widget.kind.usesTarget)
+            ReviewFact(l.to, locs((x) => x.to, s.to), icon: Icons.login_rounded, mono: binned((x) => x.to, s.to)),
           ReviewFact(l.postedBy, user, icon: Icons.person_outline_rounded),
           ReviewFact(l.postingDate, Fmt.date(DateTime.now()), icon: Icons.event_rounded),
         ],
@@ -221,6 +233,9 @@ class _TxSessionPageState extends ConsumerState<TxSessionPage> {
                           key: ValueKey(s.lines[i].id),
                           line: s.lines[i],
                           kind: kind,
+                          // Rows without their own bin are posted with the header's.
+                          from: s.lines[i].from ?? s.from,
+                          to: s.lines[i].to ?? s.to,
                           selected: s.selectedId == s.lines[i].id,
                           available: s.available[s.lines[i].id],
                           onTap: () {
@@ -275,6 +290,8 @@ class _TxLineTile extends StatelessWidget {
     super.key,
     required this.line,
     required this.kind,
+    required this.from,
+    required this.to,
     required this.selected,
     required this.available,
     required this.onTap,
@@ -286,6 +303,8 @@ class _TxLineTile extends StatelessWidget {
 
   final TxLine line;
   final TxKind kind;
+  final LocationRef? from;
+  final LocationRef? to;
   final bool selected;
   final double? available;
   final VoidCallback onTap;
@@ -304,6 +323,7 @@ class _TxLineTile extends StatelessWidget {
     final missingSerial = tracked && item.isSerial && line.serial == null;
     final overStock = available != null && line.quantity > available!;
     final hasError = missingBatch || missingSerial || overStock || line.quantity <= 0;
+    final missingBin = (kind.usesSource && from == null) || (kind.usesTarget && to == null);
     final serialLocked = item.isSerial && line.serial != null;
 
     return Padding(
@@ -322,9 +342,14 @@ class _TxLineTile extends StatelessWidget {
           code: item.code,
           description: item.description,
           selected: selected,
-          statusColor: hasError ? p.danger : p.success,
+          statusColor: hasError
+              ? p.danger
+              : missingBin
+                  ? p.warning
+                  : p.success,
           onTap: onTap,
           onLongPress: onLongPress,
+          footer: _LineLocations(kind: kind, from: from, to: to),
           chips: [
             if (line.batch != null) LineChip(icon: Icons.layers_rounded, text: line.batch!),
             if (missingBatch) LineChip(icon: Icons.layers_rounded, text: l.batchMissing, tone: Tone.danger),
@@ -362,6 +387,53 @@ class _TxLineTile extends StatelessWidget {
                 ),
         ),
       ),
+    );
+  }
+}
+
+/// The row's ⊖ From and ⊕ To bins side by side, as on every legacy scan row
+/// (ScanRowsView: FromLoc / ToLoc). A side the row still needs is shown in
+/// the warning colour (the legacy orange ⚠).
+class _LineLocations extends StatelessWidget {
+  const _LineLocations({required this.kind, required this.from, required this.to});
+  final TxKind kind;
+  final LocationRef? from;
+  final LocationRef? to;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    final l = context.l10n;
+    Widget side(IconData icon, LocationRef? loc) {
+      final color = loc == null ? p.warning : p.textSecondary;
+      return Expanded(
+        child: Row(
+          children: [
+            Icon(icon, size: 14, color: loc == null ? p.warning : p.accent),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                loc?.label ?? l.lineScanBin,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: context.text.labelMedium?.copyWith(
+                  color: color,
+                  fontFamily: loc == null ? null : 'monospace',
+                  fontWeight: loc == null ? FontWeight.w600 : null,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Row(
+      children: [
+        if (kind.usesSource) side(Icons.remove_circle_outline_rounded, from),
+        if (kind.usesSource && kind.usesTarget) const SizedBox(width: AppSpace.sm),
+        if (kind.usesTarget) side(Icons.add_circle_outline_rounded, to),
+      ],
     );
   }
 }

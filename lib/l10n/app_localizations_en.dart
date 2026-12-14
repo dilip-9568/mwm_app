@@ -765,6 +765,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get noticeScanTargetFirst => 'Scan or select the destination first';
 
   @override
+  String get lineScanBin => 'Scan bin';
+
+  @override
   String noticeScanBinFirst(String item) {
     return '$item not added – scan the bin location first, then the item';
   }

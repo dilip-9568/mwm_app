@@ -768,6 +768,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String get noticeScanTargetFirst => 'Zuerst das Ziel scannen oder wählen';
 
   @override
+  String get lineScanBin => 'Platz scannen';
+
+  @override
   String noticeScanBinFirst(String item) {
     return '$item nicht übernommen – zuerst den Lagerplatz scannen, dann den Artikel';
   }

@@ -750,6 +750,9 @@ class AppLocalizationsHu extends AppLocalizations {
       'Először szkennelje vagy válassza ki a célt';
 
   @override
+  String get lineScanBin => 'Tárhely szkennelése';
+
+  @override
   String noticeScanBinFirst(String item) {
     return '$item nincs hozzáadva – először a tárhelyet szkennelje, utána a cikket';
   }
