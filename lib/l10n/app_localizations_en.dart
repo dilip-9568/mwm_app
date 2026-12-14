@@ -765,6 +765,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get noticeScanTargetFirst => 'Scan or select the destination first';
 
   @override
+  String noticeScanBinFirst(String item) {
+    return '$item not added – scan the bin location first, then the item';
+  }
+
+  @override
   String noticeSerialNotInSource(String serial, String location) {
     return 'Serial $serial is not stored in $location';
   }

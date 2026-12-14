@@ -18,6 +18,7 @@ String noticeText(AppLocalizations l, ScanNotice n) {
     NoticeCode.duplicateBarcode => l.noticeDuplicateBarcode(a('code')),
     NoticeCode.scanSourceFirst => l.noticeScanSourceFirst,
     NoticeCode.scanTargetFirst => l.noticeScanTargetFirst,
+    NoticeCode.scanBinFirst => l.noticeScanBinFirst(a('item')),
     NoticeCode.serialNotInSource => l.noticeSerialNotInSource(a('serial'), a('location')),
     NoticeCode.notInStock => l.noticeNotInStock(a('item'), a('location')),
     NoticeCode.insufficientStock => l.noticeInsufficientStock(a('item'), a('available')),

@@ -288,6 +288,13 @@ class TxSessionController extends Notifier<TxSessionState> {
   }
 
   Future<ScanTone> _scanItem(ScanResolution res) async {
+    // Client rule (2026-12-14), stricter than the legacy default-bin fill:
+    // on a Stock Transfer the source bin is scanned before any item. An item
+    // scanned with no ⊖ bin locked is refused with the error alert. After
+    // the ⊕ scan releases both locks, the next move starts with a bin again.
+    if (kind == TxKind.stockTransfer && !(state.fromLocked && state.from != null)) {
+      return _say(ScanTone.error, NoticeCode.scanBinFirst, {'item': res.item?.code ?? res.code});
+    }
     // Legacy rule: with no bin locked, the selected ⚠ row must get its bin
     // before the next item is scanned.
     final pending = state.selected;

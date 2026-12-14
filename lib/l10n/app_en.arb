@@ -262,6 +262,8 @@
   "@noticeDuplicateBarcode": {"placeholders": {"code": {"type": "String"}}},
   "noticeScanSourceFirst": "Scan or select the source location first",
   "noticeScanTargetFirst": "Scan or select the destination first",
+  "noticeScanBinFirst": "{item} not added – scan the bin location first, then the item",
+  "@noticeScanBinFirst": {"placeholders": {"item": {"type": "String"}}},
   "noticeSerialNotInSource": "Serial {serial} is not stored in {location}",
   "@noticeSerialNotInSource": {"placeholders": {"serial": {"type": "String"}, "location": {"type": "String"}}},
   "noticeNotInStock": "{item} is not in stock at {location}",

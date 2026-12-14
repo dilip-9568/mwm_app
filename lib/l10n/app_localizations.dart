@@ -1480,6 +1480,12 @@ abstract class AppLocalizations {
   /// **'Scan or select the destination first'**
   String get noticeScanTargetFirst;
 
+  /// No description provided for @noticeScanBinFirst.
+  ///
+  /// In en, this message translates to:
+  /// **'{item} not added – scan the bin location first, then the item'**
+  String noticeScanBinFirst(String item);
+
   /// No description provided for @noticeSerialNotInSource.
   ///
   /// In en, this message translates to:

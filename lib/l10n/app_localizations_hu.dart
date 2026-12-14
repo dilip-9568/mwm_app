@@ -750,6 +750,11 @@ class AppLocalizationsHu extends AppLocalizations {
       'Először szkennelje vagy válassza ki a célt';
 
   @override
+  String noticeScanBinFirst(String item) {
+    return '$item nincs hozzáadva – először a tárhelyet szkennelje, utána a cikket';
+  }
+
+  @override
   String noticeSerialNotInSource(String serial, String location) {
     return 'A(z) $serial sorozatszám nincs a(z) $location helyen';
   }

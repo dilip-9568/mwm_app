@@ -768,6 +768,11 @@ class AppLocalizationsDe extends AppLocalizations {
   String get noticeScanTargetFirst => 'Zuerst das Ziel scannen oder wählen';
 
   @override
+  String noticeScanBinFirst(String item) {
+    return '$item nicht übernommen – zuerst den Lagerplatz scannen, dann den Artikel';
+  }
+
+  @override
   String noticeSerialNotInSource(String serial, String location) {
     return 'Seriennummer $serial liegt nicht auf $location';
   }

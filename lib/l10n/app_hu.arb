@@ -243,6 +243,7 @@
   "noticeDuplicateBarcode": "{code} már szkennelve",
   "noticeScanSourceFirst": "Először szkennelje vagy válassza ki a forrást",
   "noticeScanTargetFirst": "Először szkennelje vagy válassza ki a célt",
+  "noticeScanBinFirst": "{item} nincs hozzáadva – először a tárhelyet szkennelje, utána a cikket",
   "noticeSerialNotInSource": "A(z) {serial} sorozatszám nincs a(z) {location} helyen",
   "noticeNotInStock": "{item} nincs készleten itt: {location}",
   "noticeInsufficientStock": "Nincs elég {item} – csak {available} elérhető",

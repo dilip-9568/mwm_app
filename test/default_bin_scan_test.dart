@@ -110,17 +110,42 @@ void main() {
     expect(state(TxKind.goodsReceipt).lines, hasLength(2));
   });
 
-  test('stock transfer: source from the default bin, the next bin fills the target', () async {
+  test('stock transfer: an item scanned before the bin is refused with an alert', () async {
     final c = session(TxKind.stockTransfer);
 
-    expect(await c.handleScan('D'), ScanTone.warning);
-    expect(state(TxKind.stockTransfer).lines.single.from, const LocationRef('MGS', 'MGS-DEF'));
-    expect(repo.availableAt.first, const LocationRef('MGS', 'MGS-DEF'));
+    expect(await c.handleScan('D'), ScanTone.error);
+    final s = state(TxKind.stockTransfer);
+    expect(s.notice!.code, NoticeCode.scanBinFirst);
+    expect(s.notice!.arg('item'), 'D');
+    // Not taken from the default bin: nothing is added.
+    expect(s.lines, isEmpty);
+    expect(repo.availableAt, isEmpty);
 
+    await c.handleScan('MGS0100');
+    expect(await c.handleScan('D'), ScanTone.warning);
+    expect(state(TxKind.stockTransfer).lines.single.from, const LocationRef('MGS', 'MGS0100'));
+  });
+
+  test('stock transfer: after a finished move the next item needs a bin again', () async {
+    final c = session(TxKind.stockTransfer);
+    await c.handleScan('MGS0100');
+    await c.handleScan('D');
     await c.handleScan('MGS0200');
-    final line = state(TxKind.stockTransfer).lines.single;
-    expect(line.to, const LocationRef('MGS', 'MGS0200'));
-    expect(line.missingLocation(TxKind.stockTransfer), isFalse);
+    expect(state(TxKind.stockTransfer).locked, isFalse);
+
+    expect(await c.handleScan('D'), ScanTone.error);
+    expect(state(TxKind.stockTransfer).notice!.code, NoticeCode.scanBinFirst);
+    expect(state(TxKind.stockTransfer).lines, hasLength(1));
+  });
+
+  test('stock transfer: with both bins locked items keep going', () async {
+    final c = session(TxKind.stockTransfer);
+    await c.handleScan('MGS0100');
+    c.setTo(const LocationRef('MGS', 'MGS0200'));
+
+    expect(await c.handleScan('D'), ScanTone.success);
+    expect(await c.handleScan('N'), ScanTone.success);
+    expect(state(TxKind.stockTransfer).lines, hasLength(2));
   });
 
   test('stock transfer: source bin, items, then the destination fills every row', () async {

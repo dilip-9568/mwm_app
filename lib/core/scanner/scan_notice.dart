@@ -18,6 +18,7 @@ enum NoticeCode {
   duplicateBarcode,
   scanSourceFirst,
   scanTargetFirst,
+  scanBinFirst,
   serialNotInSource,
   notInStock,
   insufficientStock,

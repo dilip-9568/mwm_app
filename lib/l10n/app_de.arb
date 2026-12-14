@@ -243,6 +243,7 @@
   "noticeDuplicateBarcode": "{code} wurde bereits gescannt",
   "noticeScanSourceFirst": "Zuerst den Quellplatz scannen oder wählen",
   "noticeScanTargetFirst": "Zuerst das Ziel scannen oder wählen",
+  "noticeScanBinFirst": "{item} nicht übernommen – zuerst den Lagerplatz scannen, dann den Artikel",
   "noticeSerialNotInSource": "Seriennummer {serial} liegt nicht auf {location}",
   "noticeNotInStock": "{item} ist auf {location} nicht vorrätig",
   "noticeInsufficientStock": "Nicht genug {item} – nur {available} verfügbar",
