@@ -780,10 +780,10 @@ class AppLocalizationsDe extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count Zeilen haben',
-      one: '1 Zeile hat',
+      other: '$count Artikel',
+      one: 'Artikel $items',
     );
-    return 'Speichern nicht möglich – $_temp0 keinen Quell-Lagerplatz ($items). Zuerst den Quell-Lagerplatz scannen.';
+    return 'Quell-Lagerplatz fehlt für $_temp0. Quell-Lagerplatz scannen, dann speichern.';
   }
 
   @override
@@ -791,10 +791,10 @@ class AppLocalizationsDe extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count Zeilen haben',
-      one: '1 Zeile hat',
+      other: '$count Artikel',
+      one: 'Artikel $items',
     );
-    return 'Speichern nicht möglich – $_temp0 keinen Ziel-Lagerplatz ($items). Ziel-Lagerplatz scannen, dann speichern.';
+    return 'Ziel-Lagerplatz fehlt für $_temp0. Ziel-Lagerplatz scannen, dann speichern.';
   }
 
   @override

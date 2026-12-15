@@ -184,7 +184,7 @@ void main() {
     expect(s.notice!.tone, ScanTone.error);
     expect(s.notice!.code, NoticeCode.saveTargetBinMissing);
     expect(s.notice!.arg('count'), '2');
-    expect(s.notice!.arg('items'), 'D, N');
+    expect(s.notice!.arg('items'), 'D');
     // The oldest waiting row is selected, ready for the bin scan.
     expect(s.selected!.item.code, 'D');
 

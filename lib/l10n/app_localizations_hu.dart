@@ -762,10 +762,10 @@ class AppLocalizationsHu extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count sornak',
-      one: '1 sornak',
+      other: '$count cikk',
+      one: 'cikk: $items',
     );
-    return 'Nem menthető – $_temp0 nincs forrás tárhelye ($items). Először a forrás tárhelyet szkennelje.';
+    return 'Hiányzik a forrás tárhely – $_temp0. Szkennelje a forrás tárhelyet, majd mentsen.';
   }
 
   @override
@@ -773,10 +773,10 @@ class AppLocalizationsHu extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count sornak',
-      one: '1 sornak',
+      other: '$count cikk',
+      one: 'cikk: $items',
     );
-    return 'Nem menthető – $_temp0 nincs cél tárhelye ($items). Szkennelje a cél tárhelyet, majd mentsen.';
+    return 'Hiányzik a cél tárhely – $_temp0. Szkennelje a cél tárhelyet, majd mentsen.';
   }
 
   @override

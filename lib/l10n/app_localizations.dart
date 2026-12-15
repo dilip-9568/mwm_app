@@ -1495,13 +1495,13 @@ abstract class AppLocalizations {
   /// No description provided for @noticeSaveSourceBinMissing.
   ///
   /// In en, this message translates to:
-  /// **'Cannot save – {count, plural, =1{1 row has} other{{count} rows have}} no source bin ({items}). Scan the source bin first.'**
+  /// **'Source bin missing for {count, plural, =1{item {items}} other{{count} items}}. Scan the source bin, then save.'**
   String noticeSaveSourceBinMissing(int count, String items);
 
   /// No description provided for @noticeSaveTargetBinMissing.
   ///
   /// In en, this message translates to:
-  /// **'Cannot save – {count, plural, =1{1 row has} other{{count} rows have}} no destination bin ({items}). Scan the destination bin, then save.'**
+  /// **'Destination bin missing for {count, plural, =1{item {items}} other{{count} items}}. Scan the destination bin, then save.'**
   String noticeSaveTargetBinMissing(int count, String items);
 
   /// No description provided for @noticeSerialNotInSource.

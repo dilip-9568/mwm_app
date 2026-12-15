@@ -166,11 +166,10 @@ class TxSessionController extends Notifier<TxSessionState> {
         ? (noSource, NoticeCode.saveSourceBinMissing)
         : (noTarget, NoticeCode.saveTargetBinMissing);
     if (missing.isEmpty) return true;
-    final codes = {for (final l in missing.reversed) l.item.code}.toList();
-    final items = codes.length <= 3 ? codes.join(', ') : '${codes.take(3).join(', ')} +${codes.length - 3}';
-    // Lines are newest first: select the oldest row still waiting.
+    // Lines are newest first: select the oldest row still waiting. One row
+    // is named by its item; several are given as a count only.
     state = state.copyWith(selectedId: missing.last.id);
-    _say(ScanTone.error, code, {'count': '${missing.length}', 'items': items});
+    _say(ScanTone.error, code, {'count': '${missing.length}', 'items': missing.last.item.code});
     return false;
   }
 

@@ -777,10 +777,10 @@ class AppLocalizationsEn extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count rows have',
-      one: '1 row has',
+      other: '$count items',
+      one: 'item $items',
     );
-    return 'Cannot save – $_temp0 no source bin ($items). Scan the source bin first.';
+    return 'Source bin missing for $_temp0. Scan the source bin, then save.';
   }
 
   @override
@@ -788,10 +788,10 @@ class AppLocalizationsEn extends AppLocalizations {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count rows have',
-      one: '1 row has',
+      other: '$count items',
+      one: 'item $items',
     );
-    return 'Cannot save – $_temp0 no destination bin ($items). Scan the destination bin, then save.';
+    return 'Destination bin missing for $_temp0. Scan the destination bin, then save.';
   }
 
   @override
