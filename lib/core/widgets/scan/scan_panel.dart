@@ -22,7 +22,8 @@ import '../feedback.dart';
 import '../status_badge.dart';
 import 'camera_scan_view.dart';
 
-/// What the Scan button does on this device.
+/// How scans are started on this device: built-in scanner (side key / F2,
+/// no on-screen button), camera viewfinder or typing.
 enum _ScanMode { hardware, camera, type }
 
 /// The primary scanning surface used by every workflow.
@@ -111,9 +112,9 @@ class ScanPanelState extends ConsumerState<ScanPanel> with TickerProviderStateMi
     return _cameraSupported ? _ScanMode.camera : _ScanMode.type;
   }
 
-  /// Scan button / F2: fires the device's built-in scanner (Honeywell or
-  /// Zebra); on a phone without one it opens the camera viewfinder inside
-  /// the panel; elsewhere (desktop) it focuses the field for typing.
+  /// F2 (and the Scan button where shown): fires the device's built-in
+  /// Honeywell scanner; on a phone without one it opens the camera
+  /// viewfinder inside the panel; elsewhere (desktop) it focuses the field.
   Future<void> scan() async {
     final service = ref.read(scannerServiceProvider);
     if (!service.isHardware) {
@@ -262,13 +263,16 @@ class ScanPanelState extends ConsumerState<ScanPanel> with TickerProviderStateMi
                     ),
                   ),
                 ),
-                const SizedBox(width: AppSpace.xs),
-                _ScanButton(
-                  busy: _busy,
-                  mode: _mode,
-                  cameraOpen: _camera,
-                  onTap: _busy ? null : scan,
-                ),
+                // Like the old app, a built-in scanner has no on-screen Scan
+                // button: the side key (or F2) fires it.
+                if (_mode != _ScanMode.hardware) ...[
+                  const SizedBox(width: AppSpace.xs),
+                  _ScanButton(
+                    camera: _mode == _ScanMode.camera,
+                    cameraOpen: _camera,
+                    onTap: _busy ? null : scan,
+                  ),
+                ],
               ],
             ),
             AnimatedSize(
@@ -368,15 +372,13 @@ class _MiniToggle extends StatelessWidget {
 
 class _ScanButton extends StatelessWidget {
   const _ScanButton({
-    required this.busy,
-    required this.mode,
+    required this.camera,
     required this.cameraOpen,
     required this.onTap,
   });
-  final bool busy;
 
-  /// What the button does: device scanner, camera viewfinder or typing.
-  final _ScanMode mode;
+  /// True: toggles the camera viewfinder; false (desktop): focuses the field for typing.
+  final bool camera;
   final bool cameraOpen;
   final VoidCallback? onTap;
 
@@ -395,11 +397,7 @@ class _ScanButton extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Tooltip(
-            message: switch (mode) {
-              _ScanMode.hardware => l.hardwareScanTooltip,
-              _ScanMode.camera => cameraOpen ? l.closeCamera : l.cameraScanTooltip,
-              _ScanMode.type => l.scanHint,
-            },
+            message: camera ? (cameraOpen ? l.closeCamera : l.cameraScanTooltip) : l.scanHint,
             child: InkWell(
               onTap: onTap,
               borderRadius: BorderRadius.circular(AppRadius.md),
@@ -408,11 +406,7 @@ class _ScanButton extends StatelessWidget {
                 child: Row(
                   children: [
                     Icon(
-                      switch (mode) {
-                        _ScanMode.hardware => Icons.barcode_reader,
-                        _ScanMode.camera => cameraOpen ? Icons.close_rounded : Icons.photo_camera_rounded,
-                        _ScanMode.type => Icons.keyboard_rounded,
-                      },
+                      camera ? (cameraOpen ? Icons.close_rounded : Icons.photo_camera_rounded) : Icons.keyboard_rounded,
                       color: Colors.white,
                       size: 20,
                     ),

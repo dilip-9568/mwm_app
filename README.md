@@ -27,9 +27,10 @@ flutter build apk --debug   # build/app/outputs/flutter-apk/app-debug.apk
 
 - **Sign in:** choose the company, then sign in with a SAP Business One user. Only the user name
   and company are remembered, never the password.
-- **Scanning:** every workflow has a scan panel. On Honeywell and Zebra handhelds the **Scan**
-  button (or **F2**) fires the built-in scanner; on phones it opens the camera. You can also type a
-  code and press Enter; keyboard-wedge scanners work the same way.
+- **Scanning:** every workflow has a scan panel. On Honeywell handhelds the yellow side keys (or
+  **F2**) fire the built-in scanner; there is no on-screen Scan button, as in the old app. On phones
+  the **Scan** button opens the camera. You can also type a code and press Enter; keyboard-wedge
+  scanners work the same way.
 - **Function keys:** F1 location/bin · F2 scan · F3 review/save · Del remove line (only while the
   scan field is empty) · Tab next line. The same actions appear as on-screen key caps.
 - **Info mode:** the *Info* toggle in the scan panel shows what a code is without adding lines.
@@ -81,10 +82,12 @@ MWM_SL_URL=https://host:50000/b1s/v1 MWM_SL_DB=SBODEMO MWM_SL_USER=manager MWM_S
 
 `MWM_SL_WRITE=1` also posts documents; use it only on a test company.
 
-**Scanner hardware:** implement `ScannerService` (for example a Honeywell or Zebra DataWedge
-broadcast receiver over a platform channel) and override `scannerServiceProvider`. Keyboard-wedge
-input already works through the focused scan field. Honeywell and Zebra integrations are
-**not implemented or tested**; Settings marks them as *Planned*.
+**Scanner hardware:** Honeywell is the only supported handheld. `HardwareScannerService`
+(lib/core/scanner/scanner_service.dart) talks to
+android/app/src/main/kotlin/com/hubergroup/mwm/HardwareScanner.kt, which claims the Honeywell scan
+service and receives decodes as broadcast intents (GS1 separators kept). It is picked automatically
+when the Honeywell service is installed, or forced in Settings. Keyboard-wedge input works through
+the focused scan field on any other device.
 
 ## Notes
 

@@ -452,11 +452,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get scannerHoneywell => 'Honeywell';
 
   @override
-  String get scannerZebra => 'Zebra DataWedge';
-
-  @override
   String get scannerHardwareHint =>
-      'Built-in scanner. The Scan button and side keys fire the scan engine directly – no camera.';
+      'Built-in scanner. The side keys and F2 fire the scan engine directly – no camera.';
 
   @override
   String get audibleFeedback => 'Audible feedback';
@@ -590,9 +587,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get hideKeyboard => 'Hide keyboard';
-
-  @override
-  String get hardwareScanTooltip => 'Start the device scanner (F2)';
 
   @override
   String get scannerUnavailable =>

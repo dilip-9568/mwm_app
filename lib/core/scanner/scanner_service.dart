@@ -12,7 +12,7 @@ import '../../shared/state/settings_controller.dart';
 /// [KeyboardScannerService] receives manual entry, keyboard-wedge input
 /// from the focused scan field and camera scans.
 /// [HardwareScannerService] drives the built-in scan engine of Honeywell
-/// and Zebra handhelds, so the on-screen Scan button fires the laser/imager
+/// handhelds: side-key scans arrive on [scans] and F2 fires the imager
 /// (no camera). [scannerServiceProvider] picks one from the settings.
 abstract interface class ScannerService {
   /// Raw barcode strings, one event per scan.
@@ -54,7 +54,7 @@ class KeyboardScannerService implements ScannerService {
   void dispose() => _controller.close();
 }
 
-/// Honeywell / Zebra scan engine over the `cit_mwm/scanner` platform channel
+/// Honeywell scan engine over the `cit_mwm/scanner` platform channel
 /// (android/app/src/main/kotlin/.../HardwareScanner.kt). Scans from the side
 /// key and from [trigger] both arrive on [scans]; manual entry still works.
 class HardwareScannerService extends KeyboardScannerService {
@@ -109,7 +109,7 @@ class HardwareScannerService extends KeyboardScannerService {
   }
 }
 
-/// The built-in scan engine found on this device (Honeywell or Zebra), or
+/// The built-in scan engine found on this device (Honeywell), or
 /// null on phones, emulators, tests and other platforms.
 final detectedScannerProvider = FutureProvider<ScannerType?>((ref) async {
   if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return null;
@@ -123,13 +123,13 @@ final detectedScannerProvider = FutureProvider<ScannerType?>((ref) async {
   }
 });
 
-/// Honeywell / Zebra chosen in settings wins; otherwise a detected built-in
-/// scanner is used automatically. Without hardware: keyboard / camera input.
+/// Honeywell chosen in settings wins; otherwise a detected built-in scanner
+/// is used automatically. Without hardware: keyboard / camera input.
 final scannerServiceProvider = Provider<ScannerService>((ref) {
   final chosen = ref.watch(settingsProvider.select((s) => s.scannerType));
   final onAndroid = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
   final type = switch (chosen) {
-    ScannerType.honeywell || ScannerType.zebra => onAndroid ? chosen : null,
+    ScannerType.honeywell => onAndroid ? chosen : null,
     _ => ref.watch(detectedScannerProvider).value,
   };
   final ScannerService service = type == null ? KeyboardScannerService() : HardwareScannerService(type);

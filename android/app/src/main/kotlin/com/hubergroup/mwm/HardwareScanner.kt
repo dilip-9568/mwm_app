@@ -7,34 +7,42 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 
 /**
- * Bridges the built-in scan engine of Honeywell and Zebra handhelds to Flutter.
+ * Bridges the built-in scan engine of Honeywell handhelds to Flutter.
  *
- * Uses the vendors' broadcast-intent APIs (no SDK jars needed):
- * - Honeywell: claim the scanner with a data-intent profile, fire it with
- *   ACTION_CONTROL_SCANNER (soft trigger), release it while the app is paused.
- * - Zebra: create/update a DataWedge profile for this app with intent output
- *   (keystroke output off), fire it with SOFT_SCAN_TRIGGER.
+ * Uses Honeywell's broadcast-intent API (no SDK jar needed): claim the scanner
+ * with a data-intent profile, fire it with ACTION_CONTROL_SCANNER (soft
+ * trigger, F2), release it while the app is paused. The yellow side keys are
+ * handled by the scan service itself and need nothing from the app.
  *
  * Decoded barcodes arrive as broadcasts and are forwarded on the event channel.
  * Intent delivery keeps GS1 group separators (0x1D), which keystroke wedge drops.
+ *
+ * A soft-trigger start acts like holding the side key down: the engine keeps
+ * its light on until a stop is sent. So every start is paired with a stop, sent
+ * on the first decode, after [SOFT_SCAN_TIMEOUT_MS], or on pause/close.
  */
 class HardwareScanner(private val context: Context, messenger: BinaryMessenger) :
     MethodChannel.MethodCallHandler, EventChannel.StreamHandler {
 
-    private enum class Vendor { HONEYWELL, ZEBRA }
-
     private val methods = MethodChannel(messenger, "cit_mwm/scanner")
     private val events = EventChannel(messenger, "cit_mwm/scanner/scans")
     private var sink: EventChannel.EventSink? = null
-    private var vendor: Vendor? = null
+    private var opened = false
     private var receiverRegistered = false
     private var paused = false
+
+    /** True while a soft-trigger scan started by [trigger] still has to be stopped. */
+    private var softScanActive = false
+    private val handler = Handler(Looper.getMainLooper())
+    private val softScanTimeout = Runnable { stopSoftScan() }
 
     init {
         methods.setMethodCallHandler(this)
@@ -43,25 +51,17 @@ class HardwareScanner(private val context: Context, messenger: BinaryMessenger) 
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context, intent: Intent) {
-            if (intent.action != ACTION_SCAN) return
-            val data = when (vendor) {
-                Vendor.HONEYWELL -> intent.getStringExtra("data")
-                Vendor.ZEBRA -> intent.getStringExtra("com.symbol.datawedge.data_string")
-                null -> null
-            }
+            if (intent.action != ACTION_SCAN || !opened) return
+            // A decode ends the soft-trigger scan; otherwise the light stays on.
+            stopSoftScan()
+            val data = intent.getStringExtra("data")
             if (!data.isNullOrEmpty()) sink?.success(data)
         }
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
-            "detect" -> result.success(
-                when {
-                    isInstalled(HONEYWELL_PKG) -> "honeywell"
-                    isInstalled(ZEBRA_PKG) -> "zebra"
-                    else -> null
-                }
-            )
+            "detect" -> result.success(if (isInstalled(HONEYWELL_PKG)) "honeywell" else null)
             "open" -> result.success(open(call.argument<String>("type")))
             "close" -> {
                 close()
@@ -80,60 +80,68 @@ class HardwareScanner(private val context: Context, messenger: BinaryMessenger) 
         sink = null
     }
 
-    /** Returns true when the requested vendor's scan service exists on this device. */
+    /** Returns true when the Honeywell scan service exists on this device. */
     private fun open(type: String?): Boolean {
         close()
-        val v = when (type) {
-            "honeywell" -> Vendor.HONEYWELL
-            "zebra" -> Vendor.ZEBRA
-            else -> return false
-        }
-        val pkg = if (v == Vendor.HONEYWELL) HONEYWELL_PKG else ZEBRA_PKG
-        if (!isInstalled(pkg)) return false
-        vendor = v
+        if (type != "honeywell" || !isInstalled(HONEYWELL_PKG)) return false
+        opened = true
         registerReceiver()
-        when (v) {
-            Vendor.HONEYWELL -> if (!paused) claimHoneywell()
-            Vendor.ZEBRA -> configureDataWedge()
-        }
+        if (!paused) claimScanner()
         return true
     }
 
     private fun close() {
-        if (vendor == Vendor.HONEYWELL) releaseHoneywell()
-        vendor = null
+        stopSoftScan()
+        if (opened) releaseScanner()
+        opened = false
         if (receiverRegistered) {
             runCatching { context.unregisterReceiver(receiver) }
             receiverRegistered = false
         }
     }
 
-    /** Soft trigger: start (or stop) a scan, like pressing the side key. */
+    /**
+     * Soft trigger: start (or stop) a scan, like pressing (or releasing) the side key.
+     * A started scan is stopped again on decode or after [SOFT_SCAN_TIMEOUT_MS].
+     */
     private fun trigger(start: Boolean): Boolean {
-        when (vendor) {
-            Vendor.HONEYWELL -> context.sendBroadcast(
-                Intent("com.honeywell.aidc.action.ACTION_CONTROL_SCANNER")
-                    .setPackage(HONEYWELL_PKG)
-                    .putExtra("com.honeywell.aidc.extra.EXTRA_SCAN", start)
-            )
-            Vendor.ZEBRA -> context.sendBroadcast(
-                Intent(DW_ACTION)
-                    .setPackage(ZEBRA_PKG)
-                    .putExtra("com.symbol.datawedge.api.SOFT_SCAN_TRIGGER", if (start) "START_SCANNING" else "STOP_SCANNING")
-            )
-            null -> return false
+        if (!opened) return false
+        handler.removeCallbacks(softScanTimeout)
+        if (!start) {
+            stopSoftScan(force = true)
+            return true
         }
+        sendTrigger(true)
+        softScanActive = true
+        handler.postDelayed(softScanTimeout, SOFT_SCAN_TIMEOUT_MS)
         return true
+    }
+
+    /** Releases a soft-trigger scan if one is running (or always, with [force]). */
+    private fun stopSoftScan(force: Boolean = false) {
+        handler.removeCallbacks(softScanTimeout)
+        if (!softScanActive && !force) return
+        softScanActive = false
+        if (opened) sendTrigger(false)
+    }
+
+    private fun sendTrigger(start: Boolean) {
+        context.sendBroadcast(
+            Intent("com.honeywell.aidc.action.ACTION_CONTROL_SCANNER")
+                .setPackage(HONEYWELL_PKG)
+                .putExtra("com.honeywell.aidc.extra.EXTRA_SCAN", start)
+        )
     }
 
     fun onResume() {
         paused = false
-        if (vendor == Vendor.HONEYWELL) claimHoneywell()
+        if (opened) claimScanner()
     }
 
     fun onPause() {
         paused = true
-        if (vendor == Vendor.HONEYWELL) releaseHoneywell()
+        stopSoftScan()
+        if (opened) releaseScanner()
     }
 
     fun dispose() {
@@ -154,7 +162,7 @@ class HardwareScanner(private val context: Context, messenger: BinaryMessenger) 
         receiverRegistered = true
     }
 
-    private fun claimHoneywell() {
+    private fun claimScanner() {
         val properties = Bundle().apply {
             putBoolean("DPR_DATA_INTENT", true)
             putString("DPR_DATA_INTENT_ACTION", ACTION_SCAN)
@@ -168,50 +176,9 @@ class HardwareScanner(private val context: Context, messenger: BinaryMessenger) 
         )
     }
 
-    private fun releaseHoneywell() {
+    private fun releaseScanner() {
         context.sendBroadcast(
             Intent("com.honeywell.aidc.action.ACTION_RELEASE_SCANNER").setPackage(HONEYWELL_PKG)
-        )
-    }
-
-    /** Creates (or updates) a DataWedge profile bound to this app: barcode in, intent out, no keystrokes. */
-    private fun configureDataWedge() {
-        val barcode = Bundle().apply {
-            putString("PLUGIN_NAME", "BARCODE")
-            putString("RESET_CONFIG", "true")
-            putBundle("PARAM_LIST", Bundle().apply {
-                putString("scanner_selection", "auto")
-                putString("scanner_input_enabled", "true")
-            })
-        }
-        val intentOut = Bundle().apply {
-            putString("PLUGIN_NAME", "INTENT")
-            putString("RESET_CONFIG", "true")
-            putBundle("PARAM_LIST", Bundle().apply {
-                putString("intent_output_enabled", "true")
-                putString("intent_action", ACTION_SCAN)
-                putString("intent_category", Intent.CATEGORY_DEFAULT)
-                putString("intent_delivery", "2") // broadcast
-            })
-        }
-        val keystroke = Bundle().apply {
-            putString("PLUGIN_NAME", "KEYSTROKE")
-            putString("RESET_CONFIG", "true")
-            putBundle("PARAM_LIST", Bundle().apply { putString("keystroke_output_enabled", "false") })
-        }
-        val app = Bundle().apply {
-            putString("PACKAGE_NAME", context.packageName)
-            putStringArray("ACTIVITY_LIST", arrayOf("*"))
-        }
-        val profile = Bundle().apply {
-            putString("PROFILE_NAME", "CIT_MWM")
-            putString("PROFILE_ENABLED", "true")
-            putString("CONFIG_MODE", "CREATE_IF_NOT_EXIST")
-            putParcelableArray("APP_LIST", arrayOf(app))
-            putParcelableArrayList("PLUGIN_CONFIG", arrayListOf(barcode, intentOut, keystroke))
-        }
-        context.sendBroadcast(
-            Intent(DW_ACTION).setPackage(ZEBRA_PKG).putExtra("com.symbol.datawedge.api.SET_CONFIG", profile)
         )
     }
 
@@ -230,7 +197,8 @@ class HardwareScanner(private val context: Context, messenger: BinaryMessenger) 
     companion object {
         const val ACTION_SCAN = "com.hubergroup.mwm.SCAN"
         const val HONEYWELL_PKG = "com.intermec.datacollectionservice"
-        const val ZEBRA_PKG = "com.symbol.datawedge"
-        const val DW_ACTION = "com.symbol.datawedge.api.ACTION"
+
+        /** How long a soft-trigger scan may stay lit without a decode. */
+        const val SOFT_SCAN_TIMEOUT_MS = 5000L
     }
 }

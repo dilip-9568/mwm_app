@@ -928,16 +928,10 @@ abstract class AppLocalizations {
   /// **'Honeywell'**
   String get scannerHoneywell;
 
-  /// No description provided for @scannerZebra.
-  ///
-  /// In en, this message translates to:
-  /// **'Zebra DataWedge'**
-  String get scannerZebra;
-
   /// No description provided for @scannerHardwareHint.
   ///
   /// In en, this message translates to:
-  /// **'Built-in scanner. The Scan button and side keys fire the scan engine directly – no camera.'**
+  /// **'Built-in scanner. The side keys and F2 fire the scan engine directly – no camera.'**
   String get scannerHardwareHint;
 
   /// No description provided for @audibleFeedback.
@@ -1197,12 +1191,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Hide keyboard'**
   String get hideKeyboard;
-
-  /// No description provided for @hardwareScanTooltip.
-  ///
-  /// In en, this message translates to:
-  /// **'Start the device scanner (F2)'**
-  String get hardwareScanTooltip;
 
   /// No description provided for @scannerUnavailable.
   ///

@@ -440,11 +440,8 @@ class AppLocalizationsHu extends AppLocalizations {
   String get scannerHoneywell => 'Honeywell';
 
   @override
-  String get scannerZebra => 'Zebra DataWedge';
-
-  @override
   String get scannerHardwareHint =>
-      'Beépített szkenner. A Szkennelés gomb és az oldalsó gombok közvetlenül indítják a szkennert – kamera nélkül.';
+      'Beépített szkenner. Az oldalsó gombok és az F2 közvetlenül indítják a szkennert – kamera nélkül.';
 
   @override
   String get audibleFeedback => 'Hangjelzés';
@@ -579,9 +576,6 @@ class AppLocalizationsHu extends AppLocalizations {
 
   @override
   String get hideKeyboard => 'Billentyűzet elrejtése';
-
-  @override
-  String get hardwareScanTooltip => 'Az eszköz szkennerének indítása (F2)';
 
   @override
   String get scannerUnavailable =>

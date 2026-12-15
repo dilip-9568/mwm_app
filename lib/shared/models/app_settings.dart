@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-enum ScannerType { keyboardWedge, honeywell, zebra }
+enum ScannerType { keyboardWedge, honeywell }
 
 /// Device configuration. Only non-sensitive values – no passwords.
 @immutable
