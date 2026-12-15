@@ -263,6 +263,7 @@
   "noticeScanSourceFirst": "Scan or select the source location first",
   "noticeScanTargetFirst": "Scan or select the destination first",
   "lineScanBin": "Scan bin",
+  "lineScanWarehouse": "Scan warehouse",
   "noticeScanBinFirst": "{item} not added – scan the bin location first, then the item",
   "@noticeScanBinFirst": {"placeholders": {"item": {"type": "String"}}},
   "noticeSaveSourceBinMissing": "Source bin missing for {count, plural, =1{item {items}} other{{count} items}}. Scan the source bin, then save.",

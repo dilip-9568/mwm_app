@@ -244,6 +244,7 @@
   "noticeScanSourceFirst": "Először szkennelje vagy válassza ki a forrást",
   "noticeScanTargetFirst": "Először szkennelje vagy válassza ki a célt",
   "lineScanBin": "Tárhely szkennelése",
+  "lineScanWarehouse": "Raktár szkennelése",
   "noticeScanBinFirst": "{item} nincs hozzáadva – először a tárhelyet szkennelje, utána a cikket",
   "noticeSaveSourceBinMissing": "Hiányzik a forrás tárhely – {count, plural, =1{cikk: {items}} other{{count} cikk}}. Szkennelje a forrás tárhelyet, majd mentsen.",
   "noticeSaveTargetBinMissing": "Hiányzik a cél tárhely – {count, plural, =1{cikk: {items}} other{{count} cikk}}. Szkennelje a cél tárhelyet, majd mentsen.",

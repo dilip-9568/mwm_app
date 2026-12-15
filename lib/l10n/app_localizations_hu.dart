@@ -753,6 +753,9 @@ class AppLocalizationsHu extends AppLocalizations {
   String get lineScanBin => 'Tárhely szkennelése';
 
   @override
+  String get lineScanWarehouse => 'Raktár szkennelése';
+
+  @override
   String noticeScanBinFirst(String item) {
     return '$item nincs hozzáadva – először a tárhelyet szkennelje, utána a cikket';
   }

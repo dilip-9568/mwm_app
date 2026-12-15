@@ -205,8 +205,9 @@ void main() {
   test('transfer request: items without a warning, then the destination fills every row', () async {
     const kind = TxKind.transferRequest;
     final c = session(kind);
-    // The request starts with the user's default warehouse locked as source.
+    // The request starts with the user's default warehouse as source, unlocked.
     expect(state(kind).from, const LocationRef('01'));
+    expect(state(kind).locked, isFalse);
 
     // No destination warning per item: it waits for Save.
     expect(await c.handleScan('D'), ScanTone.success);
@@ -229,6 +230,34 @@ void main() {
     await c.handleScan('D');
     expect(state(kind).lines.first.to, const LocationRef('RMS'));
     expect(c.checkBeforeReview(), isTrue);
+  });
+
+  test('transfer request: a warehouse scanned before any row is the source', () async {
+    const kind = TxKind.transferRequest;
+    final c = session(kind);
+
+    expect(await c.handleScan('RMS'), ScanTone.success);
+    expect(state(kind).from, const LocationRef('RMS'));
+    expect(state(kind).to, isNull);
+  });
+
+  test('transfer request: with the source unlocked, items still wait for the destination', () async {
+    const kind = TxKind.transferRequest;
+    final c = session(kind);
+    expect(state(kind).fromLocked, isFalse);
+
+    expect(await c.handleScan('D'), ScanTone.success);
+    expect(state(kind).notice!.code, NoticeCode.itemAdded);
+    expect(await c.handleScan('N'), ScanTone.success);
+
+    // The next warehouse is the rows' destination, not a new source.
+    expect(await c.handleScan('RMS'), ScanTone.success);
+    final s = state(kind);
+    expect(s.notice!.code, NoticeCode.rowsTargetSet);
+    expect(s.from, const LocationRef('01'));
+    for (final l in s.lines) {
+      expect(l.to, const LocationRef('RMS'));
+    }
   });
 
   test('goods issue checks stock in the default bin', () async {

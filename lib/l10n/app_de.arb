@@ -244,6 +244,7 @@
   "noticeScanSourceFirst": "Zuerst den Quellplatz scannen oder wählen",
   "noticeScanTargetFirst": "Zuerst das Ziel scannen oder wählen",
   "lineScanBin": "Platz scannen",
+  "lineScanWarehouse": "Lager scannen",
   "noticeScanBinFirst": "{item} nicht übernommen – zuerst den Lagerplatz scannen, dann den Artikel",
   "noticeSaveSourceBinMissing": "Quell-Lagerplatz fehlt für {count, plural, =1{Artikel {items}} other{{count} Artikel}}. Quell-Lagerplatz scannen, dann speichern.",
   "noticeSaveTargetBinMissing": "Ziel-Lagerplatz fehlt für {count, plural, =1{Artikel {items}} other{{count} Artikel}}. Ziel-Lagerplatz scannen, dann speichern.",

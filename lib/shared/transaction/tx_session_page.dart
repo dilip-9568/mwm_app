@@ -416,7 +416,7 @@ class _LineLocations extends StatelessWidget {
             const SizedBox(width: 4),
             Flexible(
               child: Text(
-                loc?.label ?? l.lineScanBin,
+                loc?.label ?? (kind.binLevel ? l.lineScanBin : l.lineScanWarehouse),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: context.text.labelMedium?.copyWith(

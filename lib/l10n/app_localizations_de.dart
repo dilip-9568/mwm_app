@@ -771,6 +771,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String get lineScanBin => 'Platz scannen';
 
   @override
+  String get lineScanWarehouse => 'Lager scannen';
+
+  @override
   String noticeScanBinFirst(String item) {
     return '$item nicht übernommen – zuerst den Lagerplatz scannen, dann den Artikel';
   }

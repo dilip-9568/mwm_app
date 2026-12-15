@@ -1486,6 +1486,12 @@ abstract class AppLocalizations {
   /// **'Scan bin'**
   String get lineScanBin;
 
+  /// No description provided for @lineScanWarehouse.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan warehouse'**
+  String get lineScanWarehouse;
+
   /// No description provided for @noticeScanBinFirst.
   ///
   /// In en, this message translates to:

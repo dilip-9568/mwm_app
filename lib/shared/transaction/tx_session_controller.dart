@@ -126,8 +126,10 @@ class TxSessionController extends Notifier<TxSessionState> {
     final now = DateTime.now();
     return TxSessionState(
       kind: kind,
+      // A request starts from the user's default warehouse, not locked
+      // (user request 2026-12-15): scanned rows take it, and a warehouse
+      // scanned before any row replaces it.
       from: kind == TxKind.transferRequest ? LocationRef(whs) : null,
-      fromLocked: kind == TxKind.transferRequest,
       dueDate: kind == TxKind.transferRequest ? DateTime(now.year, now.month, now.day + 1) : null,
       notice: ScanNotice(ScanTone.info, NoticeCode.ready),
     );
@@ -216,10 +218,8 @@ class TxSessionController extends Notifier<TxSessionState> {
     // Legacy two-sided flow: lock ⊖, scan items, then the ⊕ bin fills every
     // row still waiting for it and releases both locks (CITContentPage
     // `RequiredLocation.Both`).
-    if (_awaitsTarget) {
-      final waiting = state.lines.where((l) => l.to == null).toList();
-      if (waiting.isNotEmpty) return _fillTargets(waiting, loc);
-    }
+    final waiting = _waitingForTarget;
+    if (waiting.isNotEmpty) return _fillTargets(waiting, loc);
     // Legacy rule: a bin scanned while a row without a location is selected
     // goes to that row, not to the header.
     final selected = state.selected;
@@ -236,9 +236,12 @@ class TxSessionController extends Notifier<TxSessionState> {
     }
   }
 
-  /// Two-sided page (Stock Transfer, Transfer Request) with only ⊖ locked:
-  /// new rows wait for ⊕.
-  bool get _awaitsTarget => kind.usesSource && kind.usesTarget && state.fromLocked && !state.toLocked;
+  /// Rows of a two-sided page (Stock Transfer, Transfer Request) that have
+  /// their ⊖ and wait for ⊕, while no ⊕ is locked. Whether ⊖ is still
+  /// locked does not matter: the operator may have released it.
+  List<TxLine> get _waitingForTarget => kind.usesSource && kind.usesTarget && !state.toLocked
+      ? state.lines.where((l) => l.from != null && l.to == null).toList()
+      : const [];
 
   /// The ⊕ scan ends the move: the waiting rows get [loc]. On a Stock
   /// Transfer ⊖ and ⊕ are then cleared from the header, as the legacy
@@ -308,7 +311,7 @@ class TxSessionController extends Notifier<TxSessionState> {
     // the ⊕ bin fills every waiting row. No warning here (client request
     // 2026-12-15): the plain "item added" stands, and a row still without
     // its ⊕ bin is reported only when Save is pressed (checkBeforeReview).
-    if (_awaitsTarget && line.from != null) return tone;
+    if (kind.usesSource && kind.usesTarget && line.from != null && line.to == null) return tone;
     return _say(ScanTone.warning, NoticeCode.rowLocationMissing, {'item': line.item.code});
   }
 
