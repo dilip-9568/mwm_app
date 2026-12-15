@@ -5,13 +5,15 @@ import 'package:mwm_app/shared/repositories/service_layer/sl_document_repositori
 // transit flow from "BC_Stock Transfer with Transit" v1.1.
 void main() {
   group('transferTypeFor', () {
-    test('a bin-to-bin transfer, or a request without a type, is Internal (I)', () {
-      expect(transferTypeFor(null), 'I');
-      expect(transferTypeFor(''), 'I');
-      expect(transferTypeFor('-1'), 'I');
+    test('a request without a type is not turned into Internal (I)', () {
+      expect(transferTypeFor(null), isNull);
+      expect(transferTypeFor(''), isNull);
+      // The default value is copied as it is.
+      expect(transferTypeFor('-1'), '-1');
     });
 
     test("a request's type is copied", () {
+      expect(transferTypeFor('I'), 'I');
       expect(transferTypeFor('B'), 'B');
       expect(transferTypeFor('C'), 'C');
       expect(transferTypeFor(' J '), 'J');

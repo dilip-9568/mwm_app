@@ -27,12 +27,20 @@ class _Docs {
 
   ServiceLayerClient get sl => session.client;
 
-  /// Stock transfer type UDF (OWTR.U_stType) for a transfer based on a
-  /// request of [requestType] (null for a free transfer), see
-  /// [transferTypeFor]. Empty when the company lacks the UDF.
-  Future<Json> transferType([String? requestType]) async {
+  /// Stock transfer type UDF (OWTR.U_stType) of a free bin-to-bin transfer:
+  /// always 'I' (Internal). Empty when the company lacks the UDF.
+  Future<Json> binTransferType() async {
     if (!await session.hasUserField('OWTR', 'stType')) return const {};
-    return {'U_stType': transferTypeFor(requestType)};
+    return {'U_stType': 'I'};
+  }
+
+  /// OWTR.U_stType of a transfer based on a request of [requestType], see
+  /// [transferTypeFor]. Empty when the company lacks the UDF or the request
+  /// has no value (SAP then keeps the field's default).
+  Future<Json> requestTransferType(String? requestType) async {
+    final type = transferTypeFor(requestType);
+    if (type == null || !await session.hasUserField('OWTR', 'stType')) return const {};
+    return {'U_stType': type};
   }
 
   /// DocDate/TaxDate when the session fixes the posting date.
@@ -255,13 +263,15 @@ Json serialRow(String serial, Map<String, int> sysNumbers, {int? baseLineNumber}
 // Transfer Transit, C Consignment Fillup, D Consignment Pickup, A
 // Consignment Addition, S Consignment Transit, J Jobwork; -1 = not chosen.
 
-/// U_stType of a stock transfer. A free (bin-to-bin) transfer, or one
-/// whose request has no type, is 'I'. A transfer that receives a branch
-/// transit request (T) is 'R' (Branch Transfer Received). Any other request
-/// type is copied.
+/// U_stType of a stock transfer based on a request of [requestType]
+/// ("Updating Mandatory fields" v2.1, I.B: take OWTQ.U_stType over, never
+/// the bin-to-bin 'I', which is only for transfers without a request). The
+/// request's value is copied, '-1' (default) included; a transfer that
+/// receives a branch transit request (T) is 'R' (Branch Transfer Received).
+/// Null when the request has no value.
 @visibleForTesting
-String transferTypeFor(String? requestType) => switch (requestType?.trim()) {
-      null || '' || '-1' => 'I',
+String? transferTypeFor(String? requestType) => switch (requestType?.trim()) {
+      null || '' => null,
       'T' => 'R',
       final t => t,
     };
@@ -1108,7 +1118,7 @@ class SlTransferRequestRepository implements TransferRequestRepository {
       'FromWarehouse': req.fromWarehouse,
       'ToWarehouse': req.toWarehouse,
       'Comments': _comments(['CIT MWM', 'Request ${req.docNum}']),
-      ...await _d.transferType(requestType),
+      ...await _d.requestTransferType(requestType),
       'StockTransferLines': docLines,
     };
     final gitType = gitRequestTypeFor(requestType);
@@ -1363,7 +1373,7 @@ class SlTransactionRepository implements TransactionRepository {
             'FromWarehouse': firstFrom!.warehouseCode,
             'ToWarehouse': firstTo!.warehouseCode,
             'Comments': comments,
-            ...await _d.transferType(),
+            ...await _d.binTransferType(),
             'StockTransferLines': docLines,
           }
         ),
