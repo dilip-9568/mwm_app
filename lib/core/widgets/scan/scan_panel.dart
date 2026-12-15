@@ -23,7 +23,7 @@ import '../status_badge.dart';
 import 'camera_scan_view.dart';
 
 /// How scans are started on this device: built-in scanner (side key / F2,
-/// no on-screen button), camera viewfinder or typing.
+/// no visible scan block), camera viewfinder or typing.
 enum _ScanMode { hardware, camera, type }
 
 /// The primary scanning surface used by every workflow.
@@ -190,6 +190,23 @@ class ScanPanelState extends ConsumerState<ScanPanel> with TickerProviderStateMi
     };
     final info = ref.watch(infoScanProvider);
 
+    // Like the old app, a built-in scanner shows no scan block at all (no
+    // "ready to scan" row, no input field): the side key or F2 scans. An
+    // invisible focus holder keeps F1/F2/F3/Del/Tab reaching the page's
+    // FunctionKeyScope; scan notices still show.
+    if (_mode == _ScanMode.hardware) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: AppSpace.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Focus(focusNode: _focus, autofocus: true, child: const SizedBox.shrink()),
+            _NoticeLine(notice: widget.notice),
+          ],
+        ),
+      );
+    }
+
     return AnimatedBuilder(
       animation: _shake,
       builder: (context, child) => Transform.translate(
@@ -263,16 +280,12 @@ class ScanPanelState extends ConsumerState<ScanPanel> with TickerProviderStateMi
                     ),
                   ),
                 ),
-                // Like the old app, a built-in scanner has no on-screen Scan
-                // button: the side key (or F2) fires it.
-                if (_mode != _ScanMode.hardware) ...[
-                  const SizedBox(width: AppSpace.xs),
-                  _ScanButton(
-                    camera: _mode == _ScanMode.camera,
-                    cameraOpen: _camera,
-                    onTap: _busy ? null : scan,
-                  ),
-                ],
+                const SizedBox(width: AppSpace.xs),
+                _ScanButton(
+                  camera: _mode == _ScanMode.camera,
+                  cameraOpen: _camera,
+                  onTap: _busy ? null : scan,
+                ),
               ],
             ),
             AnimatedSize(
