@@ -795,6 +795,28 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String noticeSaveSourceWhsMissing(int count, String items) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count items',
+      one: 'item $items',
+    );
+    return 'Source warehouse missing for $_temp0. Scan the source warehouse, then save.';
+  }
+
+  @override
+  String noticeSaveTargetWhsMissing(int count, String items) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count items',
+      one: 'item $items',
+    );
+    return 'Destination warehouse missing for $_temp0. Scan the destination warehouse, then save.';
+  }
+
+  @override
   String noticeSerialNotInSource(String serial, String location) {
     return 'Serial $serial is not stored in $location';
   }

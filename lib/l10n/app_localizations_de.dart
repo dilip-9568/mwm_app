@@ -798,6 +798,28 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
+  String noticeSaveSourceWhsMissing(int count, String items) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count Artikel',
+      one: 'Artikel $items',
+    );
+    return 'Quelllager fehlt für $_temp0. Quelllager scannen, dann speichern.';
+  }
+
+  @override
+  String noticeSaveTargetWhsMissing(int count, String items) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count Artikel',
+      one: 'Artikel $items',
+    );
+    return 'Ziellager fehlt für $_temp0. Ziellager scannen, dann speichern.';
+  }
+
+  @override
   String noticeSerialNotInSource(String serial, String location) {
     return 'Seriennummer $serial liegt nicht auf $location';
   }

@@ -780,6 +780,28 @@ class AppLocalizationsHu extends AppLocalizations {
   }
 
   @override
+  String noticeSaveSourceWhsMissing(int count, String items) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count cikk',
+      one: 'cikk: $items',
+    );
+    return 'Hiányzik a forrás raktár – $_temp0. Szkennelje a forrás raktárt, majd mentsen.';
+  }
+
+  @override
+  String noticeSaveTargetWhsMissing(int count, String items) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count cikk',
+      one: 'cikk: $items',
+    );
+    return 'Hiányzik a cél raktár – $_temp0. Szkennelje a cél raktárt, majd mentsen.';
+  }
+
+  @override
   String noticeSerialNotInSource(String serial, String location) {
     return 'A(z) $serial sorozatszám nincs a(z) $location helyen';
   }

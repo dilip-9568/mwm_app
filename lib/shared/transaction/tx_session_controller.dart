@@ -153,18 +153,19 @@ class TxSessionController extends Notifier<TxSessionState> {
       state.copyWith(to: loc, toLocked: lock, notice: ScanNotice(ScanTone.success, NoticeCode.targetSet, {'location': loc.label}));
 
   /// Run when Save is pressed, before the review opens: rows still without
-  /// their ⊖ or ⊕ bin (row bin, else the header's) keep the operator on the
-  /// scan screen with an error alert that names the side and the items,
-  /// instead of a vague "Select a destination." on the review. The first
-  /// such row is selected, so the next bin scan fills it (in the two-sided
-  /// flow, every waiting row). Returns whether the review may open.
+  /// their ⊖ or ⊕ location (row location, else the header's) keep the
+  /// operator on the scan screen with an error alert that names the side
+  /// (bin, or warehouse on a transfer request), instead of a vague "Select a
+  /// destination." on the review. The first such row is selected, so the
+  /// next location scan fills it (in the two-sided flow, every waiting row).
+  /// Returns whether the review may open.
   bool checkBeforeReview() {
-    if (!kind.binLevel || state.lines.isEmpty) return true;
+    if (state.lines.isEmpty) return true;
     final noSource = kind.usesSource ? state.lines.where((l) => (l.from ?? state.from) == null).toList() : <TxLine>[];
     final noTarget = kind.usesTarget ? state.lines.where((l) => (l.to ?? state.to) == null).toList() : <TxLine>[];
     final (missing, code) = noSource.isNotEmpty
-        ? (noSource, NoticeCode.saveSourceBinMissing)
-        : (noTarget, NoticeCode.saveTargetBinMissing);
+        ? (noSource, kind.binLevel ? NoticeCode.saveSourceBinMissing : NoticeCode.saveSourceWhsMissing)
+        : (noTarget, kind.binLevel ? NoticeCode.saveTargetBinMissing : NoticeCode.saveTargetWhsMissing);
     if (missing.isEmpty) return true;
     // Lines are newest first: select the oldest row still waiting. One row
     // is named by its item; several are given as a count only.
@@ -235,22 +236,21 @@ class TxSessionController extends Notifier<TxSessionState> {
     }
   }
 
-  /// Bin-level two-sided page with only ⊖ locked: new rows wait for ⊕.
-  bool get _awaitsTarget =>
-      kind.binLevel && kind.usesSource && kind.usesTarget && state.fromLocked && !state.toLocked;
+  /// Two-sided page (Stock Transfer, Transfer Request) with only ⊖ locked:
+  /// new rows wait for ⊕.
+  bool get _awaitsTarget => kind.usesSource && kind.usesTarget && state.fromLocked && !state.toLocked;
 
-  /// The ⊕ scan ends the move: the waiting rows get [loc], and ⊖ and ⊕ are
-  /// cleared from the header, as the legacy terminal does
-  /// (`AppShell.SetLockOn(true, "", "")`). Each row keeps its own bins.
+  /// The ⊕ scan ends the move: the waiting rows get [loc]. On a Stock
+  /// Transfer ⊖ and ⊕ are then cleared from the header, as the legacy
+  /// terminal does (`AppShell.SetLockOn(true, "", "")`); each row keeps its
+  /// own bins. A Transfer Request goes from one warehouse to one other, so
+  /// there ⊕ stays locked and items scanned after it get it at once.
   ScanTone _fillTargets(List<TxLine> waiting, LocationRef loc) {
     final ids = {for (final l in waiting) l.id};
-    state = state.copyWith(
-      lines: [for (final l in state.lines) ids.contains(l.id) ? l.copyWith(to: loc) : l],
-      clearLocations: true,
-      fromLocked: false,
-      toLocked: false,
-      clearSelection: true,
-    );
+    final lines = [for (final l in state.lines) ids.contains(l.id) ? l.copyWith(to: loc) : l];
+    state = kind.binLevel
+        ? state.copyWith(lines: lines, clearLocations: true, fromLocked: false, toLocked: false, clearSelection: true)
+        : state.copyWith(lines: lines, to: loc, toLocked: true, clearSelection: true);
     return _say(ScanTone.success, NoticeCode.rowsTargetSet, {'location': loc.label, 'count': '${waiting.length}'});
   }
 

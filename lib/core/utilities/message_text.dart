@@ -21,6 +21,8 @@ String noticeText(AppLocalizations l, ScanNotice n) {
     NoticeCode.scanBinFirst => l.noticeScanBinFirst(a('item')),
     NoticeCode.saveSourceBinMissing => l.noticeSaveSourceBinMissing(int.tryParse(a('count')) ?? 0, a('items')),
     NoticeCode.saveTargetBinMissing => l.noticeSaveTargetBinMissing(int.tryParse(a('count')) ?? 0, a('items')),
+    NoticeCode.saveSourceWhsMissing => l.noticeSaveSourceWhsMissing(int.tryParse(a('count')) ?? 0, a('items')),
+    NoticeCode.saveTargetWhsMissing => l.noticeSaveTargetWhsMissing(int.tryParse(a('count')) ?? 0, a('items')),
     NoticeCode.serialNotInSource => l.noticeSerialNotInSource(a('serial'), a('location')),
     NoticeCode.notInStock => l.noticeNotInStock(a('item'), a('location')),
     NoticeCode.insufficientStock => l.noticeInsufficientStock(a('item'), a('available')),

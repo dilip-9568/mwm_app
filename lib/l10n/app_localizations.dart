@@ -1504,6 +1504,18 @@ abstract class AppLocalizations {
   /// **'Destination bin missing for {count, plural, =1{item {items}} other{{count} items}}. Scan the destination bin, then save.'**
   String noticeSaveTargetBinMissing(int count, String items);
 
+  /// No description provided for @noticeSaveSourceWhsMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'Source warehouse missing for {count, plural, =1{item {items}} other{{count} items}}. Scan the source warehouse, then save.'**
+  String noticeSaveSourceWhsMissing(int count, String items);
+
+  /// No description provided for @noticeSaveTargetWhsMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'Destination warehouse missing for {count, plural, =1{item {items}} other{{count} items}}. Scan the destination warehouse, then save.'**
+  String noticeSaveTargetWhsMissing(int count, String items);
+
   /// No description provided for @noticeSerialNotInSource.
   ///
   /// In en, this message translates to:

@@ -17,7 +17,8 @@ const _withDefault = Item(code: 'D', description: 'Default', group: '', uom: 'Kg
 /// Item without a default warehouse.
 const _noDefault = Item(code: 'N', description: 'None', group: '', uom: 'Kg', gtin: '');
 
-/// Codes starting with "MGS" are bins of warehouse MGS; D and N are items.
+/// Codes starting with "MGS" are bins of warehouse MGS; "RMS" is a
+/// warehouse; D and N are items.
 class _Scans implements InventoryRepository {
   final availableAt = <LocationRef>[];
 
@@ -29,6 +30,13 @@ class _Scans implements InventoryRepository {
         parsed: parsed,
         target: ScanTarget.bin,
         bin: BinLocation(code: raw, warehouseCode: 'MGS', zone: ''),
+      );
+    }
+    if (raw == 'RMS') {
+      return ScanResolution(
+        parsed: parsed,
+        target: ScanTarget.warehouse,
+        warehouse: const Warehouse(code: 'RMS', name: 'RMS', city: '', country: ''),
       );
     }
     return ScanResolution(parsed: parsed, target: ScanTarget.item, item: {'D': _withDefault, 'N': _noDefault}[raw]);
@@ -191,6 +199,35 @@ void main() {
     await c.handleScan('MGS0200');
     s = state(TxKind.stockTransfer);
     expect(s.lines.every((l) => l.to == const LocationRef('MGS', 'MGS0200')), isTrue);
+    expect(c.checkBeforeReview(), isTrue);
+  });
+
+  test('transfer request: items without a warning, then the destination fills every row', () async {
+    const kind = TxKind.transferRequest;
+    final c = session(kind);
+    // The request starts with the user's default warehouse locked as source.
+    expect(state(kind).from, const LocationRef('01'));
+
+    // No destination warning per item: it waits for Save.
+    expect(await c.handleScan('D'), ScanTone.success);
+    expect(state(kind).notice!.code, NoticeCode.itemAdded);
+    expect(await c.handleScan('N'), ScanTone.success);
+
+    expect(c.checkBeforeReview(), isFalse);
+    var s = state(kind);
+    expect(s.notice!.code, NoticeCode.saveTargetWhsMissing);
+    expect(s.notice!.arg('count'), '2');
+
+    expect(await c.handleScan('RMS'), ScanTone.success);
+    s = state(kind);
+    expect(s.notice!.code, NoticeCode.rowsTargetSet);
+    for (final l in s.lines) {
+      expect(l.from, const LocationRef('01'));
+      expect(l.to, const LocationRef('RMS'));
+    }
+    // One request, one warehouse pair: the destination stays for later items.
+    await c.handleScan('D');
+    expect(state(kind).lines.first.to, const LocationRef('RMS'));
     expect(c.checkBeforeReview(), isTrue);
   });
 

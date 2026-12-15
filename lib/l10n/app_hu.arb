@@ -247,6 +247,8 @@
   "noticeScanBinFirst": "{item} nincs hozzáadva – először a tárhelyet szkennelje, utána a cikket",
   "noticeSaveSourceBinMissing": "Hiányzik a forrás tárhely – {count, plural, =1{cikk: {items}} other{{count} cikk}}. Szkennelje a forrás tárhelyet, majd mentsen.",
   "noticeSaveTargetBinMissing": "Hiányzik a cél tárhely – {count, plural, =1{cikk: {items}} other{{count} cikk}}. Szkennelje a cél tárhelyet, majd mentsen.",
+  "noticeSaveSourceWhsMissing": "Hiányzik a forrás raktár – {count, plural, =1{cikk: {items}} other{{count} cikk}}. Szkennelje a forrás raktárt, majd mentsen.",
+  "noticeSaveTargetWhsMissing": "Hiányzik a cél raktár – {count, plural, =1{cikk: {items}} other{{count} cikk}}. Szkennelje a cél raktárt, majd mentsen.",
   "noticeSerialNotInSource": "A(z) {serial} sorozatszám nincs a(z) {location} helyen",
   "noticeNotInStock": "{item} nincs készleten itt: {location}",
   "noticeInsufficientStock": "Nincs elég {item} – csak {available} elérhető",
