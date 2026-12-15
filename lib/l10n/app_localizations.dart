@@ -1522,12 +1522,6 @@ abstract class AppLocalizations {
   /// **'Not enough {item} – only {available} available'**
   String noticeInsufficientStock(String item, String available);
 
-  /// No description provided for @noticeBatchSuggested.
-  ///
-  /// In en, this message translates to:
-  /// **'Batch {batch} selected (first expiry)'**
-  String noticeBatchSuggested(String batch);
-
   /// No description provided for @noticeBatchRequired.
   ///
   /// In en, this message translates to:
@@ -2043,12 +2037,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{item}: bin missing – scan the bin for this row'**
   String noticeRowLocationMissing(String item);
-
-  /// No description provided for @noticeScanTargetForRows.
-  ///
-  /// In en, this message translates to:
-  /// **'{item} added – scan the destination bin'**
-  String noticeScanTargetForRows(String item);
 
   /// No description provided for @noticeRowsTargetSet.
   ///

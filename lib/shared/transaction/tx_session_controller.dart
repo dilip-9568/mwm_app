@@ -305,11 +305,11 @@ class TxSessionController extends Notifier<TxSessionState> {
   ScanTone _checkRowLocation(ScanTone tone) {
     final line = state.selected;
     if (line == null || !line.missingLocation(kind)) return tone;
-    // Expected in the two-sided flow: the ⊕ scan fills it. Same signal as
-    // the legacy terminal, but not phrased as a problem.
-    if (_awaitsTarget && line.from != null) {
-      return _say(ScanTone.warning, NoticeCode.scanTargetForRows, {'item': line.item.code});
-    }
+    // Expected in the two-sided flow: the operator scans more items, then
+    // the ⊕ bin fills every waiting row. No warning here (client request
+    // 2026-12-15): the plain "item added" stands, and a row still without
+    // its ⊕ bin is reported only when Save is pressed (checkBeforeReview).
+    if (_awaitsTarget && line.from != null) return tone;
     return _say(ScanTone.warning, NoticeCode.rowLocationMissing, {'item': line.item.code});
   }
 
@@ -370,7 +370,8 @@ class TxSessionController extends Notifier<TxSessionState> {
       }
       final tone = _addOrMerge(item, qty, from: from, to: loc.to, batch: batch, expiry: res.expiry);
       await _refreshAvailability();
-      if (res.batch == null && item.isBatch) return _say(ScanTone.info, NoticeCode.batchSuggested, {'batch': batch!});
+      // A batch picked for the operator (first expiry) is shown on the row's
+      // chip only, with no separate notice (client request 2026-12-15).
       return tone;
     }
 

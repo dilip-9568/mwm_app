@@ -813,11 +813,6 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
-  String noticeBatchSuggested(String batch) {
-    return 'Charge $batch gewählt (FEFO)';
-  }
-
-  @override
   String noticeBatchRequired(String item) {
     return '$item ist chargengeführt – Charge scannen oder eingeben';
   }
@@ -1188,11 +1183,6 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String noticeRowLocationMissing(String item) {
     return '$item: Lagerplatz fehlt – Platz für diese Zeile scannen';
-  }
-
-  @override
-  String noticeScanTargetForRows(String item) {
-    return '$item hinzugefügt – Zielplatz scannen';
   }
 
   @override

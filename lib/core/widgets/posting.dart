@@ -36,6 +36,7 @@ class ReviewLine {
     required this.quantity,
     required this.uom,
     this.chips = const [],
+    this.footer,
   });
 
   final String code;
@@ -43,6 +44,9 @@ class ReviewLine {
   final double quantity;
   final String uom;
   final List<Widget> chips;
+
+  /// Shown under the chips, e.g. the row's ⊖/⊕ bins.
+  final Widget? footer;
 }
 
 /// Transaction summary: document type, line and quantity totals, facts.
@@ -332,6 +336,7 @@ class _TransactionReviewPageState extends State<TransactionReviewPage> {
                       code: line.code,
                       description: line.description,
                       chips: line.chips,
+                      footer: line.footer,
                       trailing: Column(
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [

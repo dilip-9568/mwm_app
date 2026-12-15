@@ -795,11 +795,6 @@ class AppLocalizationsHu extends AppLocalizations {
   }
 
   @override
-  String noticeBatchSuggested(String batch) {
-    return '$batch sarzs kiválasztva (FEFO)';
-  }
-
-  @override
   String noticeBatchRequired(String item) {
     return '$item sarzskezelt – szkennelje vagy adja meg a sarzsot';
   }
@@ -1156,11 +1151,6 @@ class AppLocalizationsHu extends AppLocalizations {
   @override
   String noticeRowLocationMissing(String item) {
     return '$item: hiányzó tárhely – szkennelje a sor tárhelyét';
-  }
-
-  @override
-  String noticeScanTargetForRows(String item) {
-    return '$item hozzáadva – szkennelje a cél tárhelyet';
   }
 
   @override

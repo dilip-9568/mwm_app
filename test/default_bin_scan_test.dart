@@ -122,7 +122,7 @@ void main() {
     expect(repo.availableAt, isEmpty);
 
     await c.handleScan('MGS0100');
-    expect(await c.handleScan('D'), ScanTone.warning);
+    expect(await c.handleScan('D'), ScanTone.success);
     expect(state(TxKind.stockTransfer).lines.single.from, const LocationRef('MGS', 'MGS0100'));
   });
 
@@ -152,8 +152,9 @@ void main() {
     final c = session(TxKind.stockTransfer);
     await c.handleScan('MGS0100');
 
-    await c.handleScan('D');
-    expect(state(TxKind.stockTransfer).notice!.code, NoticeCode.scanTargetForRows);
+    // No destination warning per item: it waits for Save.
+    expect(await c.handleScan('D'), ScanTone.success);
+    expect(state(TxKind.stockTransfer).notice!.code, NoticeCode.itemAdded);
     // The next item is not blocked by the row still waiting for its target.
     await c.handleScan('N');
     expect(state(TxKind.stockTransfer).lines, hasLength(2));

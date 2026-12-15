@@ -149,6 +149,9 @@ class _TxSessionPageState extends ConsumerState<TxSessionPage> {
                 if (line.batch != null) LineChip(icon: Icons.layers_rounded, text: line.batch!),
                 if (line.serial != null) LineChip(icon: Icons.tag_rounded, text: line.serial!),
               ],
+              // Each row's own ⊖ source and ⊕ destination bin, as on the
+              // scan list: a document can hold several moves.
+              footer: _LineLocations(kind: widget.kind, from: line.from ?? s.from, to: line.to ?? s.to),
             ),
         ],
         form: _ReviewForm(kind: widget.kind),

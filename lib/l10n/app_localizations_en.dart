@@ -810,11 +810,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String noticeBatchSuggested(String batch) {
-    return 'Batch $batch selected (first expiry)';
-  }
-
-  @override
   String noticeBatchRequired(String item) {
     return '$item is batch-managed – scan or enter a batch';
   }
@@ -1185,11 +1180,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String noticeRowLocationMissing(String item) {
     return '$item: bin missing – scan the bin for this row';
-  }
-
-  @override
-  String noticeScanTargetForRows(String item) {
-    return '$item added – scan the destination bin';
   }
 
   @override
