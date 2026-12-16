@@ -68,6 +68,21 @@ abstract final class SlQueries {
         'WHERE W."OnHand" > 0 AND W."WhsCode" LIKE :whs',
   );
 
+  /// Item cost in one warehouse (OITW.AvgPrice), as the legacy backend read
+  /// it for Goods Receipts. Params: `item`, `whs`.
+  static const itemCost = SlQuery(
+    'MWM_ITEM_COST_V1',
+    'CIT MWM item cost per warehouse',
+    'SELECT W."AvgPrice" FROM OITW W WHERE W."ItemCode" = :item AND W."WhsCode" = :whs',
+  );
+
+  /// Whether the company keeps perpetual inventory (OADM.ContInvnt Y/N).
+  static const perpetual = SlQuery(
+    'MWM_PERPETUAL_V1',
+    'CIT MWM perpetual inventory flag',
+    'SELECT A."ContInvnt" FROM OADM A',
+  );
+
   static const _stock = "SELECT 'B' AS \"Lvl\", Q.\"ItemCode\", Q.\"WhsCode\", B.\"BinCode\", Q.\"OnHandQty\" AS \"Qty\", "
       "'' AS \"Batch\", '' AS \"Serial\" FROM OIBQ Q INNER JOIN OBIN B ON B.\"AbsEntry\" = Q.\"BinAbs\" "
       'INNER JOIN OITM I ON I."ItemCode" = Q."ItemCode" WHERE Q."OnHandQty" > 0 AND I."ManBtchNum" = \'N\' '
@@ -88,5 +103,5 @@ abstract final class SlQueries {
       'INNER JOIN OSRN N ON N."ItemCode" = T."ItemCode" AND N."SysNumber" = T."SysNumber" '
       'WHERE T."Quantity" > 0 AND T."ItemCode" LIKE :item AND T."WhsCode" LIKE :whs';
 
-  static const all = [stock, lots, serial, serialNumbers, binItems, onHand];
+  static const all = [stock, lots, serial, serialNumbers, binItems, onHand, itemCost, perpetual];
 }

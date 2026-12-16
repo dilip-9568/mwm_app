@@ -117,6 +117,13 @@ void main() {
     expect(overview.occupiedBins, greaterThan(0));
   }, skip: skip);
 
+  test('item cost per warehouse (scan price rule)', () async {
+    final cost = await inv.warehouseCost(binStock.itemCode, binStock.warehouseCode);
+    note('cost of ${binStock.itemCode} in ${binStock.warehouseCode}: ${cost ?? 'no perpetual inventory'}');
+    if (cost != null) expect(cost, greaterThanOrEqualTo(0));
+    expect(await inv.warehouseCost('NO-SUCH-ITEM-42', binStock.warehouseCode), anyOf(isNull, 0));
+  }, skip: skip);
+
   test('document lists', () async {
     final po = SlPurchaseOrderRepository(session, activity, inv);
     final orders = await po.openOrders();

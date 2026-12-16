@@ -1,0 +1,88 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mwm_app/core/scanner/barcode_parser.dart';
+import 'package:mwm_app/core/scanner/scan_notice.dart';
+import 'package:mwm_app/features/goods_receipt_po/application/grpo_controller.dart';
+import 'package:mwm_app/shared/models/documents.dart';
+import 'package:mwm_app/shared/models/item.dart';
+import 'package:mwm_app/shared/models/location.dart';
+import 'package:mwm_app/shared/models/scan_resolution.dart';
+import 'package:mwm_app/shared/repositories/document_repositories.dart';
+import 'package:mwm_app/shared/repositories/inventory_repository.dart';
+import 'package:mwm_app/shared/repositories/providers.dart';
+import 'package:mwm_app/shared/state/settings_controller.dart';
+
+const _items = {
+  'A': Item(code: 'A', description: 'A', group: '', uom: 'Kg', gtin: ''),
+  'B': Item(code: 'B', description: 'B', group: '', uom: 'Kg', gtin: ''),
+};
+
+/// Every scan is the item of that code; warehouse MGS has bins.
+class _Inventory implements InventoryRepository {
+  final noCost = <String>{};
+
+  @override
+  Future<ScanResolution> resolve(String raw, BarcodeParser parser) async => ScanResolution(
+        parsed: ParsedBarcode(raw: raw, normalized: raw, format: BarcodeFormat.plain, symbology: ''),
+        target: ScanTarget.item,
+        item: _items[raw],
+      );
+
+  @override
+  Future<Map<String, Item>> itemCatalog() async => _items;
+
+  @override
+  Future<List<Warehouse>> warehouses() async =>
+      const [Warehouse(code: 'MGS', name: 'MGS', city: '', country: '', defaultBin: 'MGS-REC')];
+
+  @override
+  Future<double?> warehouseCost(String itemCode, String warehouseCode) async =>
+      noCost.contains('$itemCode|$warehouseCode') ? 0 : 3;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Orders implements PurchaseOrderRepository {
+  @override
+  Future<PurchaseOrder> order(int docEntry) async => PurchaseOrder(
+        docEntry: docEntry,
+        docNum: 1,
+        vendor: const BusinessPartner(cardCode: 'V1', name: 'Vendor', city: ''),
+        docDate: DateTime(2026),
+        dueDate: DateTime(2026),
+        warehouseCode: 'MGS',
+        lines: const [
+          PoLine(lineNum: 0, itemCode: 'A', orderedQty: 5),
+          PoLine(lineNum: 1, itemCode: 'B', orderedQty: 5),
+        ],
+      );
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+void main() {
+  test('GRPO: an item without cost in the receiving warehouse is refused at the scan', () async {
+    final inventory = _Inventory()..noCost.add('A|MGS');
+    final container = ProviderContainer(overrides: [
+      inventoryRepositoryProvider.overrideWithValue(inventory),
+      purchaseOrderRepositoryProvider.overrideWithValue(_Orders()),
+      barcodeParserProvider.overrideWithValue(const BarcodeParser()),
+    ]);
+    addTearDown(container.dispose);
+    final provider = grpoControllerProvider(7);
+    container.listen(provider, (_, _) {});
+    await container.read(provider.future);
+    final c = container.read(provider.notifier);
+    GrpoState s() => container.read(provider).requireValue;
+
+    expect(await c.handleScan('A'), ScanTone.error);
+    expect(s().notice!.code, NoticeCode.noItemCost);
+    expect(s().notice!.arg('warehouse'), 'MGS');
+    expect(s().totalNow, 0);
+
+    expect(await c.handleScan('B'), ScanTone.success);
+    expect(s().draftFor(1).quantity, 1);
+  });
+}

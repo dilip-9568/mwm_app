@@ -770,6 +770,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String noticeNoItemCost(String item, String warehouse) {
+    return '$item not added – it has no item cost in warehouse $warehouse. Enter a price in SAP, then scan again.';
+  }
+
+  @override
   String noticeSaveSourceBinMissing(int count, String items) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -811,6 +816,17 @@ class AppLocalizationsEn extends AppLocalizations {
       one: 'item $items',
     );
     return 'Destination warehouse missing for $_temp0. Scan the destination warehouse, then save.';
+  }
+
+  @override
+  String noticeSaveBatchMissing(int count, String items) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count items',
+      one: 'item $items',
+    );
+    return 'Batch missing for $_temp0. Enter the batch on the row, then save.';
   }
 
   @override

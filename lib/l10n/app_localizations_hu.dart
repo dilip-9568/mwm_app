@@ -755,6 +755,11 @@ class AppLocalizationsHu extends AppLocalizations {
   }
 
   @override
+  String noticeNoItemCost(String item, String warehouse) {
+    return '$item nincs hozzáadva – nincs cikkár a(z) $warehouse raktárban. Adjon meg árat az SAP-ban, majd szkennelje újra.';
+  }
+
+  @override
   String noticeSaveSourceBinMissing(int count, String items) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -796,6 +801,17 @@ class AppLocalizationsHu extends AppLocalizations {
       one: 'cikk: $items',
     );
     return 'Hiányzik a cél raktár – $_temp0. Szkennelje a cél raktárt, majd mentsen.';
+  }
+
+  @override
+  String noticeSaveBatchMissing(int count, String items) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count cikk',
+      one: 'cikk: $items',
+    );
+    return 'Hiányzik a sarzs – $_temp0. Adja meg a sarzsot a sorban, majd mentsen.';
   }
 
   @override

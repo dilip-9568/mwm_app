@@ -773,6 +773,11 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
+  String noticeNoItemCost(String item, String warehouse) {
+    return '$item nicht übernommen – kein Artikelpreis im Lager $warehouse. Preis in SAP pflegen, dann erneut scannen.';
+  }
+
+  @override
   String noticeSaveSourceBinMissing(int count, String items) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -814,6 +819,17 @@ class AppLocalizationsDe extends AppLocalizations {
       one: 'Artikel $items',
     );
     return 'Ziellager fehlt für $_temp0. Ziellager scannen, dann speichern.';
+  }
+
+  @override
+  String noticeSaveBatchMissing(int count, String items) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count Artikel',
+      one: 'Artikel $items',
+    );
+    return 'Charge fehlt für $_temp0. Charge in der Zeile eingeben, dann speichern.';
   }
 
   @override

@@ -122,18 +122,21 @@ class TxSessionController extends Notifier<TxSessionState> {
 
   @override
   TxSessionState build() {
-    final whs = ref.read(sessionProvider)?.user.defaultWarehouse ?? '01';
     final now = DateTime.now();
     return TxSessionState(
       kind: kind,
-      // A request starts from the user's default warehouse, not locked
-      // (user request 2026-12-15): scanned rows take it, and a warehouse
-      // scanned before any row replaces it.
-      from: kind == TxKind.transferRequest ? LocationRef(whs) : null,
+      from: _startFrom,
       dueDate: kind == TxKind.transferRequest ? DateTime(now.year, now.month, now.day + 1) : null,
       notice: ScanNotice(ScanTone.info, NoticeCode.ready),
     );
   }
+
+  /// A request starts from the user's default warehouse, not locked (user
+  /// request 2026-12-15): scanned rows take it, and a warehouse scanned
+  /// before any row replaces it. Other pages start with no location.
+  LocationRef? get _startFrom => kind == TxKind.transferRequest
+      ? LocationRef(ref.read(sessionProvider)?.user.defaultWarehouse ?? '01')
+      : null;
 
   ScanTone _say(ScanTone tone, NoticeCode code, [Map<String, String> args = const {}]) {
     state = state.copyWith(notice: ScanNotice(tone, code, args));
@@ -168,9 +171,18 @@ class TxSessionController extends Notifier<TxSessionState> {
     final (missing, code) = noSource.isNotEmpty
         ? (noSource, kind.binLevel ? NoticeCode.saveSourceBinMissing : NoticeCode.saveSourceWhsMissing)
         : (noTarget, kind.binLevel ? NoticeCode.saveTargetBinMissing : NoticeCode.saveTargetWhsMissing);
-    if (missing.isEmpty) return true;
-    // Lines are newest first: select the oldest row still waiting. One row
-    // is named by its item; several are given as a count only.
+    if (missing.isNotEmpty) return _refuseSave(missing, code);
+    // Batch-managed rows without a batch, likewise kept on the scan screen
+    // (user request 2026-12-16) instead of an error list on the review.
+    // Transfer requests are planned per item, without batches.
+    if (kind == TxKind.transferRequest) return true;
+    final noBatch = state.lines.where((l) => l.item.isBatch && (l.batch ?? '').isEmpty).toList();
+    return noBatch.isEmpty || _refuseSave(noBatch, NoticeCode.saveBatchMissing);
+  }
+
+  /// Selects the oldest of [missing] (lines are newest first) and says
+  /// [code]: one row is named by its item, several as a count only.
+  bool _refuseSave(List<TxLine> missing, NoticeCode code) {
     state = state.copyWith(selectedId: missing.last.id);
     _say(ScanTone.error, code, {'count': '${missing.length}', 'items': missing.last.item.code});
     return false;
@@ -260,6 +272,8 @@ class TxSessionController extends Notifier<TxSessionState> {
   /// Fills the missing ⊖ (first) or ⊕ side of [line] with [loc].
   Future<ScanTone> _assignLocation(TxLine line, LocationRef loc) async {
     final fillSource = kind.usesSource && line.from == null;
+    // The row's warehouse is known only now: refuse a bin where it has no cost.
+    if (await _lacksCost(line.item, loc)) return ScanTone.error;
     var updated = fillSource ? line.copyWith(from: loc) : line.copyWith(to: loc);
     if (fillSource && kind.checksStock && updated.item.isBatch && updated.batch == null) {
       final batch = await _suggestBatch(updated.item, loc);
@@ -271,6 +285,21 @@ class TxSessionController extends Notifier<TxSessionState> {
     if (!updated.missingLocation(kind)) state = state.copyWith(clearSelection: true);
     await _refreshAvailability();
     return _say(ScanTone.success, NoticeCode.rowLocationSet, {'item': line.item.code, 'location': loc.label});
+  }
+
+  /// Legacy price rule (CIT_EWS AddGoodsReceipt, which refused to post a
+  /// line whose item cost OITW.AvgPrice was zero or less with perpetual
+  /// inventory), applied at the scan on Goods Receipt and Goods Issue
+  /// (user decision 2026-12-16). Says the error and returns true when [item]
+  /// has no cost in the warehouse of [loc]; a row without a location yet is
+  /// checked when it gets one.
+  Future<bool> _lacksCost(Item item, LocationRef? loc) async {
+    if (loc == null || (kind != TxKind.goodsReceipt && kind != TxKind.goodsIssue)) return false;
+    final cost = await ref.read(inventoryRepositoryProvider).warehouseCost(item.code, loc.warehouseCode);
+    if (!ref.mounted) return true;
+    if (cost == null || cost > 0) return false;
+    _say(ScanTone.error, NoticeCode.noItemCost, {'item': item.code, 'warehouse': loc.warehouseCode});
+    return true;
   }
 
   LocationRef? get _rowFrom => kind.usesSource ? state.from : null;
@@ -303,18 +332,6 @@ class TxSessionController extends Notifier<TxSessionState> {
     return bin == null ? null : LocationRef(whs.code, bin);
   }
 
-  /// Warns when the row just added still needs a bin (legacy orange ⚠).
-  ScanTone _checkRowLocation(ScanTone tone) {
-    final line = state.selected;
-    if (line == null || !line.missingLocation(kind)) return tone;
-    // Expected in the two-sided flow: the operator scans more items, then
-    // the ⊕ bin fills every waiting row. No warning here (client request
-    // 2026-12-15): the plain "item added" stands, and a row still without
-    // its ⊕ bin is reported only when Save is pressed (checkBeforeReview).
-    if (kind.usesSource && kind.usesTarget && line.from != null && line.to == null) return tone;
-    return _say(ScanTone.warning, NoticeCode.rowLocationMissing, {'item': line.item.code});
-  }
-
   Future<ScanTone> _scanItem(ScanResolution res) async {
     // Client rule (2026-12-14), stricter than the legacy default-bin fill:
     // on a Stock Transfer the source bin is scanned before any item. An item
@@ -329,7 +346,10 @@ class TxSessionController extends Notifier<TxSessionState> {
     if (kind.binLevel && !state.locked && pending != null && pending.missingLocation(kind)) {
       return _say(ScanTone.error, NoticeCode.rowLocationMissing, {'item': pending.item.code});
     }
-    return _checkRowLocation(await _scanItemInner(res));
+    // A row added without its bin gets no warning at the scan (user request
+    // 2026-12-16; two-sided flow since 2026-12-15): it shows ⚠ in the list,
+    // and Save reports it (checkBeforeReview).
+    return _scanItemInner(res);
   }
 
   Future<ScanTone> _scanItemInner(ScanResolution res) async {
@@ -337,6 +357,7 @@ class TxSessionController extends Notifier<TxSessionState> {
     final qty = res.quantity ?? 1;
     final loc = await _rowLocations(item);
     if (!ref.mounted) return ScanTone.error;
+    if (await _lacksCost(item, kind.usesSource ? loc.from : loc.to)) return ScanTone.error;
 
     // Transfer requests are item-level: no batch/serial handling.
     if (kind == TxKind.transferRequest) return _addOrMerge(item, qty, from: loc.from, to: loc.to);
@@ -548,8 +569,13 @@ class TxSessionController extends Notifier<TxSessionState> {
         : await ref.read(transactionRepositoryProvider).post(draft, user: user);
     ref.read(dataRevisionProvider.notifier).bump();
     if (ref.mounted) {
+      // After Save the locked bins are released and cleared too (user
+      // request 2026-12-16): the next document starts with a bin scan.
       state = state.copyWith(
         lines: const [],
+        clearLocations: true,
+        fromLocked: false,
+        toLocked: false,
         clearSelection: true,
         scannedCodes: const {},
         available: const {},
@@ -557,6 +583,7 @@ class TxSessionController extends Notifier<TxSessionState> {
         remarks: '',
         notice: ScanNotice(ScanTone.info, NoticeCode.ready),
       );
+      if (_startFrom case final from?) state = state.copyWith(from: from);
     }
     return result;
   }

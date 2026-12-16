@@ -133,7 +133,7 @@ class GrpoController extends AsyncNotifier<GrpoState> {
         }
         return _say(ScanTone.info, NoticeCode.targetSet, {'location': s.destination.label});
       case ScanTarget.item:
-        return _receiveItem(res);
+        return await _receiveItem(res);
       case ScanTarget.serial:
         return _say(ScanTone.error, NoticeCode.duplicateSerial, {'serial': res.serial ?? res.code});
       case ScanTarget.pallet:
@@ -143,11 +143,22 @@ class GrpoController extends AsyncNotifier<GrpoState> {
     }
   }
 
-  ScanTone _receiveItem(ScanResolution res) {
-    final s = _s;
+  Future<ScanTone> _receiveItem(ScanResolution res) async {
     final item = res.item!;
+    if (!_s.po.lines.any((l) => l.itemCode == item.code)) {
+      return _say(ScanTone.error, NoticeCode.itemNotOnDocument, {'item': item.code});
+    }
+    // Legacy price rule (CIT_EWS AddGoodsReceipt, extended to GRPO by user
+    // decision 2026-12-16): with perpetual inventory the item needs a cost
+    // (OITW.AvgPrice) above zero in the receiving warehouse.
+    final whs = _s.destination.warehouseCode;
+    final cost = await ref.read(inventoryRepositoryProvider).warehouseCost(item.code, whs);
+    if (!ref.mounted) return ScanTone.error;
+    if (cost != null && cost <= 0) {
+      return _say(ScanTone.error, NoticeCode.noItemCost, {'item': item.code, 'warehouse': whs});
+    }
+    final s = _s;
     final candidates = s.po.lines.where((l) => l.itemCode == item.code).toList();
-    if (candidates.isEmpty) return _say(ScanTone.error, NoticeCode.itemNotOnDocument, {'item': item.code});
     final line = candidates.firstWhere((l) => s.draftFor(l.lineNum).quantity < l.openQty, orElse: () => candidates.first);
     final d = s.draftFor(line.lineNum);
     final qty = res.quantity ?? 1;

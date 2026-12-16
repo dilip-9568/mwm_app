@@ -1337,11 +1337,16 @@ class SlTransactionRepository implements TransactionRepository {
       final from = l.from ?? draft.from;
       final to = l.to ?? draft.to;
       final parts = [_Part(l.quantity, batch: l.batch, serial: l.serial, expiry: l.expiry)];
+      // As the legacy backend did: with perpetual inventory a receipt line
+      // is priced at the item cost of its warehouse (OITW.AvgPrice), not
+      // left to SAP's price list. A cost of zero is refused at the scan.
+      final cost = draft.kind == TxKind.goodsReceipt ? await _d.inventory.warehouseCost(l.item.code, to!.warehouseCode) : null;
       docLines.add(switch (draft.kind) {
         TxKind.goodsReceipt => {
             'ItemCode': l.item.code,
             'Quantity': l.quantity,
             'WarehouseCode': to!.warehouseCode,
+            if (cost != null && cost > 0) 'Price': cost,
             ...await _d.details(parts, itemCode: l.item.code, to: to),
           },
         TxKind.goodsIssue => {

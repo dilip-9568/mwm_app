@@ -68,6 +68,12 @@ abstract interface class InventoryRepository {
 
   Future<double> available(String itemCode, LocationRef location, {String? batch, String? serial});
 
+  /// Item cost in a warehouse (OITW.AvgPrice; 0 when the item has no row
+  /// there), the price the legacy backend put on Goods Receipt lines. Null
+  /// when the company keeps no perpetual inventory (OADM.ContInvnt), where
+  /// SAP needs no cost.
+  Future<double?> warehouseCost(String itemCode, String warehouseCode);
+
   Future<List<ItemStockRow>> searchItems({
     String query = '',
     StockFilter filter = StockFilter.all,

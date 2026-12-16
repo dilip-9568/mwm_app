@@ -44,6 +44,29 @@ class SlInventoryRepository implements InventoryRepository {
   @override
   Future<Map<String, Item>> itemCatalog() async => Map.unmodifiable((await _session.master).items);
 
+  /// OADM.ContInvnt, read once per session.
+  bool? _perpetual;
+
+  @override
+  Future<double?> warehouseCost(String itemCode, String warehouseCode) async {
+    if (!(_perpetual ??= await _readPerpetual())) return null;
+    // Not cached: the average cost moves with every receipt.
+    final rows = await _sl.sql(SlQueries.itemCost, {'item': itemCode, 'whs': warehouseCode});
+    return (rows.firstOrNull?['AvgPrice'] as num?)?.toDouble() ?? 0;
+  }
+
+  /// A server that refuses the OADM query is taken as perpetual, so the
+  /// check still runs (the client's companies are).
+  Future<bool> _readPerpetual() async {
+    try {
+      final rows = await _sl.sql(SlQueries.perpetual, const {});
+      return rows.isEmpty || '${rows.first['ContInvnt']}'.toUpperCase() != 'N';
+    } on SapException catch (e) {
+      if (e.unreachable) rethrow;
+      return true;
+    }
+  }
+
   @override
   Future<ScanResolution> resolve(String raw, BarcodeParser parser) async {
     final md = await _session.master;

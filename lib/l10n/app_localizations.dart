@@ -1486,6 +1486,12 @@ abstract class AppLocalizations {
   /// **'{item} not added – scan the bin location first, then the item'**
   String noticeScanBinFirst(String item);
 
+  /// No description provided for @noticeNoItemCost.
+  ///
+  /// In en, this message translates to:
+  /// **'{item} not added – it has no item cost in warehouse {warehouse}. Enter a price in SAP, then scan again.'**
+  String noticeNoItemCost(String item, String warehouse);
+
   /// No description provided for @noticeSaveSourceBinMissing.
   ///
   /// In en, this message translates to:
@@ -1509,6 +1515,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Destination warehouse missing for {count, plural, =1{item {items}} other{{count} items}}. Scan the destination warehouse, then save.'**
   String noticeSaveTargetWhsMissing(int count, String items);
+
+  /// No description provided for @noticeSaveBatchMissing.
+  ///
+  /// In en, this message translates to:
+  /// **'Batch missing for {count, plural, =1{item {items}} other{{count} items}}. Enter the batch on the row, then save.'**
+  String noticeSaveBatchMissing(int count, String items);
 
   /// No description provided for @noticeSerialNotInSource.
   ///
