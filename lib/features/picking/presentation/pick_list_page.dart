@@ -94,7 +94,7 @@ class _PickListPageState extends ConsumerState<PickListPage> {
                         progressLabel: l.linesDone(p.completedLines, p.lines.length),
                         meta: [
                           (Icons.format_list_bulleted_rounded, l.linesCount(p.lines.length)),
-                          (Icons.warehouse_outlined, p.warehouseCode),
+                          (Icons.warehouse_outlined, p.warehouseLabel),
                         ],
                         onTap: () => context.push('/picking/${p.absEntry}'),
                       );

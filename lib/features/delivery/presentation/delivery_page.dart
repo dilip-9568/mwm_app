@@ -109,8 +109,8 @@ class _DeliveryPageState extends ConsumerState<DeliveryPage> {
         object: SapObject.delivery,
         subtitle: s == null ? null : Fmt.doc(SapObject.pickList, s.pickList.absEntry),
         actions: const [ScanIndicator()],
-        // Goods leave the pick list's warehouse; fixed by the document.
-        header: s == null ? null : LocationHeader(from: LocationRef(s.pickList.warehouseCode), usesFrom: true, locked: true),
+        // Goods leave the pick list's warehouses; fixed by the document.
+        header: s == null ? null : LocationHeader(from: LocationRef(s.pickList.warehouseLabel), usesFrom: true, locked: true),
         body: AsyncValueView(
           value: async,
           onRetry: () => ref.invalidate(deliveryControllerProvider(widget.absEntry)),
@@ -129,7 +129,7 @@ class _DeliveryPageState extends ConsumerState<DeliveryPage> {
                       (Icons.playlist_add_check_rounded, Fmt.doc(SapObject.pickList, pl.absEntry)),
                       if (pl.reserveInvoiceNum != null)
                         (Icons.receipt_long_outlined, Fmt.doc(SapObject.reserveInvoice, pl.reserveInvoiceNum!)),
-                      (Icons.warehouse_outlined, pl.warehouseCode),
+                      (Icons.warehouse_outlined, pl.warehouseLabel),
                     ],
                   ),
                 ),

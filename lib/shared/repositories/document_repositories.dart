@@ -16,6 +16,7 @@ class ReceiptLineInput {
     this.batch,
     this.serials = const [],
     this.expiry,
+    this.to,
   });
 
   final int lineNum;
@@ -23,6 +24,10 @@ class ReceiptLineInput {
   final String? batch;
   final List<String> serials;
   final DateTime? expiry;
+
+  /// Where the line is received (its warehouse's bin); null = the
+  /// receipt's destination.
+  final LocationRef? to;
 }
 
 /// Goods Receipt PO (OPDN) against purchase orders (OPOR).

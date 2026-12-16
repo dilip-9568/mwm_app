@@ -57,7 +57,9 @@ class _PoReceiptPageState extends ConsumerState<PoReceiptPage> {
       context,
       title: context.l10n.selectTarget,
       initial: s.destination,
-      fixedWarehouse: s.po.warehouseCode,
+      // The header's warehouse (the selected line's); a bin of another of
+      // the PO's warehouses is scanned instead.
+      fixedWarehouse: s.destination.warehouseCode,
     );
     if (loc != null) _ctrl.setDestination(loc);
   }
@@ -85,7 +87,7 @@ class _PoReceiptPageState extends ConsumerState<PoReceiptPage> {
         facts: [
           ReviewFact(l.vendor, s.po.vendor.name, icon: Icons.business_rounded),
           ReviewFact(l.baseDocument, Fmt.doc(SapObject.purchaseOrder, s.po.docNum), icon: Icons.link_rounded, mono: true),
-          ReviewFact(l.destination, s.destination.label, icon: Icons.login_rounded, mono: true),
+          ReviewFact(l.destination, s.destinationLabel, icon: Icons.login_rounded, mono: true),
           ReviewFact(l.postedBy, ref.read(currentUserNameProvider), icon: Icons.person_outline_rounded),
         ],
         lines: [

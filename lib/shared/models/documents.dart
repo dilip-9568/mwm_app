@@ -41,11 +41,16 @@ class PoLine {
     required this.itemCode,
     required this.orderedQty,
     this.receivedQty = 0,
+    this.warehouseCode = '',
   });
 
   final int lineNum;
   final String itemCode;
   final double orderedQty;
+
+  /// Warehouse of the PO line; '' = the order's. One PO may have lines in
+  /// several warehouses (MGS and FGS), each received into its own.
+  final String warehouseCode;
 
   /// Quantity received by earlier goods receipts.
   final double receivedQty;
@@ -57,6 +62,7 @@ class PoLine {
         itemCode: itemCode,
         orderedQty: orderedQty,
         receivedQty: receivedQty ?? this.receivedQty,
+        warehouseCode: warehouseCode,
       );
 }
 
@@ -81,6 +87,15 @@ class PurchaseOrder {
   final String warehouseCode;
   final List<PoLine> lines;
   final String? vendorRef;
+
+  /// Warehouse [line] is received into.
+  String warehouseOf(PoLine line) => line.warehouseCode.isEmpty ? warehouseCode : line.warehouseCode;
+
+  /// Every warehouse the lines are received into, the first line's first.
+  List<String> get warehouses => {for (final l in lines) warehouseOf(l)}.where((w) => w.isNotEmpty).toList();
+
+  /// [warehouses] for display, e.g. "MGS, FGS".
+  String get warehouseLabel => warehouses.isEmpty ? warehouseCode : warehouses.join(', ');
 
   double get orderedTotal => lines.fold(0, (s, l) => s + l.orderedQty);
   double get receivedTotal => lines.fold(0, (s, l) => s + l.receivedQty);
@@ -120,6 +135,7 @@ class PickLine {
     required this.itemCode,
     required this.binCode,
     required this.requiredQty,
+    this.warehouseCode = '',
     this.pickedQty = 0,
     this.batches = const [],
     this.serials = const [],
@@ -130,6 +146,11 @@ class PickLine {
   final int lineNum;
   final String itemCode;
   final String binCode;
+
+  /// Warehouse of the line's base document line; '' = the pick list's.
+  /// One pick list may take lines from several warehouses (MGS and FGS),
+  /// as in the old app, so each line is picked in its own warehouse.
+  final String warehouseCode;
   final double requiredQty;
   final double pickedQty;
 
@@ -152,6 +173,7 @@ class PickLine {
         itemCode: itemCode,
         binCode: binCode ?? this.binCode,
         requiredQty: requiredQty,
+        warehouseCode: warehouseCode,
         pickedQty: pickedQty ?? this.pickedQty,
         batches: batches,
         serials: serials ?? this.serials,
@@ -187,6 +209,15 @@ class PickList {
   final Priority priority;
   final bool delivered;
   final int? deliveryNum;
+
+  /// Warehouse [line] is picked in.
+  String warehouseOf(PickLine line) => line.warehouseCode.isEmpty ? warehouseCode : line.warehouseCode;
+
+  /// Every warehouse the lines are picked in, the first line's first.
+  List<String> get warehouses => {for (final l in lines) warehouseOf(l)}.where((w) => w.isNotEmpty).toList();
+
+  /// [warehouses] for display, e.g. "MGS, FGS".
+  String get warehouseLabel => warehouses.isEmpty ? warehouseCode : warehouses.join(', ');
 
   double get requiredTotal => lines.fold(0, (s, l) => s + l.requiredQty);
   double get pickedTotal => lines.fold(0, (s, l) => s + l.pickedQty);

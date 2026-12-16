@@ -27,6 +27,7 @@ class GrpoState {
     required this.items,
     required this.receipt,
     required this.destination,
+    this.destinations = const {},
     this.destinationLocked = true,
     this.selected,
     this.notice,
@@ -38,13 +39,34 @@ class GrpoState {
 
   /// Line number → quantity being received now.
   final Map<int, ReceiptLineDraft> receipt;
+  /// Bin shown in the header: the one the last scan or selected line uses.
   final LocationRef destination;
+
+  /// Receiving bin per warehouse. A PO may have lines in several warehouses
+  /// (MGS and FGS), as in the old app: each line is received into the bin of
+  /// its own warehouse, and a scanned bin becomes its warehouse's bin.
+  final Map<String, LocationRef> destinations;
   final bool destinationLocked;
   final int? selected;
   final ScanNotice? notice;
   final Set<String> scannedCodes;
 
   ReceiptLineDraft draftFor(int lineNum) => receipt[lineNum] ?? const ReceiptLineDraft();
+
+  /// Bin [line] is received into.
+  LocationRef destinationFor(PoLine line) => destinations[po.warehouseOf(line)] ?? destination;
+
+  /// Lines being received now (quantity > 0).
+  Iterable<PoLine> get activePoLines => po.lines.where((l) => draftFor(l.lineNum).quantity > 0);
+
+  /// The bins this receipt goes to, for display ("MGS-REC, FGS-90-9-9").
+  String get destinationLabel {
+    final used = {for (final l in activePoLines) destinationFor(l).label};
+    return used.isEmpty ? destination.label : used.join(', ');
+  }
+
+  /// Every line being received has a bin where its warehouse needs one.
+  bool get allHaveBins => activePoLines.every((l) => destinationFor(l).hasBin);
   double get totalNow => receipt.values.fold(0, (s, d) => s + d.quantity);
   int get activeLines => receipt.values.where((d) => d.quantity > 0).length;
   int get serialCount => receipt.values.fold(0, (s, d) => s + d.serials.length);
@@ -52,6 +74,7 @@ class GrpoState {
   GrpoState copyWith({
     Map<int, ReceiptLineDraft>? receipt,
     LocationRef? destination,
+    Map<String, LocationRef>? destinations,
     bool? destinationLocked,
     int? selected,
     ScanNotice? notice,
@@ -62,6 +85,7 @@ class GrpoState {
         items: items,
         receipt: receipt ?? this.receipt,
         destination: destination ?? this.destination,
+        destinations: destinations ?? this.destinations,
         destinationLocked: destinationLocked ?? this.destinationLocked,
         selected: selected ?? this.selected,
         notice: notice ?? this.notice,
@@ -77,19 +101,21 @@ class GrpoController extends AsyncNotifier<GrpoState> {
   Future<GrpoState> build() async {
     final po = await ref.read(purchaseOrderRepositoryProvider).order(docEntry);
     final items = await ref.read(itemCatalogProvider.future);
-    final whs = (await ref.read(inventoryRepositoryProvider).warehouses())
-        .where((w) => w.code == po.warehouseCode)
-        .firstOrNull;
+    final all = await ref.read(inventoryRepositoryProvider).warehouses();
+    // Each warehouse receives into its default (receiving) bin. Warehouses
+    // without bins use the warehouse code, which postings ignore.
+    LocationRef defaultIn(String code) {
+      final whs = all.where((w) => w.code == code).firstOrNull;
+      return LocationRef(code, whs == null || whs.binManaged ? whs?.defaultBin : code);
+    }
+
+    final destinations = {for (final w in {po.warehouseCode, ...po.warehouses}) w: defaultIn(w)};
     return GrpoState(
       po: po,
       items: items,
       receipt: const {},
-      // Receive into the warehouse's default (receiving) bin. Warehouses
-      // without bins use the warehouse code, which postings ignore.
-      destination: LocationRef(
-        po.warehouseCode,
-        whs == null || whs.binManaged ? whs?.defaultBin : po.warehouseCode,
-      ),
+      destination: destinations[po.warehouseCode]!,
+      destinations: destinations,
       notice: ScanNotice(ScanTone.info, NoticeCode.ready),
     );
   }
@@ -115,8 +141,10 @@ class GrpoController extends AsyncNotifier<GrpoState> {
     final s = _s;
     switch (res.target) {
       case ScanTarget.bin:
-        if (res.bin!.warehouseCode != s.po.warehouseCode) {
-          return _say(ScanTone.error, NoticeCode.wrongWarehouse, {'warehouse': s.po.warehouseCode});
+        // A bin of any warehouse the PO's lines use (old app: each line takes
+        // the warehouse of its bin). It becomes that warehouse's bin.
+        if (!s.po.warehouses.contains(res.bin!.warehouseCode)) {
+          return _say(ScanTone.error, NoticeCode.wrongWarehouse, {'warehouse': s.po.warehouseLabel});
         }
         final bin = LocationRef(res.bin!.warehouseCode, res.bin!.code);
         if (s.destinationLocked && s.destination == bin) {
@@ -125,13 +153,17 @@ class GrpoController extends AsyncNotifier<GrpoState> {
           return _say(ScanTone.info, NoticeCode.locationUnlocked, {'location': bin.label});
         }
         // Any other bin replaces the locked one and is locked in its place.
-        _emit(s.copyWith(destination: bin, destinationLocked: true));
+        _emit(s.copyWith(
+            destination: bin, destinations: {...s.destinations, bin.warehouseCode: bin}, destinationLocked: true));
         return _say(ScanTone.success, NoticeCode.targetSet, {'location': res.bin!.code});
       case ScanTarget.warehouse:
-        if (res.warehouse!.code != s.po.warehouseCode) {
-          return _say(ScanTone.error, NoticeCode.wrongWarehouse, {'warehouse': s.po.warehouseCode});
+        final code = res.warehouse!.code;
+        if (!s.po.warehouses.contains(code)) {
+          return _say(ScanTone.error, NoticeCode.wrongWarehouse, {'warehouse': s.po.warehouseLabel});
         }
-        return _say(ScanTone.info, NoticeCode.targetSet, {'location': s.destination.label});
+        final loc = s.destinations[code] ?? LocationRef(code);
+        _emit(s.copyWith(destination: loc));
+        return _say(ScanTone.info, NoticeCode.targetSet, {'location': loc.label});
       case ScanTarget.item:
         return await _receiveItem(res);
       case ScanTarget.serial:
@@ -145,21 +177,24 @@ class GrpoController extends AsyncNotifier<GrpoState> {
 
   Future<ScanTone> _receiveItem(ScanResolution res) async {
     final item = res.item!;
-    if (!_s.po.lines.any((l) => l.itemCode == item.code)) {
+    final candidates = _s.po.lines.where((l) => l.itemCode == item.code).toList();
+    if (candidates.isEmpty) {
       return _say(ScanTone.error, NoticeCode.itemNotOnDocument, {'item': item.code});
     }
+    final line =
+        candidates.firstWhere((l) => _s.draftFor(l.lineNum).quantity < l.openQty, orElse: () => candidates.first);
     // Legacy price rule (CIT_EWS AddGoodsReceipt, extended to GRPO by user
     // decision 2026-12-16): with perpetual inventory the item needs a cost
-    // (OITW.AvgPrice) above zero in the receiving warehouse.
-    final whs = _s.destination.warehouseCode;
+    // (OITW.AvgPrice) above zero in the receiving warehouse (the line's).
+    final whs = _s.destinationFor(line).warehouseCode;
     final cost = await ref.read(inventoryRepositoryProvider).warehouseCost(item.code, whs);
     if (!ref.mounted) return ScanTone.error;
     if (cost != null && cost <= 0) {
       return _say(ScanTone.error, NoticeCode.noItemCost, {'item': item.code, 'warehouse': whs});
     }
+    // The header shows where this line goes.
+    _emit(_s.copyWith(destination: _s.destinationFor(line)));
     final s = _s;
-    final candidates = s.po.lines.where((l) => l.itemCode == item.code).toList();
-    final line = candidates.firstWhere((l) => s.draftFor(l.lineNum).quantity < l.openQty, orElse: () => candidates.first);
     final d = s.draftFor(line.lineNum);
     final qty = res.quantity ?? 1;
     if (d.quantity + qty > line.openQty) {
@@ -216,7 +251,10 @@ class GrpoController extends AsyncNotifier<GrpoState> {
     return _say(ScanTone.success, NoticeCode.palletAdded, {'sscc': pallet.sscc, 'lines': '$applied'});
   }
 
-  void select(int lineNum) => _emit(_s.copyWith(selected: lineNum));
+  void select(int lineNum) => _emit(_s.copyWith(
+        selected: lineNum,
+        destination: _s.destinationFor(_s.po.lines.firstWhere((l) => l.lineNum == lineNum)),
+      ));
 
   void selectNext() {
     final lines = _s.po.lines;
@@ -242,6 +280,7 @@ class GrpoController extends AsyncNotifier<GrpoState> {
 
   void setDestination(LocationRef loc) => _emit(_s.copyWith(
         destination: loc,
+        destinations: {..._s.destinations, loc.warehouseCode: loc},
         destinationLocked: true,
         notice: ScanNotice(ScanTone.success, NoticeCode.targetSet, {'location': loc.label}),
       ));
@@ -249,7 +288,7 @@ class GrpoController extends AsyncNotifier<GrpoState> {
   void toggleLock() => _emit(_s.copyWith(destinationLocked: !_s.destinationLocked));
 
   List<ValidationIssue> validate() =>
-      DocumentValidators.goodsReceiptPo(_s.po, _s.receipt, _s.items, hasBin: _s.destination.hasBin);
+      DocumentValidators.goodsReceiptPo(_s.po, _s.receipt, _s.items, hasBin: _s.allHaveBins);
 
   Future<PostingResult> post() async {
     final s = _s;
@@ -261,6 +300,7 @@ class GrpoController extends AsyncNotifier<GrpoState> {
           batch: e.value.batch,
           serials: e.value.serials,
           expiry: e.value.expiry,
+          to: s.destinationFor(s.po.lines.firstWhere((l) => l.lineNum == e.key)),
         ),
     ];
     final result = await ref

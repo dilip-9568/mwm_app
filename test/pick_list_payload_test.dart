@@ -330,7 +330,7 @@ void main() {
       lines: const [PickLine(lineNum: 2, itemCode: '02HXX000R2-0518', binCode: 'MGS10802A', requiredQty: 10)],
     );
     const known = {
-      '02HXX000R2-0518': {'6900000010'},
+      '02HXX000R2-0518|MGS': {'6900000010'},
     };
 
     test('are named with item, batch, quantity and bin (pick list 8)', () {

@@ -521,18 +521,22 @@ double _num(Object? v) => (v as num?)?.toDouble() ?? 0;
 /// for their item in the pick list's warehouse ([known]: item -> batches
 /// in stock there), or null when every batch is known.
 @visibleForTesting
+/// [known]: batches SAP holds per "item|warehouse".
 String? unknownBatchesMessage(PickList pl, List<PickInput> picks, Map<String, Set<String>> known) {
   final rows = <String>[];
+  final warehouses = <String>{};
   for (final pick in picks) {
     if (pick.pickedQty <= 0) continue;
     final line = pl.lines.where((l) => l.lineNum == pick.lineNum).firstOrNull;
     if (line == null) continue;
-    final inStock = known[line.itemCode];
+    final whs = pl.warehouseOf(line);
+    final inStock = known['${line.itemCode}|$whs'];
     if (inStock == null) continue;
     for (final MapEntry(key: bin, value: batches) in pick.batchesByBin.entries) {
       for (final MapEntry(key: batch, value: qty) in batches.entries) {
         if (qty > 0 && !inStock.contains(batch)) {
-          rows.add('• ${line.itemCode}\n   Batch $batch · Qty ${_qty(qty)}${bin.isEmpty || bin == pl.warehouseCode ? '' : ' · Bin $bin'}');
+          rows.add('• ${line.itemCode}\n   Batch $batch · Qty ${_qty(qty)}${bin.isEmpty || bin == whs ? '' : ' · Bin $bin'}');
+          warehouses.add(whs);
         }
       }
     }
@@ -540,7 +544,7 @@ String? unknownBatchesMessage(PickList pl, List<PickInput> picks, Map<String, Se
   if (rows.isEmpty) return null;
   final one = rows.length == 1;
   return '${one ? 'This batch is' : 'These batches are'} not in SAP for ${one ? 'its' : 'their'} item '
-      '(not created, or no stock in warehouse ${pl.warehouseCode}):\n\n'
+      '(not created, or no stock in warehouse ${warehouses.join(', ')}):\n\n'
       '${rows.join('\n')}\n\n'
       'Remove ${one ? 'it' : 'them'} from the line and scan a batch that SAP holds. Nothing was saved.';
 }
@@ -590,6 +594,7 @@ class SlPurchaseOrderRepository implements PurchaseOrderRepository {
             itemCode: '${l['ItemCode']}',
             orderedQty: _num(l['Quantity']),
             receivedQty: _num(l['Quantity']) - _num(l['RemainingOpenQuantity']),
+            warehouseCode: '${l['WarehouseCode'] ?? ''}',
           ),
     ];
     final firstLine = _list(j['DocumentLines']).firstOrNull;
@@ -628,7 +633,10 @@ class SlPurchaseOrderRepository implements PurchaseOrderRepository {
       }
     }
     final byLine = <int, List<_Part>>{};
+    // Each line goes to its own warehouse's bin (a PO may mix MGS and FGS).
+    final toByLine = <int, LocationRef>{};
     for (final input in lines) {
+      toByLine.putIfAbsent(input.lineNum, () => input.to ?? destination);
       byLine.putIfAbsent(input.lineNum, () => []).addAll(input.serials.isNotEmpty
           ? [for (final s in input.serials) _Part(1, serial: s)]
           : [_Part(input.quantity, batch: input.batch, expiry: input.expiry)]);
@@ -640,9 +648,9 @@ class SlPurchaseOrderRepository implements PurchaseOrderRepository {
           'BaseEntry': docEntry,
           'BaseLine': e.key,
           'Quantity': e.value.fold<double>(0, (s, p) => s + p.qty),
-          'WarehouseCode': destination.warehouseCode,
+          'WarehouseCode': toByLine[e.key]!.warehouseCode,
           ...await _d.details(e.value,
-              itemCode: po.lines.firstWhere((l) => l.lineNum == e.key).itemCode, to: destination),
+              itemCode: po.lines.firstWhere((l) => l.lineNum == e.key).itemCode, to: toByLine[e.key]!),
         },
     ];
     final res = await _d.sl.post('PurchaseDeliveryNotes', {
@@ -739,6 +747,7 @@ class _PickLists {
         lineNum: _int(l['LineNumber']),
         itemCode: '${bl['ItemCode']}',
         binCode: bin,
+        warehouseCode: whs,
         requiredQty: released > 0 ? released : _num(l['ReleasedQuantity']) + picked,
         pickedQty: picked,
         batches: [
@@ -822,10 +831,12 @@ class SlPickListRepository implements PickListRepository {
     final known = <String, Set<String>>{};
     for (final pick in picks) {
       if (pick.pickedQty <= 0 || pick.batchesByBin.values.every((m) => m.isEmpty)) continue;
-      final item = pl.lines.firstWhere((l) => l.lineNum == pick.lineNum).itemCode;
-      if (known.containsKey(item)) continue;
-      known[item] = {
-        for (final r in await _d.inventory.stockRows(item: item, whs: pl.warehouseCode)) ?r.batch,
+      final line = pl.lines.firstWhere((l) => l.lineNum == pick.lineNum);
+      final whs = pl.warehouseOf(line);
+      final key = '${line.itemCode}|$whs';
+      if (known.containsKey(key)) continue;
+      known[key] = {
+        for (final r in await _d.inventory.stockRows(item: line.itemCode, whs: whs)) ?r.batch,
       };
     }
     if (unknownBatchesMessage(pl, picks, known) case final message?) throw SapException(message);
@@ -836,11 +847,13 @@ class SlPickListRepository implements PickListRepository {
           : pick.byBin.isNotEmpty
               ? pick.byBin
               : {pick.binCode: pick.pickedQty};
-      LocationRef at(String bin) => LocationRef(pl.warehouseCode, bin.isEmpty ? null : bin);
+      // Each line is picked in its own warehouse (a list may mix MGS and FGS).
+      final whs = pl.warehouseOf(line);
+      LocationRef at(String bin) => LocationRef(whs, bin.isEmpty ? null : bin);
       final located = <(LocationRef, _Part)>[];
       if (pick.pickedQty > 0 && pick.serials.isNotEmpty) {
         final serialBins = {
-          for (final r in await _d.inventory.stockRows(item: line.itemCode, whs: pl.warehouseCode))
+          for (final r in await _d.inventory.stockRows(item: line.itemCode, whs: whs))
             if (r.serial != null) r.serial!: r.binCode,
         };
         for (final s in pick.serials) {
@@ -879,7 +892,7 @@ class SlPickListRepository implements PickListRepository {
       final sys = await _d.sysNumbers(line.itemCode, [for (final p in parts) ?p.serial]);
       if (sys.isNotEmpty) serialSys[line.itemCode] = sys;
       lines.add(pickListLine(pick.lineNum, pick.pickedQty, parts,
-          binManaged: md.binManaged(pl.warehouseCode), sysNumbers: sys));
+          binManaged: md.binManaged(whs), sysNumbers: sys));
     }
     await _allocateOnBase(bases, baseBatches, serialSys);
     if (kDebugMode) debugPrint('MWMDBG PATCH PickLists($absEntry) ${jsonEncode({'PickListsLines': lines})}');

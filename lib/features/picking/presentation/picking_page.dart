@@ -69,8 +69,8 @@ class _PickingPageState extends ConsumerState<PickingPage> {
     final loc = await showLocationPicker(
       context,
       title: context.l10n.changeSourceBin,
-      initial: LocationRef(s.pickList.warehouseCode, s.bins[line.lineNum]),
-      fixedWarehouse: s.pickList.warehouseCode,
+      initial: LocationRef(s.warehouseOf(line.lineNum), s.bins[line.lineNum]),
+      fixedWarehouse: s.warehouseOf(line.lineNum),
       highlightBins: {for (final r in stock) r.binCode},
     );
     if (loc?.binCode != null) _ctrl.changeBin(line.lineNum, loc!.binCode!);
@@ -184,10 +184,10 @@ class _PickingPageState extends ConsumerState<PickingPage> {
             ? null
             : LocationHeader(
                 from: s.sourceBin != null
-                    ? LocationRef(s.pickList.warehouseCode, s.sourceBin)
+                    ? LocationRef(s.sourceWarehouse ?? s.pickList.warehouseCode, s.sourceBin)
                     : current == null
                         ? null
-                        : LocationRef(s.pickList.warehouseCode, s.bins[current.lineNum]),
+                        : LocationRef(s.warehouseOf(current.lineNum), s.bins[current.lineNum]),
                 usesFrom: true,
                 locked: s.locked || s.sourceBin != null,
                 onPickFrom: current == null ? null : () => _changeBin(s, current),
@@ -210,7 +210,7 @@ class _PickingPageState extends ConsumerState<PickingPage> {
                     badges: [StatusBadge(label: s.pickList.priority.label(l), tone: s.pickList.priority.tone)],
                     meta: [
                       (Icons.checklist_rounded, l.linesDone(s.doneLines, s.pickList.lines.length)),
-                      (Icons.warehouse_outlined, s.pickList.warehouseCode),
+                      (Icons.warehouse_outlined, s.pickList.warehouseLabel),
                     ],
                   ),
                 ),

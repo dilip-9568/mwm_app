@@ -37,6 +37,7 @@ class PickingState {
     this.unscannedQty = 0,
     this.unscannedBatches = const {},
     this.sourceBin,
+    this.sourceWarehouse,
     this.notice,
   });
 
@@ -81,9 +82,15 @@ class PickingState {
   /// scanned next is picked from it, whatever its line, until the same bin
   /// is scanned again (released) or another bin takes its place.
   final String? sourceBin;
+
+  /// Warehouse of [sourceBin].
+  final String? sourceWarehouse;
   final ScanNotice? notice;
 
   PickLine line(int lineNum) => pickList.lines.firstWhere((l) => l.lineNum == lineNum);
+
+  /// Warehouse [lineNum] is picked in (lines may come from several).
+  String warehouseOf(int lineNum) => pickList.warehouseOf(line(lineNum));
   PickLine? get currentLine => current == null ? null : line(current!);
   double pickedOf(int lineNum) => (pickedByBin[lineNum] ?? const {}).values.fold(0, (s, q) => s + q);
 
@@ -145,6 +152,7 @@ class PickingState {
     double? unscannedQty,
     Map<String, double>? unscannedBatches,
     String? sourceBin,
+    String? sourceWarehouse,
     bool clearSourceBin = false,
     ScanNotice? notice,
   }) {
@@ -165,6 +173,7 @@ class PickingState {
       unscannedQty: unscanned,
       unscannedBatches: unscanned <= 0 ? const {} : unscannedBatches ?? (sameLine ? this.unscannedBatches : const {}),
       sourceBin: clearSourceBin ? null : sourceBin ?? this.sourceBin,
+      sourceWarehouse: clearSourceBin ? null : sourceWarehouse ?? this.sourceWarehouse,
       notice: notice ?? this.notice,
     );
   }
@@ -178,8 +187,8 @@ class PickingController extends AsyncNotifier<PickingState> {
   /// in a bin that has enough stays as fast as before.
   final _stock = <String, double>{};
 
-  /// Batches SAP holds per item in the pick list's warehouse (any bin),
-  /// looked up again when a scanned batch is not among them.
+  /// Batches SAP holds per "item|warehouse" (any bin), looked up again
+  /// when a scanned batch is not among them.
   final _batchesInSap = <String, Set<String>>{};
 
   @override
@@ -219,16 +228,17 @@ class PickingController extends AsyncNotifier<PickingState> {
       .where((l) => l.itemCode == itemCode)
       .fold(0.0, (s, l) => s + (_s.pickedByBin[l.lineNum]?[bin] ?? 0));
 
-  /// Whether SAP holds [batch] of [itemCode] in the pick list's warehouse,
-  /// in any bin: SAP refuses to save a batch it does not hold (480000112).
-  Future<bool> _batchInSap(String itemCode, String batch) async {
-    if (_batchesInSap[itemCode]?.contains(batch) ?? false) return true;
-    final whs = _s.pickList.warehouseCode;
+  /// Whether SAP holds [batch] of [itemCode] in warehouse [whs] (the
+  /// line's), in any bin: SAP refuses to save a batch it does not hold
+  /// (480000112).
+  Future<bool> _batchInSap(String itemCode, String whs, String batch) async {
+    final key = '$itemCode|$whs';
+    if (_batchesInSap[key]?.contains(batch) ?? false) return true;
     final known = {
       for (final r in await ref.read(inventoryRepositoryProvider).stockForItem(itemCode))
         if (r.warehouseCode == whs && r.quantity > 0) ?r.batch,
     };
-    _batchesInSap[itemCode] = known;
+    _batchesInSap[key] = known;
     return known.contains(batch);
   }
 
@@ -241,7 +251,7 @@ class PickingController extends AsyncNotifier<PickingState> {
     final key = '${line.itemCode}|$bin';
     final avail = _stock[key] ??= await ref
         .read(inventoryRepositoryProvider)
-        .available(line.itemCode, LocationRef(_s.pickList.warehouseCode, bin));
+        .available(line.itemCode, LocationRef(_s.warehouseOf(line.lineNum), bin));
     if (!ref.mounted) return ScanTone.error;
     final need = _takenFrom(line.itemCode, bin) + extra;
     // A bin holding none of the item is refused even before anything is
@@ -267,8 +277,12 @@ class PickingController extends AsyncNotifier<PickingState> {
     switch (res.target) {
       case ScanTarget.bin:
         final code = res.bin!.code;
-        if (res.bin!.warehouseCode != _s.pickList.warehouseCode) {
-          return _say(ScanTone.error, NoticeCode.wrongWarehouse, {'warehouse': _s.pickList.warehouseCode});
+        final whs = res.bin!.warehouseCode;
+        // As in the old app, a list may take lines from several warehouses
+        // (MGS and FGS): a bin of any of them is accepted here, and a bin
+        // for a line must be in that line's warehouse.
+        if (!_s.pickList.warehouses.contains(whs)) {
+          return _say(ScanTone.error, NoticeCode.wrongWarehouse, {'warehouse': _s.pickList.warehouseLabel});
         }
         // Old app lock-on: the locked bin scanned again releases it.
         if (_s.sourceBin == code) {
@@ -282,13 +296,13 @@ class PickingController extends AsyncNotifier<PickingState> {
         // next may be of another line, so the stock is checked against that
         // item at its scan, not against the selected line's item here.
         if (current == null || (_s.sourceBin != null && _s.unscannedQty <= 0)) {
-          _emit(_s.copyWith(sourceBin: code, binConfirmed: current == null ? null : false));
+          _emit(_s.copyWith(sourceBin: code, sourceWarehouse: whs, binConfirmed: current == null ? null : false));
           return _say(ScanTone.success, NoticeCode.sourceSet, {'location': code});
         }
         // A line is selected: the bin is for it, and a locked bin follows.
         final locked = _s.sourceBin != null;
-        final tone = await _binForLine(current, code);
-        if (locked && tone != ScanTone.error && ref.mounted) _emit(_s.copyWith(sourceBin: code));
+        final tone = await _binForLine(current, code, whs);
+        if (locked && tone != ScanTone.error && ref.mounted) _emit(_s.copyWith(sourceBin: code, sourceWarehouse: whs));
         return tone;
       case ScanTarget.item:
       case ScanTarget.serial:
@@ -301,18 +315,21 @@ class PickingController extends AsyncNotifier<PickingState> {
     }
   }
 
-  /// A bin scanned while [current] is selected. It never selects another
-  /// line: only an item scan does.
-  Future<ScanTone> _binForLine(PickLine current, String code) async {
+  /// A bin of warehouse [whs] scanned while [current] is selected. It never
+  /// selects another line: only an item scan does.
+  Future<ScanTone> _binForLine(PickLine current, String code, String whs) async {
     final unscanned = _s.unscannedQty > 0;
     final midLine = !_s.isDone(current) && _s.pickedOf(current.lineNum) > 0;
     final own = binOf(current.lineNum) == code;
     // Nothing picked on the line yet and another bin: locked for the next
     // item, whatever its line, as with no line selected.
     if (!unscanned && !midLine && !own) {
-      _emit(_s.copyWith(sourceBin: code, binConfirmed: false));
+      _emit(_s.copyWith(sourceBin: code, sourceWarehouse: whs, binConfirmed: false));
       return _say(ScanTone.success, NoticeCode.sourceSet, {'location': code});
     }
+    // The bin is for this line: it must be in the line's warehouse.
+    final lineWhs = _s.warehouseOf(current.lineNum);
+    if (whs != lineWhs) return _say(ScanTone.error, NoticeCode.wrongWarehouse, {'warehouse': lineWhs});
     // The bin is for this line: one without stock of its item is refused
     // right here, not at save.
     final short = await _lacksStock(current, code, unscanned && !own ? _s.unscannedQty : 0.0);
@@ -335,9 +352,14 @@ class PickingController extends AsyncNotifier<PickingState> {
 
   Future<ScanTone> _pickItem(ScanResolution res) async {
     final item = res.item!;
+    // A locked bin can only serve lines of its own warehouse: of the item's
+    // open lines, one in that warehouse is taken first.
+    final srcWhs = _s.sourceBin == null ? null : _s.sourceWarehouse;
+    bool fits(PickLine l) => srcWhs == null || _s.pickList.warehouseOf(l) == srcWhs;
     var line = _s.currentLine;
-    if (line == null || line.itemCode != item.code || _s.isDone(line)) {
-      final match = _s.pickList.lines.where((l) => l.itemCode == item.code && !_s.isDone(l)).firstOrNull;
+    if (line == null || line.itemCode != item.code || _s.isDone(line) || !fits(line)) {
+      final open = _s.pickList.lines.where((l) => l.itemCode == item.code && !_s.isDone(l));
+      final match = open.where(fits).firstOrNull ?? open.firstOrNull;
       if (match == null) {
         final any = _s.pickList.lines.any((l) => l.itemCode == item.code);
         return any
@@ -346,6 +368,9 @@ class PickingController extends AsyncNotifier<PickingState> {
       }
       _emit(_s.copyWith(current: match.lineNum, binConfirmed: false));
       line = match;
+    }
+    if (!fits(line)) {
+      return _say(ScanTone.error, NoticeCode.wrongWarehouse, {'warehouse': _s.warehouseOf(line.lineNum)});
     }
     // A locked bin is where this item comes from, whatever the line planned.
     if (_s.sourceBin case final src? when binOf(line.lineNum) != src || !_s.binConfirmed) {
@@ -366,10 +391,11 @@ class PickingController extends AsyncNotifier<PickingState> {
     if (item.isBatch && batch == null) {
       return _say(ScanTone.error, NoticeCode.batchRequired, {'item': item.code});
     }
-    if (batch != null && !await _batchInSap(item.code, batch)) {
+    final whs = _s.warehouseOf(line.lineNum);
+    if (batch != null && !await _batchInSap(item.code, whs, batch)) {
       if (!ref.mounted) return ScanTone.error;
       return _say(ScanTone.error, NoticeCode.notInStock,
-          {'item': '${item.code} · $batch', 'location': bin.isEmpty ? _s.pickList.warehouseCode : bin});
+          {'item': '${item.code} · $batch', 'location': bin.isEmpty ? whs : bin});
     }
     if (!ref.mounted) return ScanTone.error;
 
@@ -527,6 +553,7 @@ class PickingController extends AsyncNotifier<PickingState> {
       batches: {...s.batches, lineNum: lineBatches},
       // A bin chosen while one is locked becomes the locked bin.
       sourceBin: s.sourceBin == null ? null : bin,
+      sourceWarehouse: s.sourceBin == null ? null : s.warehouseOf(lineNum),
       current: lineNum,
       binConfirmed: true,
       unscannedQty: 0,

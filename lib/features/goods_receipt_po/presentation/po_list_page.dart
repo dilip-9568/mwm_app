@@ -127,7 +127,8 @@ class _PoListPageState extends ConsumerState<PoListPage> {
                         progressLabel: '${Fmt.qty(po.receivedTotal)} / ${Fmt.qty(po.orderedTotal)}',
                         meta: [
                           (Icons.format_list_bulleted_rounded, l.linesCount(po.lines.length)),
-                          (Icons.warehouse_outlined, '${po.warehouseCode} · ${whs[po.warehouseCode]?.name ?? ''}'),
+                          (Icons.warehouse_outlined,
+                              po.warehouses.length > 1 ? po.warehouseLabel : '${po.warehouseCode} · ${whs[po.warehouseCode]?.name ?? ''}'),
                         ],
                         onTap: () => context.push('/goods-receipt-po/${po.docEntry}'),
                       );

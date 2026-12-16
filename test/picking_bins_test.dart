@@ -22,17 +22,18 @@ const _itemR = Item(
     code: '02HXX000R2-0518', description: 'Item R2', group: '', uom: 'Kg', gtin: '', management: ItemManagement.batch);
 const _items = {'A': _itemA, 'B': _itemB, 'C': _itemC, '02HXX000R2-0518': _itemR};
 
-/// Bins are codes starting with "MGS" (OTHER… is another warehouse);
+/// Bins are codes starting with "MGS" or "FGS" (OTHER… is a warehouse no
+/// line uses);
 /// anything else is the item of that code, "A/X1" being item A of batch X1.
 class _Scans implements InventoryRepository {
   @override
   Future<ScanResolution> resolve(String raw, BarcodeParser parser) async {
     final parsed = ParsedBarcode(raw: raw, normalized: raw, format: BarcodeFormat.plain, symbology: '');
-    if (raw.startsWith('MGS') || raw.startsWith('OTHER')) {
+    if (raw.startsWith('MGS') || raw.startsWith('FGS') || raw.startsWith('OTHER')) {
       return ScanResolution(
         parsed: parsed,
         target: ScanTarget.bin,
-        bin: BinLocation(code: raw, warehouseCode: raw.startsWith('MGS') ? 'MGS' : 'OTH', zone: ''),
+        bin: BinLocation(code: raw, warehouseCode: raw.startsWith('OTHER') ? 'OTH' : raw.substring(0, 3), zone: ''),
       );
     }
     final [code, ...batch] = raw.split('/');
@@ -280,6 +281,62 @@ void main() {
     expect(await c.handleScan('OTHER1'), ScanTone.error);
     expect(state().notice?.code, NoticeCode.wrongWarehouse);
     expect(state().bins[0], 'MGS9099');
+  });
+
+  group('lines from two warehouses (MGS and FGS), as in the old app', () {
+    setUp(() => repo.lines = const [
+          PickLine(lineNum: 0, itemCode: 'A', binCode: 'MGS9099', requiredQty: 10, warehouseCode: 'MGS'),
+          PickLine(lineNum: 1, itemCode: 'C', binCode: 'FGS-90-9-9', requiredQty: 10, warehouseCode: 'FGS'),
+        ]);
+
+    test('each line is picked from a bin of its own warehouse', () async {
+      final c = await open();
+      expect(state().pickList.warehouseLabel, 'MGS, FGS');
+
+      expect(await c.handleScan('FGS-90-9-9'), ScanTone.success);
+      expect(state().sourceWarehouse, 'FGS');
+      expect(await c.handleScan('C'), ScanTone.success);
+      expect(state().pickedBins(1), {'FGS-90-9-9': 1.0});
+
+      // An MGS bin is not "location must be in warehouse MGS/FGS".
+      expect(await c.handleScan('MGS9099'), ScanTone.success);
+      expect(state().sourceWarehouse, 'MGS');
+      expect(await c.handleScan('A/X1'), ScanTone.success);
+      expect(state().pickedBins(0), {'MGS9099': 1.0});
+
+      await c.save();
+      expect(repo.saved!.firstWhere((p) => p.lineNum == 0).byBin, {'MGS9099': 1.0});
+      expect(repo.saved!.firstWhere((p) => p.lineNum == 1).byBin, {'FGS-90-9-9': 1.0});
+    });
+
+    test('a locked FGS bin cannot serve the MGS line', () async {
+      final c = await open();
+      await c.handleScan('FGS-90-9-9');
+
+      expect(await c.handleScan('A/X1'), ScanTone.error);
+      expect(state().notice?.code, NoticeCode.wrongWarehouse);
+      expect(state().notice?.arg('warehouse'), 'MGS');
+      expect(state().pickedOf(0), 0);
+    });
+
+    test('mid-line, a bin of the other warehouse is refused for that line', () async {
+      final c = await open();
+      await c.handleScan('MGS9099');
+      await c.handleScan('A/X1');
+      // Release the lock, so the next bin is for the selected line.
+      await c.handleScan('MGS9099');
+
+      expect(await c.handleScan('FGS-90-9-9'), ScanTone.error);
+      expect(state().notice?.code, NoticeCode.wrongWarehouse);
+      expect(state().notice?.arg('warehouse'), 'MGS');
+      expect(state().bins[0], 'MGS9099');
+    });
+
+    test('a warehouse no line uses is still refused', () async {
+      final c = await open();
+      expect(await c.handleScan('OTHER1'), ScanTone.error);
+      expect(state().notice?.arg('warehouse'), 'MGS, FGS');
+    });
   });
 
   group('lock off', () {
