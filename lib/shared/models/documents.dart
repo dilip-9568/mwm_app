@@ -42,11 +42,16 @@ class PoLine {
     required this.orderedQty,
     this.receivedQty = 0,
     this.warehouseCode = '',
+    this.unitPrice,
   });
 
   final int lineNum;
   final String itemCode;
   final double orderedQty;
+
+  /// The PO line's unit price (UnitPrice); null when not known. A line
+  /// without a price (0) cannot be received: the GR from Order is refused.
+  final double? unitPrice;
 
   /// Warehouse of the PO line; '' = the order's. One PO may have lines in
   /// several warehouses (MGS and FGS), each received into its own.
@@ -63,6 +68,7 @@ class PoLine {
         orderedQty: orderedQty,
         receivedQty: receivedQty ?? this.receivedQty,
         warehouseCode: warehouseCode,
+        unitPrice: unitPrice,
       );
 }
 

@@ -775,6 +775,11 @@ class AppLocalizationsHu extends AppLocalizations {
   }
 
   @override
+  String noticeNoUnitPrice(String item, String order) {
+    return '$item nincs hozzáadva – nincs egységár a(z) $order beszerzési rendelésben. Adja meg az árat az SAP-ban, majd szkennelje újra.';
+  }
+
+  @override
   String noticeSaveSourceBinMissing(int count, String items) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -1013,6 +1018,11 @@ class AppLocalizationsHu extends AppLocalizations {
   @override
   String issueExceedsOpen(String item, String open) {
     return '$item: a mennyiség meghaladja a nyitott mennyiséget ($open).';
+  }
+
+  @override
+  String issueNoUnitPrice(String item) {
+    return '$item: nincs egységár a beszerzési rendelésben – a bevételezés nem hozható létre.';
   }
 
   @override

@@ -790,6 +790,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String noticeNoUnitPrice(String item, String order) {
+    return '$item not added – it has no unit price in purchase order $order. Enter the price in SAP, then scan again.';
+  }
+
+  @override
   String noticeSaveSourceBinMissing(int count, String items) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -1028,6 +1033,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String issueExceedsOpen(String item, String open) {
     return '$item: quantity exceeds the open quantity ($open).';
+  }
+
+  @override
+  String issueNoUnitPrice(String item) {
+    return '$item: no unit price in the purchase order – the GR from Order cannot be added.';
   }
 
   @override

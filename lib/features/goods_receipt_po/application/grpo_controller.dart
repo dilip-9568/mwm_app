@@ -188,6 +188,11 @@ class GrpoController extends AsyncNotifier<GrpoState> {
     }
     final line =
         candidates.firstWhere((l) => _s.draftFor(l.lineNum).quantity < l.openQty, orElse: () => candidates.first);
+    // A PO line without a unit price cannot be received: SAP refuses the
+    // GR from Order, so the scan is refused straight away.
+    if (line.unitPrice != null && line.unitPrice! <= 0) {
+      return _say(ScanTone.error, NoticeCode.noUnitPrice, {'item': item.code, 'order': 'OPOR ${_s.po.docNum}'});
+    }
     // Legacy price rule (CIT_EWS AddGoodsReceipt, extended to GRPO by user
     // decision 2026-12-16): with perpetual inventory the item needs a cost
     // (OITW.AvgPrice) above zero in the receiving warehouse (the line's).

@@ -44,6 +44,11 @@ class _Inventory implements InventoryRepository {
 }
 
 class _Orders implements PurchaseOrderRepository {
+  _Orders({this.priceA});
+
+  /// Unit price of line A (null = not known).
+  final double? priceA;
+
   @override
   Future<PurchaseOrder> order(int docEntry) async => PurchaseOrder(
         docEntry: docEntry,
@@ -52,9 +57,9 @@ class _Orders implements PurchaseOrderRepository {
         docDate: DateTime(2026),
         dueDate: DateTime(2026),
         warehouseCode: 'MGS',
-        lines: const [
-          PoLine(lineNum: 0, itemCode: 'A', orderedQty: 5),
-          PoLine(lineNum: 1, itemCode: 'B', orderedQty: 5),
+        lines: [
+          PoLine(lineNum: 0, itemCode: 'A', orderedQty: 5, unitPrice: priceA),
+          const PoLine(lineNum: 1, itemCode: 'B', orderedQty: 5),
         ],
       );
 
@@ -62,7 +67,39 @@ class _Orders implements PurchaseOrderRepository {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+Future<(GrpoController, GrpoState Function())> _open(_Inventory inventory, _Orders orders) async {
+  final container = ProviderContainer(overrides: [
+    inventoryRepositoryProvider.overrideWithValue(inventory),
+    purchaseOrderRepositoryProvider.overrideWithValue(orders),
+    barcodeParserProvider.overrideWithValue(const BarcodeParser()),
+  ]);
+  addTearDown(container.dispose);
+  final provider = grpoControllerProvider(7);
+  container.listen(provider, (_, _) {});
+  await container.read(provider.future);
+  return (container.read(provider.notifier), () => container.read(provider).requireValue);
+}
+
 void main() {
+  test('GRPO: a PO line without a unit price is refused at the scan', () async {
+    final (c, s) = await _open(_Inventory(), _Orders(priceA: 0));
+
+    expect(await c.handleScan('A'), ScanTone.error);
+    expect(s().notice!.code, NoticeCode.noUnitPrice);
+    expect(s().notice!.arg('item'), 'A');
+    expect(s().notice!.arg('order'), 'OPOR 1');
+    expect(s().totalNow, 0);
+
+    expect(await c.handleScan('B'), ScanTone.success);
+    expect(s().draftFor(1).quantity, 1);
+  });
+
+  test('GRPO: a PO line with a unit price is received', () async {
+    final (c, s) = await _open(_Inventory(), _Orders(priceA: 2.5));
+    expect(await c.handleScan('A'), ScanTone.success);
+    expect(s().draftFor(0).quantity, 1);
+  });
+
   test('GRPO: an item without cost in the receiving warehouse is refused at the scan', () async {
     final inventory = _Inventory()..noCost.add('A|MGS');
     final container = ProviderContainer(overrides: [

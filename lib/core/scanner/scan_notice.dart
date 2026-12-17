@@ -23,6 +23,7 @@ enum NoticeCode {
   scanTargetFirst,
   scanBinFirst,
   noItemCost,
+  noUnitPrice,
   saveSourceBinMissing,
   saveTargetBinMissing,
   saveSourceWhsMissing,

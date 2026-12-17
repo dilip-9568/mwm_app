@@ -598,6 +598,7 @@ class SlPurchaseOrderRepository implements PurchaseOrderRepository {
             orderedQty: _num(l['Quantity']),
             receivedQty: _num(l['Quantity']) - _num(l['RemainingOpenQuantity']),
             warehouseCode: '${l['WarehouseCode'] ?? ''}',
+            unitPrice: _num(l['UnitPrice']),
           ),
     ];
     final firstLine = _list(j['DocumentLines']).firstOrNull;

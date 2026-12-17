@@ -23,6 +23,7 @@ String noticeText(AppLocalizations l, ScanNotice n) {
     NoticeCode.scanTargetFirst => l.noticeScanTargetFirst,
     NoticeCode.scanBinFirst => l.noticeScanBinFirst(a('item')),
     NoticeCode.noItemCost => l.noticeNoItemCost(a('item'), a('warehouse')),
+    NoticeCode.noUnitPrice => l.noticeNoUnitPrice(a('item'), a('order')),
     NoticeCode.saveSourceBinMissing => l.noticeSaveSourceBinMissing(int.tryParse(a('count')) ?? 0, a('items')),
     NoticeCode.saveTargetBinMissing => l.noticeSaveTargetBinMissing(int.tryParse(a('count')) ?? 0, a('items')),
     NoticeCode.saveSourceWhsMissing => l.noticeSaveSourceWhsMissing(int.tryParse(a('count')) ?? 0, a('items')),
@@ -80,5 +81,6 @@ String issueText(AppLocalizations l, ValidationIssue i) {
     IssueCode.partialDelivery => l.issuePartialDelivery,
     IssueCode.incompleteLines => l.issueIncompleteLines(a('count')),
     IssueCode.binsNotCounted => l.issueBinsNotCounted(a('count')),
+    IssueCode.noUnitPrice => l.issueNoUnitPrice(a('item')),
   };
 }

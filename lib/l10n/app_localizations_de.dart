@@ -793,6 +793,11 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
+  String noticeNoUnitPrice(String item, String order) {
+    return '$item nicht übernommen – kein Einzelpreis in Bestellung $order. Preis in SAP pflegen, dann erneut scannen.';
+  }
+
+  @override
   String noticeSaveSourceBinMissing(int count, String items) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -1031,6 +1036,11 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String issueExceedsOpen(String item, String open) {
     return '$item: Menge übersteigt die offene Menge ($open).';
+  }
+
+  @override
+  String issueNoUnitPrice(String item) {
+    return '$item: kein Einzelpreis in der Bestellung – der Wareneingang kann nicht angelegt werden.';
   }
 
   @override

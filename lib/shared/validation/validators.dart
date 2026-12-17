@@ -29,6 +29,7 @@ enum IssueCode {
   partialDelivery,
   incompleteLines,
   binsNotCounted,
+  noUnitPrice,
 }
 
 @immutable
@@ -151,6 +152,10 @@ abstract final class DocumentValidators {
       final d = e.value;
       if (d.quantity > line.openQty) {
         issues.add(ValidationIssue.error(IssueCode.exceedsOpen, {'item': line.itemCode, 'open': _q(line.openQty)}));
+      }
+      // A PO line without a unit price may not be received.
+      if (line.unitPrice != null && line.unitPrice! <= 0) {
+        issues.add(ValidationIssue.error(IssueCode.noUnitPrice, {'item': line.itemCode}));
       }
       if (item == null) continue;
       if (item.isBatch && (d.batch == null || d.batch!.isEmpty)) {

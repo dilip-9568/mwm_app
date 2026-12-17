@@ -1510,6 +1510,12 @@ abstract class AppLocalizations {
   /// **'{item} not added – it has no item cost in warehouse {warehouse}. Enter a price in SAP, then scan again.'**
   String noticeNoItemCost(String item, String warehouse);
 
+  /// No description provided for @noticeNoUnitPrice.
+  ///
+  /// In en, this message translates to:
+  /// **'{item} not added – it has no unit price in purchase order {order}. Enter the price in SAP, then scan again.'**
+  String noticeNoUnitPrice(String item, String order);
+
   /// No description provided for @noticeSaveSourceBinMissing.
   ///
   /// In en, this message translates to:
@@ -1779,6 +1785,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{item}: quantity exceeds the open quantity ({open}).'**
   String issueExceedsOpen(String item, String open);
+
+  /// No description provided for @issueNoUnitPrice.
+  ///
+  /// In en, this message translates to:
+  /// **'{item}: no unit price in the purchase order – the GR from Order cannot be added.'**
+  String issueNoUnitPrice(String item);
 
   /// No description provided for @issueSerialCountMismatch.
   ///
