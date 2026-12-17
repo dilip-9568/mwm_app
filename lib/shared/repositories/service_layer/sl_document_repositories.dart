@@ -90,13 +90,16 @@ class _Docs {
   Future<Json> details(List<_Part> parts,
       {required String itemCode, LocationRef? to, LocationRef? from, bool transfer = false}) async {
     final md = await session.master;
+    // A batch read from a label (GS1 AI 10) is not sent for an item that is
+    // not batch-managed: its quantity goes as plain stock.
+    final batchManaged = md.items[itemCode]?.isBatch ?? true;
     final batches = <String, ({double qty, DateTime? expiry})>{};
     final serials = <String>[];
     var plain = 0.0;
     for (final p in parts) {
       if (p.serial != null) {
         serials.add(p.serial!);
-      } else if (p.batch != null) {
+      } else if (p.batch != null && batchManaged) {
         final prev = batches[p.batch!];
         batches[p.batch!] = (qty: (prev?.qty ?? 0) + p.qty, expiry: prev?.expiry ?? p.expiry);
       } else {

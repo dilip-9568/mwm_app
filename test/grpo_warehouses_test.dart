@@ -33,7 +33,19 @@ class _Inventory implements InventoryRepository {
         bin: BinLocation(code: raw, warehouseCode: raw.substring(0, 3), zone: ''),
       );
     }
-    return ScanResolution(parsed: parsed, target: ScanTarget.item, item: _items[raw]);
+    // "A/X1": item A from a label carrying batch X1 (GS1 AI 10).
+    final [code, ...batch] = raw.split('/');
+    return ScanResolution(
+      parsed: ParsedBarcode(
+        raw: raw,
+        normalized: raw,
+        format: BarcodeFormat.plain,
+        symbology: '',
+        elements: [for (final b in batch) Gs1Element('10', b)],
+      ),
+      target: ScanTarget.item,
+      item: _items[code],
+    );
   }
 
   @override
@@ -133,6 +145,13 @@ void main() {
     expect(s().destination, const LocationRef('MGS', 'MGS-REC'));
     c.select(1);
     expect(s().destination, const LocationRef('FGS', 'FGS-90-9-9'));
+  });
+
+  test('a label batch is not kept for an item that is not batch-managed', () async {
+    expect(await c.handleScan('A/X1'), ScanTone.success);
+    expect(s().draftFor(0).batch, isNull);
+    await c.post();
+    expect(orders.posted!.single.batch, isNull);
   });
 
   test('a bin of a warehouse no line uses is refused', () async {

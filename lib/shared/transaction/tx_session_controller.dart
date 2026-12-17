@@ -371,7 +371,9 @@ class TxSessionController extends Notifier<TxSessionState> {
       return _assignSerial(item, serial, res, loc);
     }
 
-    var batch = res.batch;
+    // A label's batch (and its expiry) only counts for a batch-managed item.
+    var batch = item.isBatch ? res.batch : null;
+    final expiry = item.isBatch ? res.expiry : null;
     final from = loc.from;
     // Without a source yet, stock is checked once the row gets its bin.
     if (kind.checksStock && from != null) {
@@ -391,14 +393,14 @@ class TxSessionController extends Notifier<TxSessionState> {
       if (already + qty > avail) {
         return _say(ScanTone.error, NoticeCode.insufficientStock, {'item': item.code, 'available': Fmt.qty(avail)});
       }
-      final tone = _addOrMerge(item, qty, from: from, to: loc.to, batch: batch, expiry: res.expiry);
+      final tone = _addOrMerge(item, qty, from: from, to: loc.to, batch: batch, expiry: expiry);
       await _refreshAvailability();
       // A batch picked for the operator (first expiry) is shown on the row's
       // chip only, with no separate notice (client request 2026-12-15).
       return tone;
     }
 
-    final tone = _addOrMerge(item, qty, from: from, to: loc.to, batch: batch, expiry: res.expiry);
+    final tone = _addOrMerge(item, qty, from: from, to: loc.to, batch: batch, expiry: expiry);
     if (item.isBatch && batch == null) return _say(ScanTone.warning, NoticeCode.batchRequired, {'item': item.code});
     return tone;
   }
@@ -456,7 +458,8 @@ class TxSessionController extends Notifier<TxSessionState> {
     for (final pl in pallet.lines) {
       final item = catalog[pl.itemCode];
       if (item == null) continue;
-      _addOrMerge(item, pl.quantity, from: _rowFrom, to: _rowTo, batch: kind == TxKind.transferRequest ? null : pl.batch);
+      _addOrMerge(item, pl.quantity,
+          from: _rowFrom, to: _rowTo, batch: kind == TxKind.transferRequest || !item.isBatch ? null : pl.batch);
     }
     state = state.copyWith(scannedCodes: {...state.scannedCodes, pallet.sscc});
     await _refreshAvailability();

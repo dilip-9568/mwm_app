@@ -45,7 +45,19 @@ class _Scans implements InventoryRepository {
         warehouse: const Warehouse(code: 'RMS', name: 'RMS', city: '', country: ''),
       );
     }
-    return ScanResolution(parsed: parsed, target: ScanTarget.item, item: {'D': _withDefault, 'N': _noDefault, 'B': _batchItem}[raw]);
+    // "D/X1": item D from a label carrying batch X1 (GS1 AI 10).
+    final [code, ...batch] = raw.split('/');
+    return ScanResolution(
+      parsed: ParsedBarcode(
+        raw: raw,
+        normalized: raw,
+        format: BarcodeFormat.plain,
+        symbology: '',
+        elements: [for (final b in batch) Gs1Element('10', b)],
+      ),
+      target: ScanTarget.item,
+      item: {'D': _withDefault, 'N': _noDefault, 'B': _batchItem}[code],
+    );
   }
 
   @override
@@ -212,6 +224,18 @@ void main() {
     final c = session(TxKind.goodsReceipt);
 
     expect(await c.handleScan('D'), ScanTone.success);
+  });
+
+  test('a label batch is not kept for an item that is not batch-managed', () async {
+    final c = session(TxKind.goodsReceipt);
+
+    expect(await c.handleScan('D/X1'), ScanTone.success);
+    expect(state(TxKind.goodsReceipt).lines.single.batch, isNull);
+
+    // A batch-managed item keeps it.
+    await c.handleScan('MGS0101');
+    expect(await c.handleScan('B/X1'), ScanTone.success);
+    expect(state(TxKind.goodsReceipt).lines.firstWhere((l) => l.item.code == 'B').batch, 'X1');
   });
 
   test('stock transfer has no cost check', () async {

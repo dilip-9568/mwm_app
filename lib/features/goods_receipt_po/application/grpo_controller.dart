@@ -215,9 +215,12 @@ class GrpoController extends AsyncNotifier<GrpoState> {
     if (item.isBatch && res.batch != null && d.batch != null && d.batch != res.batch && d.quantity > 0) {
       return _say(ScanTone.warning, NoticeCode.wrongBatch, {'expected': d.batch!});
     }
+    // A label's batch and expiry are kept only for a batch-managed item.
     _setDraft(
       line.lineNum,
-      d.copyWith(quantity: d.quantity + qty, batch: res.batch ?? d.batch, expiry: res.expiry ?? d.expiry),
+      item.isBatch
+          ? d.copyWith(quantity: d.quantity + qty, batch: res.batch ?? d.batch, expiry: res.expiry ?? d.expiry)
+          : d.copyWith(quantity: d.quantity + qty),
     );
     if (item.isBatch && (res.batch ?? d.batch) == null) {
       return _say(ScanTone.warning, NoticeCode.batchRequired, {'item': item.code});
@@ -243,7 +246,8 @@ class GrpoController extends AsyncNotifier<GrpoState> {
       final room = line.openQty - d.quantity;
       if (room <= 0) continue;
       final qty = pl.quantity > room ? room : pl.quantity;
-      _setDraft(line.lineNum, d.copyWith(quantity: d.quantity + qty, batch: pl.batch ?? d.batch));
+      final isBatch = _s.items[pl.itemCode]?.isBatch ?? false;
+      _setDraft(line.lineNum, d.copyWith(quantity: d.quantity + qty, batch: isBatch ? pl.batch ?? d.batch : null));
       applied++;
     }
     if (applied == 0) return _say(ScanTone.error, NoticeCode.itemNotOnDocument, {'item': pallet.sscc});
