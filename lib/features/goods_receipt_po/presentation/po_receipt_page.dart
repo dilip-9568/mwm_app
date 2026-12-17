@@ -113,11 +113,26 @@ class _PoReceiptPageState extends ConsumerState<PoReceiptPage> {
     if (mounted) _scanKey.currentState?.focus();
   }
 
+  Widget _tile(GrpoState s, PoLine line) => _PoLineTile(
+        line: line,
+        item: s.items[line.itemCode],
+        draft: s.draftFor(line.lineNum),
+        selected: s.selected == line.lineNum,
+        onTap: () {
+          if (s.selected != line.lineNum) _ctrl.select(line.lineNum);
+          _editLine(s, line);
+        },
+        onLongPress: () => _editLine(s, line),
+      );
+
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
     final async = ref.watch(grpoControllerProvider(widget.docEntry));
     final s = async.value;
+    // A fully scanned line is hidden: Del and "Remove selected" act only on
+    // a line the operator can see.
+    final listedSelection = s?.toScanLines.any((x) => x.lineNum == s.selected) ?? false;
 
     final keys = [
       FnKey(LogicalKeyboardKey.f1, 'F1', l.fnLocation, Icons.place_rounded, s == null ? null : () => _pickDestination(s)),
@@ -125,7 +140,7 @@ class _PoReceiptPageState extends ConsumerState<PoReceiptPage> {
       FnKey(LogicalKeyboardKey.f3, 'F3', l.fnPreview, Icons.fact_check_rounded,
           s == null || s.activeLines == 0 ? null : () => _preview(s)),
       FnKey(LogicalKeyboardKey.delete, 'Del', l.fnClearLine, Icons.backspace_outlined,
-          s?.selected == null ? null : () => _ctrl.clearLine(s!.selected!)),
+          !listedSelection ? null : () => _ctrl.clearLine(s!.selected!)),
       FnKey(LogicalKeyboardKey.tab, 'Tab', l.fnNext, Icons.keyboard_tab_rounded, s == null ? null : _ctrl.selectNext),
     ];
 
@@ -168,22 +183,15 @@ class _PoReceiptPageState extends ConsumerState<PoReceiptPage> {
                 onScan: _ctrl.handleScan,
                 notice: s.notice,
               ),
-              SectionHeader(title: l.orderLines, count: s.po.lines.length),
+              // As the legacy terminal: lines received in full before are
+              // not listed (CIT_EWS GetPurchaseOrder drops OpenQty 0), and a
+              // line disappears once fully scanned (its template row is
+              // removed). What was scanned is still posted and in Preview.
+              SectionHeader(title: l.orderLines, count: s.toScanLines.length),
               Expanded(
-                child: ListView.builder(
+                child: ListView(
                   padding: const EdgeInsets.fromLTRB(AppSpace.md, 0, AppSpace.md, AppSpace.lg),
-                  itemCount: s.po.lines.length,
-                  itemBuilder: (_, i) => _PoLineTile(
-                    line: s.po.lines[i],
-                    item: s.items[s.po.lines[i].itemCode],
-                    draft: s.draftFor(s.po.lines[i].lineNum),
-                    selected: s.selected == s.po.lines[i].lineNum,
-                    onTap: () {
-                      if (s.selected != s.po.lines[i].lineNum) _ctrl.select(s.po.lines[i].lineNum);
-                      _editLine(s, s.po.lines[i]);
-                    },
-                    onLongPress: () => _editLine(s, s.po.lines[i]),
-                  ),
+                  children: [for (final line in s.toScanLines) _tile(s, line)],
                 ),
               ),
             ],
@@ -198,7 +206,7 @@ class _PoReceiptPageState extends ConsumerState<PoReceiptPage> {
                 saveTooltip: l.previewPosting,
                 onSave: s.activeLines == 0 ? null : () => _preview(s),
                 onRemoveAll: s.receipt.isEmpty ? null : _removeAll,
-                onRemoveSelected: s.selected != null && s.receipt.containsKey(s.selected) ? () => _removeSelected(s) : null,
+                onRemoveSelected: listedSelection && s.receipt.containsKey(s.selected) ? () => _removeSelected(s) : null,
               ),
       ),
     );
@@ -226,18 +234,15 @@ class _PoLineTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = context.l10n;
     final p = context.palette;
-    final done = line.openQty <= 0;
-    final complete = !done && draft.quantity >= line.openQty;
+    final complete = draft.quantity >= line.openQty;
     final missingBatch = (item?.isBatch ?? false) && draft.quantity > 0 && draft.batch == null;
-    final color = done
-        ? p.borderStrong
-        : missingBatch
-            ? p.danger
-            : complete
-                ? p.success
-                : draft.quantity > 0
-                    ? p.warning
-                    : null;
+    final color = missingBatch
+        ? p.danger
+        : complete
+            ? p.success
+            : draft.quantity > 0
+                ? p.warning
+                : null;
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpace.xs),
       child: ItemLineTile(
@@ -245,9 +250,8 @@ class _PoLineTile extends StatelessWidget {
         description: item?.description ?? '',
         selected: selected,
         statusColor: color,
-        dimmed: done,
-        onTap: done ? null : onTap,
-        onLongPress: done ? null : onLongPress,
+        onTap: onTap,
+        onLongPress: onLongPress,
         chips: [
           if (item != null && item!.management != ItemManagement.none)
             LineChip(icon: item!.isBatch ? Icons.layers_rounded : Icons.tag_rounded, text: item!.management.label(l), tone: Tone.info),
@@ -255,7 +259,6 @@ class _PoLineTile extends StatelessWidget {
           if (missingBatch) LineChip(icon: Icons.layers_rounded, text: l.batchMissing, tone: Tone.danger),
           if (draft.serials.isNotEmpty) LineChip(icon: Icons.tag_rounded, text: l.serialsCount(draft.serials.length)),
           if (draft.expiry != null) LineChip(icon: Icons.event_rounded, text: Fmt.shortDate(draft.expiry!)),
-          if (done) LineChip(icon: Icons.check_rounded, text: l.statusReceived, tone: Tone.success),
         ],
         trailing: QtyProgressText(
           done: Fmt.qty(draft.quantity),

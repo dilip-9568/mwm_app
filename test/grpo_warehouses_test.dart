@@ -67,7 +67,8 @@ class _Inventory implements InventoryRepository {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-/// PO with item A in MGS and item B in FGS.
+/// PO with item A in MGS and item B in FGS, and a third line (A again)
+/// received in full by an earlier receipt.
 class _Orders implements PurchaseOrderRepository {
   List<ReceiptLineInput>? posted;
 
@@ -82,6 +83,7 @@ class _Orders implements PurchaseOrderRepository {
         lines: const [
           PoLine(lineNum: 0, itemCode: 'A', orderedQty: 5, warehouseCode: 'MGS'),
           PoLine(lineNum: 1, itemCode: 'B', orderedQty: 5, warehouseCode: 'FGS'),
+          PoLine(lineNum: 2, itemCode: 'A', orderedQty: 3, receivedQty: 3, warehouseCode: 'MGS'),
         ],
       );
 
@@ -137,6 +139,30 @@ void main() {
     expect(byLine[0]!.to, const LocationRef('MGS', 'MGS-REC'));
     expect(byLine[1]!.to, const LocationRef('FGS', 'FGS-90-9-9'));
     expect(byLine[1]!.quantity, 2);
+  });
+
+  test('as in the old app, received lines are not listed and a fully scanned line disappears', () async {
+    List<int> nums(List<PoLine> lines) => [for (final l in lines) l.lineNum];
+    expect(nums(s().toScanLines), [0, 1]);
+
+    for (var i = 0; i < 4; i++) {
+      await c.handleScan('A');
+    }
+    expect(nums(s().toScanLines), [0, 1], reason: 'partly scanned stays');
+
+    await c.handleScan('A');
+    expect(nums(s().toScanLines), [1]);
+    expect(s().draftFor(0).quantity, 5, reason: 'still received');
+
+    // Tab walks the lines still to scan only.
+    c.selectNext();
+    expect(s().selected, 1);
+    c.selectNext();
+    expect(s().selected, 1);
+
+    // Removed again, it is back among the order lines.
+    c.clearLine(0);
+    expect(nums(s().toScanLines), [0, 1]);
   });
 
   test('selecting a line shows its warehouse bin in the header', () async {

@@ -54,6 +54,10 @@ class GrpoState {
 
   ReceiptLineDraft draftFor(int lineNum) => receipt[lineNum] ?? const ReceiptLineDraft();
 
+  /// Lines listed on the scan screen: open, and not yet scanned in full.
+  List<PoLine> get toScanLines =>
+      [for (final l in po.lines) if (l.openQty > 0 && draftFor(l.lineNum).quantity < l.openQty) l];
+
   /// Bin [line] is received into.
   LocationRef destinationFor(PoLine line) => destinations[po.warehouseOf(line)] ?? destination;
 
@@ -259,8 +263,10 @@ class GrpoController extends AsyncNotifier<GrpoState> {
         destination: _s.destinationFor(_s.po.lines.firstWhere((l) => l.lineNum == lineNum)),
       ));
 
+  /// Tab: the next listed line (still to scan).
   void selectNext() {
-    final lines = _s.po.lines;
+    final lines = _s.toScanLines;
+    if (lines.isEmpty) return;
     final idx = lines.indexWhere((l) => l.lineNum == _s.selected);
     select(lines[(idx + 1) % lines.length].lineNum);
   }
