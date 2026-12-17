@@ -198,7 +198,7 @@ class PickingController extends AsyncNotifier<PickingState> {
     _batchesInSap.clear();
     _pallets.clear();
     final pl = await ref.read(pickListRepositoryProvider).pickList(absEntry);
-    final items = await ref.read(itemCatalogProvider.future);
+    final items = await ref.read(inventoryRepositoryProvider).items(pl.lines.map((l) => l.itemCode));
     return PickingState(
       pickList: pl,
       items: items,

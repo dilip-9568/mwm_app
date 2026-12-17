@@ -254,7 +254,7 @@ class _PalletCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
-    final catalog = ref.watch(itemCatalogProvider).value ?? const {};
+    final catalog = ref.watch(itemsProvider(ItemCodes(pallet.lines.map((x) => x.itemCode)))).value ?? const {};
     return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -310,7 +310,8 @@ class _LocationCard extends ConsumerWidget {
     final l = context.l10n;
     final whs = ref.watch(warehouseMapProvider)[location.warehouseCode];
     final stock = ref.watch(locationStockProvider(location));
-    final catalog = ref.watch(itemCatalogProvider).value ?? const {};
+    final codes = ItemCodes(stock.value?.map((r) => r.itemCode) ?? const []);
+    final catalog = ref.watch(itemsProvider(codes)).value ?? const {};
     return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

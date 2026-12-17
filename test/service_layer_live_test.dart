@@ -61,15 +61,19 @@ void main() {
     if (skip != null) return;
     final client = ServiceLayerClient(baseUrl: url!, trustSelfSigned: true);
     await client.login(companyDb: companyDb, user: env['MWM_SL_USER'] ?? 'manager', password: password!);
-    session = SlSession(client, companyDb: companyDb, postingDate: postingDate);
+    final watch = Stopwatch()..start();
+    session = await SlSession.open(client, companyDb: companyDb, postingDate: postingDate);
+    note('master data at sign-in: ${watch.elapsedMilliseconds} ms');
     inv = SlInventoryRepository(session);
     SharedPreferences.setMockInitialValues({});
     activity = LocalActivityRepository(await SharedPreferences.getInstance(), companyDb: 'test');
 
-    items = await inv.itemCatalog();
     warehouses = await inv.warehouses();
     final binManaged = {for (final w in warehouses) w.code: w.binManaged};
     final stock = await inv.stockRows();
+    watch.reset();
+    items = await inv.items(stock.map((r) => r.itemCode));
+    note('${items.length} items of ${stock.length} stock rows read on demand: ${watch.elapsedMilliseconds} ms');
     binStock = stock.firstWhere(
       (r) => binManaged[r.warehouseCode] == true && r.serial == null && r.quantity >= 2 && items.containsKey(r.itemCode),
       orElse: () => throw StateError('$companyDb has no stock in a bin to test with'),
@@ -98,6 +102,14 @@ void main() {
 
     expect((await inv.resolve(here.binCode!, parser)).target, ScanTarget.bin);
     expect((await inv.resolve(item, parser)).target, ScanTarget.item);
+    // A new session looks a scanned item up in SAP, in any letter case.
+    final fresh = SlInventoryRepository(SlSession(session.client, await SlMasterData.load(session.client), companyDb: companyDb));
+    final watch = Stopwatch()..start();
+    final cold = await fresh.resolve(item.toLowerCase(), parser);
+    note('first scan of $item in a new session: ${watch.elapsedMilliseconds} ms');
+    expect(cold.item?.code, item);
+    expect((await fresh.resolve(here.binCode!, parser)).target, ScanTarget.bin);
+    expect((await fresh.findItems(item)).map((i) => i.code), contains(item));
     expect((await inv.resolve('NO-SUCH-CODE-42', parser)).target, ScanTarget.unknown);
 
     final inBin = await inv.stockInLocation(here.warehouseCode, here.binCode);
@@ -113,9 +125,7 @@ void main() {
     expect(await inv.searchItems(query: item), isNotEmpty);
     expect((await inv.summary(item)).onHand, greaterThan(0));
     expect(await inv.binItemCounts(here.warehouseCode), isNotEmpty);
-    final overview = await inv.overview();
-    expect(overview.itemCount, greaterThan(0));
-    expect(overview.occupiedBins, greaterThan(0));
+    expect(await inv.lowStockCount(), greaterThanOrEqualTo(0));
   }, skip: skip);
 
   test('item cost per warehouse (scan price rule)', () async {
@@ -172,7 +182,7 @@ void main() {
     expect(stats.deliverable, deliverable.length);
     expect(stats.openRequests, requests.where((r) => r.status != RequestStatus.closed).length);
     expect(stats.openCounts, countings.where((c) => !c.completed).length);
-    expect(stats.overview.itemCount, greaterThan(0));
+    expect(stats.lowStockCount, greaterThanOrEqualTo(0));
 
     if (orders.isEmpty) return note('no open purchase orders: receipt checks left out');
     final first = await po.order(orders.first.docEntry);
@@ -281,7 +291,7 @@ void main() {
       if (postingDate != null) 'CountDate': sapDate(postingDate),
       'Remarks': 'CIT MWM live test',
       'InventoryCountingLines': [
-        {'ItemCode': item.code, 'WarehouseCode': a.warehouseCode, 'BinEntry': (await session.master).binAbsByCode[a.binCode]},
+        {'ItemCode': item.code, 'WarehouseCode': a.warehouseCode, 'BinEntry': await session.master.binAbs(a.warehouseCode, a.binCode)},
       ],
     });
     final counting = SlCountingRepository(session, activity, inv);

@@ -125,6 +125,11 @@ class _StockListPageState extends ConsumerState<StockListPage> {
                         ],
                       ),
                     ),
+                    if (rows.length >= searchLimit)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: AppSpace.md),
+                        child: Text(l.searchLimited(searchLimit), style: context.text.bodySmall),
+                      ),
                     Expanded(
                       child: ListView.builder(
                         padding: const EdgeInsets.fromLTRB(AppSpace.md, AppSpace.xs, AppSpace.md, AppSpace.xl),

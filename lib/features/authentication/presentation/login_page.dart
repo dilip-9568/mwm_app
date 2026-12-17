@@ -7,6 +7,7 @@ import '../../../app/theme/tokens.dart';
 import '../../../core/constants/app_info.dart';
 import '../../../core/utilities/context_ext.dart';
 import '../../../core/widgets/brand_logo.dart';
+import '../../../core/widgets/feedback.dart';
 import '../../../core/widgets/status_badge.dart';
 import '../../../core/widgets/surfaces.dart';
 import '../../../shared/models/user.dart';
@@ -49,8 +50,12 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     if (!mounted) return;
     if (ok) {
       HapticFeedback.lightImpact();
+      // Replaces the "loading cache data" toast for a moment.
+      showToast(context, context.l10n.cacheDataLoaded,
+          tone: Tone.success, icon: Icons.storage_rounded, duration: const Duration(seconds: 4));
       context.go('/home');
     } else {
+      ScaffoldMessenger.of(context).hideCurrentSnackBar();
       HapticFeedback.heavyImpact();
       _password.clear();
       _passwordFocus.requestFocus();
@@ -65,6 +70,13 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     final settings = ref.watch(settingsProvider);
     final companies = ref.watch(companiesProvider);
     final busy = state.busy;
+    // As the old app did: say that the cache is loading, so nobody starts
+    // working before the menu opens.
+    ref.listen(loginControllerProvider.select((s) => s.loadingCache), (was, now) {
+      if (now && was != true) {
+        showToast(context, l.loadingCacheData, icon: Icons.downloading_rounded, duration: const Duration(seconds: 30));
+      }
+    });
 
     // The list is re-fetched whenever settings change; keep the selection
     // only while its database is still offered.
@@ -172,7 +184,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                               child: CircularProgressIndicator(strokeWidth: 2, color: p.textTertiary),
                             ),
                             const SizedBox(width: AppSpace.sm),
-                            Text(l.signingIn),
+                            Text(state.loadingCache ? l.loadingCacheData : l.signingIn),
                           ],
                         )
                       : Text(l.signIn, key: const ValueKey('idle')),

@@ -9,8 +9,11 @@ import '../../../shared/state/settings_controller.dart';
 
 @immutable
 class LoginState {
-  const LoginState({this.busy = false, this.error, this.message});
+  const LoginState({this.busy = false, this.loadingCache = false, this.error, this.message});
   final bool busy;
+
+  /// Signed in; the master data (cache) is loading.
+  final bool loadingCache;
   final AuthError? error;
 
   /// SAP's error text for [AuthError.server] / [AuthError.unreachable].
@@ -29,9 +32,12 @@ class LoginController extends Notifier<LoginState> {
   }) async {
     state = const LoginState(busy: true);
     try {
-      final session = await ref
-          .read(authRepositoryProvider)
-          .signIn(company: company, username: username, password: password);
+      final session = await ref.read(authRepositoryProvider).signIn(
+        company: company,
+        username: username,
+        password: password,
+        onLoadingCache: () => state = const LoginState(busy: true, loadingCache: true),
+      );
       await _remember(remember, username, company);
       ref.read(sessionProvider.notifier).start(session);
       state = const LoginState();

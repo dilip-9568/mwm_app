@@ -35,8 +35,8 @@ class _StockDetailPageState extends ConsumerState<StockDetailPage> {
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
-    final catalog = ref.watch(itemCatalogProvider);
-    final item = catalog.value?[widget.itemCode];
+    final catalog = ref.watch(itemProvider(widget.itemCode));
+    final item = catalog.value;
     final summary = ref.watch(itemSummaryProvider(widget.itemCode));
     final stock = ref.watch(itemStockProvider(widget.itemCode));
     final whs = ref.watch(warehouseMapProvider);

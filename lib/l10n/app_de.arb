@@ -571,5 +571,9 @@
   "trustCertificateHint": "Nur für diesen Server. Ausschalten, sobald ein CA-signiertes Zertifikat installiert ist.",
   "sapUnreachable": "Der SAP-Business-One-Server ist nicht erreichbar. {message}",
   "sapLoginFailed": "SAP Business One hat die Anmeldung abgelehnt: {message}",
-  "postingRejectedTitle": "SAP Business One hat die Buchung abgelehnt"
+  "postingRejectedTitle": "SAP Business One hat die Buchung abgelehnt",
+  "scanLookupFailed": "Der Scan konnte in SAP nicht geprüft werden. Bitte erneut scannen. {message}",
+  "searchLimited": "Die ersten {count} werden angezeigt. Für weniger Treffer genauer suchen.",
+  "loadingCacheData": "Cache-Daten werden geladen…",
+  "cacheDataLoaded": "Daten aus dem Cache geladen"
 }

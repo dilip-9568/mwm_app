@@ -25,7 +25,14 @@ class AuthException implements Exception {
 abstract interface class AuthRepository {
   Future<List<Company>> companies();
 
-  Future<Session> signIn({required Company company, required String username, required String password});
+  /// [onLoadingCache] is called once the credentials are accepted, when
+  /// the master data every screen needs starts loading.
+  Future<Session> signIn({
+    required Company company,
+    required String username,
+    required String password,
+    void Function()? onLoadingCache,
+  });
 
   Future<void> signOut();
 }

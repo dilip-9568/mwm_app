@@ -89,10 +89,10 @@ class _Docs {
   /// with their system number; received serials are new and have none.
   Future<Json> details(List<_Part> parts,
       {required String itemCode, LocationRef? to, LocationRef? from, bool transfer = false}) async {
-    final md = await session.master;
+    final md = session.master;
     // A batch read from a label (GS1 AI 10) is not sent for an item that is
     // not batch-managed: its quantity goes as plain stock.
-    final batchManaged = md.items[itemCode]?.isBatch ?? true;
+    final batchManaged = (await md.item(itemCode))?.isBatch ?? true;
     final batches = <String, ({double qty, DateTime? expiry})>{};
     final serials = <String>[];
     var plain = 0.0;
@@ -112,8 +112,9 @@ class _Docs {
       for (var i = 0; i < serials.length; i++) (baseLine: i, qty: 1),
       if (plain > 0) (baseLine: -1, qty: plain),
     ];
-    List<Json> alloc(LocationRef? loc, String? action) {
-      final abs = loc == null ? null : md.binAbs(loc.warehouseCode, loc.binCode);
+    final toAbs = to == null ? null : await md.binAbs(to.warehouseCode, to.binCode);
+    final fromAbs = from == null ? null : await md.binAbs(from.warehouseCode, from.binCode);
+    List<Json> alloc(int? abs, String? action) {
       if (abs == null) return const [];
       return [
         for (final e in entries)
@@ -141,9 +142,9 @@ class _Docs {
           for (final s in serials) serialRow(s, sys),
         ],
       if (transfer)
-        'StockTransferLinesBinAllocations': [...alloc(from, 'batFromWarehouse'), ...alloc(to, 'batToWarehouse')]
+        'StockTransferLinesBinAllocations': [...alloc(fromAbs, 'batFromWarehouse'), ...alloc(toAbs, 'batToWarehouse')]
       else
-        'DocumentLinesBinAllocations': alloc(to ?? from, null),
+        'DocumentLinesBinAllocations': alloc(to != null ? toAbs : fromAbs, null),
     };
   }
 
@@ -152,8 +153,8 @@ class _Docs {
   /// quantity) is already used at [from] and is not handed out again.
   Future<List<_Part>> allocate(String itemCode, LocationRef from, double qty,
       {Map<String, double> taken = const {}}) async {
-    final md = await session.master;
-    final item = md.items[itemCode];
+    final md = session.master;
+    final item = await md.item(itemCode);
     if (item == null || (!item.isBatch && !item.isSerial)) return [_Part(qty)];
     final bin = md.binManaged(from.warehouseCode) ? from.binCode : null;
     final rows = (await inventory.stockRows(item: itemCode, whs: from.warehouseCode, withDates: true))
@@ -555,6 +556,9 @@ String? unknownBatchesMessage(PickList pl, List<PickInput> picks, Map<String, Se
 String _qty(double v) => v == v.roundToDouble() ? v.toInt().toString() : '$v';
 int _int(Object? v) => (v as num?)?.toInt() ?? 0;
 List<Json> _list(Object? v) => ((v as List?) ?? const []).cast<Json>();
+
+/// Item codes of a document's lines.
+Iterable<String> _lineItems(Object? lines) => _list(lines).map((l) => '${l['ItemCode']}');
 String _since(int days) => sapDate(DateTime.now().subtract(Duration(days: days)));
 
 // ---------------------------------------------------------------------------
@@ -574,7 +578,8 @@ class SlPurchaseOrderRepository implements PurchaseOrderRepository {
       r'$filter': "DocumentStatus eq 'bost_Open'",
       r'$orderby': 'DocDueDate,DocEntry',
     });
-    final md = await _d.session.master;
+    final md = _d.session.master;
+    await md.loadItems([for (final r in rows) ..._lineItems(r['DocumentLines'])]);
     final cities = await _d.session.partnerCities(rows.map((r) => '${r['CardCode']}'));
     return [
       for (final r in rows)
@@ -585,13 +590,15 @@ class SlPurchaseOrderRepository implements PurchaseOrderRepository {
   @override
   Future<PurchaseOrder> order(int docEntry) async {
     final j = await _d.sl.get('PurchaseOrders($docEntry)', query: {r'$select': _select});
-    return _po(j, await _d.session.master, await _d.session.partnerCities(['${j['CardCode']}']));
+    final md = _d.session.master;
+    await md.loadItems(_lineItems(j['DocumentLines']));
+    return _po(j, md, await _d.session.partnerCities(['${j['CardCode']}']));
   }
 
   PurchaseOrder _po(Json j, SlMasterData md, Map<String, String> cities) {
     final lines = [
       for (final l in _list(j['DocumentLines']))
-        if (md.items.containsKey(l['ItemCode']))
+        if (md.knownItem('${l['ItemCode']}') != null)
           PoLine(
             lineNum: _int(l['LineNum']),
             itemCode: '${l['ItemCode']}',
@@ -703,8 +710,12 @@ class _PickLists {
   }
 
   Future<PickList> toModel(Json p, Map<String, Json> bases) async {
-    final md = await _d.session.master;
+    final md = _d.session.master;
     final pickLines = _list(p['PickListsLines']);
+    await md.loadBins([
+      for (final l in pickLines)
+        for (final a in _list(l['DocumentLinesBinAllocations'])) _int(a['BinAbsEntry']),
+    ]);
     final first = pickLines.firstOrNull;
     final base = first == null ? null : bases['${first['BaseObjectType']}:${first['OrderEntry']}'];
     final lines = <PickLine>[];
@@ -715,7 +726,7 @@ class _PickLists {
       final whs = '${bl['WarehouseCode']}';
       warehouse ??= whs;
       final allocs = _list(l['DocumentLinesBinAllocations']);
-      final suggested = allocs.isEmpty ? null : md.binCodeByAbs[_int(allocs.first['BinAbsEntry'])];
+      final suggested = allocs.isEmpty ? null : md.binCode(_int(allocs.first['BinAbsEntry']));
       final bin = md.binManaged(whs) ? suggested ?? md.warehouses[whs]?.defaultBin ?? '' : whs;
       final picked = _num(l['PickedQuantity']);
       final released = _num(l['PreviouslyReleasedQuantity']);
@@ -729,7 +740,7 @@ class _PickLists {
 
       if (md.binManaged(whs)) {
         for (final a in allocs) {
-          final code = md.binCodeByAbs[_int(a['BinAbsEntry'])];
+          final code = md.binCode(_int(a['BinAbsEntry']));
           final q = _num(a['Quantity']);
           if (code == null || q <= 0) continue;
           byBin[code] = (byBin[code] ?? 0) + q;
@@ -819,7 +830,7 @@ class SlPickListRepository implements PickListRepository {
 
   @override
   Future<PostingResult> savePick(int absEntry, List<PickInput> picks, {required String user}) async {
-    final md = await _d.session.master;
+    final md = _d.session.master;
     final raw = await _p.raw(absEntry);
     final bases = await _p.bases([raw]);
     final pl = await _p.toModel(raw, bases);
@@ -885,7 +896,7 @@ class SlPickListRepository implements PickListRepository {
       }
       final parts = <PickPart>[
         for (final (loc, p) in located)
-          (binAbs: md.binAbs(loc.warehouseCode, loc.binCode), batch: p.batch, serial: p.serial, qty: p.qty),
+          (binAbs: await md.binAbs(loc.warehouseCode, loc.binCode), batch: p.batch, serial: p.serial, qty: p.qty),
       ];
       if (rawLines[pick.lineNum] case final rl?) {
         baseBatches
@@ -923,7 +934,7 @@ class SlPickListRepository implements PickListRepository {
   /// does not append the same batch twice.
   Future<void> _allocateOnBase(Map<String, Json> bases, Map<String, Map<int, List<PickPart>>> picked,
       Map<String, Map<String, int>> serialSys) async {
-    final md = await _d.session.master;
+    final md = _d.session.master;
     for (final MapEntry(key: key, value: byLine) in picked.entries) {
       final doc = bases[key];
       if (doc == null || byLine.values.every((p) => p.isEmpty)) continue;
@@ -932,11 +943,17 @@ class SlPickListRepository implements PickListRepository {
         byLine,
         binManaged: md.binManaged,
         sysNumbers: serialSys,
-        binStock: (item, whs, lot) async => [
-          for (final r in await _d.inventory.stockRows(item: item, whs: whs))
-            if (r.batch == lot || r.serial == lot)
-              if (md.binAbsByCode[r.binCode] case final abs?) (binAbs: abs, qty: r.quantity),
-        ],
+        binStock: (item, whs, lot) async {
+          final rows = [
+            for (final r in await _d.inventory.stockRows(item: item, whs: whs))
+              if (r.batch == lot || r.serial == lot) r,
+          ];
+          if (md.binManaged(whs)) await md.loadBinCodes(rows.map((r) => r.binCode));
+          return [
+            for (final r in rows)
+              if (md.knownBinAbs(r.binCode) case final abs?) (binAbs: abs, qty: r.quantity),
+          ];
+        },
       );
       if (docLines == null) continue;
       final entity = key.startsWith('${SapObject.reserveInvoice.objType}:') ? 'Invoices' : 'Orders';
@@ -1034,16 +1051,20 @@ class SlTransferRequestRepository implements TransferRequestRepository {
       r'$orderby': 'DocEntry desc',
     });
     final mine = await _createdHere();
-    final md = await _d.session.master;
+    final md = _d.session.master;
+    await md.loadItems([for (final r in rows) ..._lineItems(r['StockTransferLines'])]);
     return [for (final r in rows) _model(r, md, mine)];
   }
 
   @override
-  Future<TransferRequest> request(int docEntry) async => _model(
-        await _d.sl.get('InventoryTransferRequests($docEntry)', query: {r'$select': _select}),
-        await _d.session.master,
-        await _createdHere(),
-      );
+  Future<TransferRequest> request(int docEntry) async =>
+      _withItems(await _d.sl.get('InventoryTransferRequests($docEntry)', query: {r'$select': _select}));
+
+  Future<TransferRequest> _withItems(Json raw) async {
+    final md = _d.session.master;
+    await md.loadItems(_lineItems(raw['StockTransferLines']));
+    return _model(raw, md, await _createdHere());
+  }
 
   Future<Set<int>> _createdHere() async => {
         for (final a in await _d.activity.recent(limit: 200))
@@ -1062,7 +1083,7 @@ class SlTransferRequestRepository implements TransferRequestRepository {
         createdOnDevice: createdHere.contains(_int(j['DocNum'])),
         lines: [
           for (final l in _list(j['StockTransferLines']))
-            if (md.items.containsKey(l['ItemCode']))
+            if (md.knownItem('${l['ItemCode']}') != null)
               TransferRequestLine(
                 lineNum: _int(l['LineNum']),
                 itemCode: '${l['ItemCode']}',
@@ -1108,7 +1129,7 @@ class SlTransferRequestRepository implements TransferRequestRepository {
     final hasType = await _d.session.hasUserField('OWTQ', 'stType');
     final raw = await _d.sl.get('InventoryTransferRequests($docEntry)',
         query: {r'$select': hasType ? '$_select,U_stType' : _select});
-    final req = _model(raw, await _d.session.master, await _createdHere());
+    final req = await _withItems(raw);
     final requestType = hasType ? (raw['U_stType'] as String?)?.trim() : null;
     final destByLine = {
       for (final l in _list(raw['StockTransferLines'])) _int(l['LineNum']): '${l['U_dWhsCode'] ?? ''}'.trim(),
@@ -1185,7 +1206,8 @@ class SlCountingRepository implements CountingRepository {
       r'$filter': "DocumentStatus eq 'cdsOpen' or CountDate ge '${_since(30)}'",
       r'$orderby': 'DocumentEntry desc',
     });
-    final md = await _d.session.master;
+    final md = _d.session.master;
+    await _loadLines(rows);
     return [for (final r in rows) _model(r, md)]
       ..sort((a, b) {
         final byStatus = a.completed == b.completed ? 0 : (a.completed ? 1 : -1);
@@ -1194,19 +1216,33 @@ class SlCountingRepository implements CountingRepository {
   }
 
   @override
-  Future<InventoryCounting> counting(int docEntry) async =>
-      _model(await _d.sl.get('InventoryCountings($docEntry)'), await _d.session.master);
+  Future<InventoryCounting> counting(int docEntry) async {
+    final raw = await _d.sl.get('InventoryCountings($docEntry)');
+    await _loadLines([raw]);
+    return _model(raw, _d.session.master);
+  }
+
+  /// Reads the items and bins the lines of [docs] use.
+  Future<void> _loadLines(List<Json> docs) async {
+    final md = _d.session.master;
+    await md.loadItems([for (final d in docs) ..._lineItems(d['InventoryCountingLines'])]);
+    await md.loadBins([
+      for (final d in docs)
+        for (final l in _list(d['InventoryCountingLines']))
+          if (_int(l['BinEntry']) > 0) _int(l['BinEntry']),
+    ]);
+  }
 
   InventoryCounting _model(Json j, SlMasterData md) {
     final lines = <CountLine>[];
     final countedByBin = <String, bool>{};
     String? warehouse;
     for (final l in _list(j['InventoryCountingLines'])) {
-      if (!md.items.containsKey(l['ItemCode'])) continue;
+      if (md.knownItem('${l['ItemCode']}') == null) continue;
       final whs = '${l['WarehouseCode']}';
       warehouse ??= whs;
       final binEntry = _int(l['BinEntry']);
-      final bin = binEntry > 0 ? md.binCodeByAbs[binEntry] ?? whs : whs;
+      final bin = binEntry > 0 ? md.binCode(binEntry) ?? whs : whs;
       final counted = l['Counted'] == 'tYES';
       final expected = _num(l['InWarehouseQuantity']);
       countedByBin[bin] = (countedByBin[bin] ?? true) && counted;
@@ -1236,9 +1272,8 @@ class SlCountingRepository implements CountingRepository {
 
   @override
   Future<void> saveBinCount(int docEntry, String binCode, Map<int, double> counts, List<CountLine> unexpected) async {
-    final md = await _d.session.master;
     final c = await counting(docEntry);
-    final abs = md.binAbs(c.warehouseCode, binCode);
+    final abs = await _d.session.master.binAbs(c.warehouseCode, binCode);
     await _d.sl.patch('InventoryCountings($docEntry)', {
       'InventoryCountingLines': [
         for (final e in counts.entries) {'LineNumber': e.key, 'CountedQuantity': e.value, 'Counted': 'tYES'},
@@ -1261,7 +1296,8 @@ class SlCountingRepository implements CountingRepository {
   @override
   Future<PostingResult> complete(int docEntry, {required String user}) async {
     final raw = await _d.sl.get('InventoryCountings($docEntry)');
-    final c = _model(raw, await _d.session.master);
+    await _loadLines([raw]);
+    final c = _model(raw, _d.session.master);
     final variances = [
       for (final l in _list(raw['InventoryCountingLines']))
         if (l['Counted'] == 'tYES' && l['LineStatus'] != 'clsClosed' && _num(l['Variance']) != 0) l,
@@ -1334,7 +1370,7 @@ class SlDashboardRepository implements DashboardRepository {
       deliverable: deliverable,
       openRequests: requests,
       openCounts: countings,
-      overview: await _inventory.overview(),
+      lowStockCount: await _inventory.lowStockCount(),
     );
   }
 }

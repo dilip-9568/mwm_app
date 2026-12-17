@@ -84,7 +84,7 @@ class TransferFromRequestController extends AsyncNotifier<TfrState> {
     _pallets.clear();
     final repo = ref.read(inventoryRepositoryProvider);
     final req = await ref.read(transferRequestRepositoryProvider).request(docEntry);
-    final items = await ref.read(itemCatalogProvider.future);
+    final items = await repo.items(req.lines.map((l) => l.itemCode));
     final bins = <int, String>{};
     final avail = <int, double>{};
     for (final line in req.lines.where((l) => l.openQty > 0)) {

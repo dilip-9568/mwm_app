@@ -3393,6 +3393,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'SAP Business One rejected the posting'**
   String get postingRejectedTitle;
+
+  /// No description provided for @scanLookupFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not check the scan in SAP. Scan again. {message}'**
+  String scanLookupFailed(String message);
+
+  /// No description provided for @searchLimited.
+  ///
+  /// In en, this message translates to:
+  /// **'Showing the first {count}. Type more to narrow the search.'**
+  String searchLimited(int count);
+
+  /// No description provided for @loadingCacheData.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading cache data…'**
+  String get loadingCacheData;
+
+  /// No description provided for @cacheDataLoaded.
+  ///
+  /// In en, this message translates to:
+  /// **'Data loaded from cache'**
+  String get cacheDataLoaded;
 }
 
 class _AppLocalizationsDelegate

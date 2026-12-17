@@ -2052,4 +2052,20 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get postingRejectedTitle =>
       'SAP Business One hat die Buchung abgelehnt';
+
+  @override
+  String scanLookupFailed(String message) {
+    return 'Der Scan konnte in SAP nicht geprüft werden. Bitte erneut scannen. $message';
+  }
+
+  @override
+  String searchLimited(int count) {
+    return 'Die ersten $count werden angezeigt. Für weniger Treffer genauer suchen.';
+  }
+
+  @override
+  String get loadingCacheData => 'Cache-Daten werden geladen…';
+
+  @override
+  String get cacheDataLoaded => 'Daten aus dem Cache geladen';
 }

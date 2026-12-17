@@ -1,7 +1,5 @@
 import 'package:flutter/foundation.dart';
 
-import 'inventory_repository.dart';
-
 @immutable
 class DashboardStats {
   const DashboardStats({
@@ -12,7 +10,7 @@ class DashboardStats {
     required this.deliverable,
     required this.openRequests,
     required this.openCounts,
-    required this.overview,
+    required this.lowStockCount,
   });
 
   final int openOrders;
@@ -22,7 +20,8 @@ class DashboardStats {
   final int deliverable;
   final int openRequests;
   final int openCounts;
-  final InventoryOverview overview;
+  /// Items below their minimum stock.
+  final int lowStockCount;
 }
 
 /// All dashboard counters in one call (old API #38 `GET /api/dashboard/summary`).

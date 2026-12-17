@@ -29,7 +29,7 @@ class _Inventory implements InventoryRepository {
       );
 
   @override
-  Future<Map<String, Item>> itemCatalog() async => _items;
+  Future<Map<String, Item>> items(Iterable<String> codes) async => _items;
 
   @override
   Future<List<Warehouse>> warehouses() async =>

@@ -10,6 +10,9 @@ enum StockFilter { all, lowStock, batch, serial }
 
 enum StockSort { code, description, quantity }
 
+/// Most items an item search returns; the screen asks to narrow it down.
+const searchLimit = 50;
+
 @immutable
 class ItemStockRow {
   const ItemStockRow({required this.item, required this.onHand, required this.warehouses});
@@ -20,23 +23,6 @@ class ItemStockRow {
   final List<String> warehouses;
 
   bool get isLow => onHand < item.reorderLevel;
-}
-
-@immutable
-class InventoryOverview {
-  const InventoryOverview({
-    required this.itemCount,
-    required this.lowStockCount,
-    required this.binCount,
-    required this.occupiedBins,
-    required this.unitsOnHand,
-  });
-
-  final int itemCount;
-  final int lowStockCount;
-  final int binCount;
-  final int occupiedBins;
-  final double unitsOnHand;
 }
 
 /// Master data and stock queries.
@@ -52,8 +38,18 @@ abstract interface class InventoryRepository {
   /// Number of distinct items stored per bin of a warehouse.
   Future<Map<String, int>> binItemCounts(String warehouseCode);
 
-  /// Item master cache keyed by item code.
-  Future<Map<String, Item>> itemCatalog();
+  /// Item [code] from the item master, or null when it is no valid
+  /// inventory item.
+  Future<Item?> item(String code);
+
+  /// Items of [codes], keyed by item code. The map is a live read-only view
+  /// of every item known in the session, so items read later (e.g. by a
+  /// scan) appear in it too.
+  Future<Map<String, Item>> items(Iterable<String> codes);
+
+  /// Items whose code, name, barcode or group contains [query], by item
+  /// code, at most [searchLimit].
+  Future<List<Item>> findItems(String query);
 
   /// Parses and resolves a raw scan against master data.
   Future<ScanResolution> resolve(String raw, BarcodeParser parser);
@@ -74,6 +70,7 @@ abstract interface class InventoryRepository {
   /// SAP needs no cost.
   Future<double?> warehouseCost(String itemCode, String warehouseCode);
 
+  /// At most [searchLimit] rows.
   Future<List<ItemStockRow>> searchItems({
     String query = '',
     StockFilter filter = StockFilter.all,
@@ -83,5 +80,6 @@ abstract interface class InventoryRepository {
 
   Future<ItemStockSummary> summary(String itemCode);
 
-  Future<InventoryOverview> overview();
+  /// Items with a minimum stock whose stock is below it.
+  Future<int> lowStockCount();
 }

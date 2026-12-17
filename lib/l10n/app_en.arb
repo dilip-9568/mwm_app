@@ -689,5 +689,11 @@
   "@sapUnreachable": {"placeholders": {"message": {"type": "String"}}},
   "sapLoginFailed": "SAP Business One refused the sign-in: {message}",
   "@sapLoginFailed": {"placeholders": {"message": {"type": "String"}}},
-  "postingRejectedTitle": "SAP Business One rejected the posting"
+  "postingRejectedTitle": "SAP Business One rejected the posting",
+  "scanLookupFailed": "Could not check the scan in SAP. Scan again. {message}",
+  "@scanLookupFailed": {"placeholders": {"message": {"type": "String"}}},
+  "searchLimited": "Showing the first {count}. Type more to narrow the search.",
+  "@searchLimited": {"placeholders": {"count": {"type": "int"}}},
+  "loadingCacheData": "Loading cache data…",
+  "cacheDataLoaded": "Data loaded from cache"
 }

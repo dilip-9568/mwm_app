@@ -61,7 +61,7 @@ class _CountingBinsPageState extends ConsumerState<CountingBinsPage> {
 
   Future<void> _complete(InventoryCounting c) async {
     final l = context.l10n;
-    final catalog = await ref.read(itemCatalogProvider.future);
+    final catalog = await ref.read(inventoryRepositoryProvider).items(c.lines.map((x) => x.itemCode));
     if (!mounted) return;
     final counted = c.lines.where((x) => x.isCounted).toList();
     await showTransactionReview(

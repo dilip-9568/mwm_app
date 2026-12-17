@@ -9,7 +9,6 @@ import '../../app/theme/tokens.dart';
 import '../../core/constants/app_info.dart';
 import '../../core/utilities/context_ext.dart';
 import '../../core/widgets/brand_logo.dart';
-import '../../shared/state/data_providers.dart';
 import '../../shared/state/settings_controller.dart';
 
 /// Brand splash on white with the Hubergroup mark. It continues seamlessly
@@ -32,9 +31,6 @@ class _SplashPageState extends ConsumerState<SplashPage> with TickerProviderStat
   @override
   void initState() {
     super.initState();
-    // Warm up the master data caches while the logo animates.
-    ref.read(warehousesProvider.future).ignore();
-    ref.read(itemCatalogProvider.future).ignore();
     _timer = Timer(const Duration(milliseconds: 2300), () {
       if (!mounted) return;
       context.go(ref.read(settingsProvider).configured ? '/login' : '/setup');

@@ -571,5 +571,9 @@
   "trustCertificateHint": "Csak ehhez a szerverhez. Kapcsolja ki, ha CA által aláírt tanúsítvány van telepítve.",
   "sapUnreachable": "Az SAP Business One szerver nem érhető el. {message}",
   "sapLoginFailed": "Az SAP Business One elutasította a bejelentkezést: {message}",
-  "postingRejectedTitle": "Az SAP Business One elutasította a könyvelést"
+  "postingRejectedTitle": "Az SAP Business One elutasította a könyvelést",
+  "scanLookupFailed": "A szkennelést nem sikerült ellenőrizni az SAP-ban. Szkennelje újra. {message}",
+  "searchLimited": "Az első {count} találat látható. Pontosítsa a keresést.",
+  "loadingCacheData": "Gyorsítótár adatainak betöltése…",
+  "cacheDataLoaded": "Adatok betöltve a gyorsítótárból"
 }

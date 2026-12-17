@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -462,6 +464,21 @@ class _ItemPickerSheet extends ConsumerStatefulWidget {
 
 class _ItemPickerSheetState extends ConsumerState<_ItemPickerSheet> {
   String _query = '';
+  Timer? _debounce;
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    super.dispose();
+  }
+
+  /// Searches SAP once typing pauses, not at every key.
+  void _search(String v) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 300), () {
+      if (mounted) setState(() => _query = v.trim());
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -475,23 +492,15 @@ class _ItemPickerSheetState extends ConsumerState<_ItemPickerSheet> {
           SectionHeader(title: l.labelSelectItem),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: AppSpace.md),
-            child: AppSearchField(hint: l.searchItems, autofocus: true, onChanged: (v) => setState(() => _query = v)),
+            child: AppSearchField(hint: l.searchItems, autofocus: true, onChanged: _search),
           ),
           const SizedBox(height: AppSpace.xs),
           Expanded(
             child: AsyncValueView(
-              value: ref.watch(itemCatalogProvider),
+              value: ref.watch(itemSearchProvider(_query)),
               loading: const SkeletonList(count: 6),
-              data: (catalog) {
-                final q = _query.trim().toLowerCase();
-                final items = catalog.values
-                    .where((i) =>
-                        q.isEmpty ||
-                        i.code.toLowerCase().contains(q) ||
-                        i.description.toLowerCase().contains(q) ||
-                        i.gtin.contains(q))
-                    .toList()
-                  ..sort((a, b) => a.code.compareTo(b.code));
+              onRetry: () => ref.invalidate(itemSearchProvider(_query)),
+              data: (items) {
                 if (items.isEmpty) {
                   return EmptyState(compact: true, icon: Icons.search_off_rounded, title: l.noResultsHint);
                 }

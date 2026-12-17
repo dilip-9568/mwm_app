@@ -152,7 +152,7 @@ class _RequestDetailsSheet extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
     final r = request;
-    final catalog = ref.watch(itemCatalogProvider).value ?? const {};
+    final catalog = ref.watch(itemsProvider(ItemCodes(r.lines.map((x) => x.itemCode)))).value ?? const {};
     return DraggableScrollableSheet(
       expand: false,
       initialChildSize: 0.7,

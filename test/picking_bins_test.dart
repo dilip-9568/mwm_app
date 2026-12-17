@@ -12,7 +12,6 @@ import 'package:mwm_app/shared/models/transaction.dart';
 import 'package:mwm_app/shared/repositories/document_repositories.dart';
 import 'package:mwm_app/shared/repositories/inventory_repository.dart';
 import 'package:mwm_app/shared/repositories/providers.dart';
-import 'package:mwm_app/shared/state/data_providers.dart';
 import 'package:mwm_app/shared/state/settings_controller.dart';
 
 const _itemA = Item(code: 'A', description: 'Item A', group: '', uom: 'Kg', gtin: '', management: ItemManagement.batch);
@@ -49,6 +48,9 @@ class _Scans implements InventoryRepository {
       item: _items[code],
     );
   }
+
+  @override
+  Future<Map<String, Item>> items(Iterable<String> codes) async => _items;
 
   /// On-hand per "item|bin" (or "item|bin|batch"); a bin not listed holds plenty.
   final stock = <String, double>{};
@@ -123,7 +125,6 @@ void main() {
     container = ProviderContainer(overrides: [
       inventoryRepositoryProvider.overrideWithValue(inv),
       pickListRepositoryProvider.overrideWithValue(repo),
-      itemCatalogProvider.overrideWith((_) async => _items),
       barcodeParserProvider.overrideWithValue(const BarcodeParser()),
     ]);
   });

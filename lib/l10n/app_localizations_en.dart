@@ -2045,4 +2045,20 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get postingRejectedTitle => 'SAP Business One rejected the posting';
+
+  @override
+  String scanLookupFailed(String message) {
+    return 'Could not check the scan in SAP. Scan again. $message';
+  }
+
+  @override
+  String searchLimited(int count) {
+    return 'Showing the first $count. Type more to narrow the search.';
+  }
+
+  @override
+  String get loadingCacheData => 'Loading cache data…';
+
+  @override
+  String get cacheDataLoaded => 'Data loaded from cache';
 }

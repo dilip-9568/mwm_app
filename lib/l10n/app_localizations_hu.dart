@@ -1986,4 +1986,20 @@ class AppLocalizationsHu extends AppLocalizations {
   @override
   String get postingRejectedTitle =>
       'Az SAP Business One elutasította a könyvelést';
+
+  @override
+  String scanLookupFailed(String message) {
+    return 'A szkennelést nem sikerült ellenőrizni az SAP-ban. Szkennelje újra. $message';
+  }
+
+  @override
+  String searchLimited(int count) {
+    return 'Az első $count találat látható. Pontosítsa a keresést.';
+  }
+
+  @override
+  String get loadingCacheData => 'Gyorsítótár adatainak betöltése…';
+
+  @override
+  String get cacheDataLoaded => 'Adatok betöltve a gyorsítótárból';
 }

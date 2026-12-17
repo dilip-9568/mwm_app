@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/item.dart';
@@ -16,10 +17,34 @@ class DataRevision extends Notifier<int> {
 
 final dataRevisionProvider = NotifierProvider<DataRevision, int>(DataRevision.new);
 
-/// Item master cache (OITM subset) keyed by item code.
-final itemCatalogProvider = FutureProvider<Map<String, Item>>(
-  (ref) => ref.watch(inventoryRepositoryProvider).itemCatalog(),
+/// One item of the item master, read from SAP when first needed. Null
+/// when SAP has no valid inventory item with that code.
+final itemProvider = FutureProvider.autoDispose.family<Item?, String>(
+  (ref, code) => ref.watch(inventoryRepositoryProvider).item(code),
 );
+
+/// Item master of the items a document or list shows, keyed by item code.
+final itemsProvider = FutureProvider.autoDispose.family<Map<String, Item>, ItemCodes>(
+  (ref, codes) => ref.watch(inventoryRepositoryProvider).items(codes.codes),
+);
+
+/// Item search in SAP (code, name, barcode or group).
+final itemSearchProvider = FutureProvider.autoDispose.family<List<Item>, String>(
+  (ref, query) => ref.watch(inventoryRepositoryProvider).findItems(query),
+);
+
+/// A set of item codes as a provider key (equal when the codes are).
+@immutable
+class ItemCodes {
+  ItemCodes(Iterable<String> codes) : codes = ({...codes}.toList()..sort());
+  final List<String> codes;
+
+  @override
+  bool operator ==(Object other) => other is ItemCodes && listEquals(other.codes, codes);
+
+  @override
+  int get hashCode => Object.hashAll(codes);
+}
 
 final warehousesProvider = FutureProvider<List<Warehouse>>(
   (ref) => ref.watch(inventoryRepositoryProvider).warehouses(),

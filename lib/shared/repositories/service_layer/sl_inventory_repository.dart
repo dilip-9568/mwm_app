@@ -19,18 +19,17 @@ class SlInventoryRepository implements InventoryRepository {
   final SlSession _session;
   ServiceLayerClient get _sl => _session.client;
 
+  SlMasterData get _md => _session.master;
+
   @override
-  Future<List<Warehouse>> warehouses() async =>
-      (await _session.master).warehouses.values.toList()..sort((a, b) => a.code.compareTo(b.code));
+  Future<List<Warehouse>> warehouses() async => _md.warehouses.values.toList()..sort((a, b) => a.code.compareTo(b.code));
 
   /// A warehouse without bins has one pseudo bin named like the warehouse,
   /// so bin-based screens work unchanged. Postings ignore it.
   @override
   Future<List<BinLocation>> bins(String warehouseCode) async {
-    final md = await _session.master;
-    if (!md.binManaged(warehouseCode)) return [_wholeWarehouse(warehouseCode)];
-    return md.bins.values.where((b) => b.warehouseCode == warehouseCode).toList()
-      ..sort((a, b) => a.code.compareTo(b.code));
+    if (!_md.binManaged(warehouseCode)) return [_wholeWarehouse(warehouseCode)];
+    return [...await _md.binsIn(warehouseCode)]..sort((a, b) => a.code.compareTo(b.code));
   }
 
   static BinLocation _wholeWarehouse(String code) => BinLocation(code: code, warehouseCode: code, zone: '');
@@ -42,7 +41,16 @@ class SlInventoryRepository implements InventoryRepository {
   }
 
   @override
-  Future<Map<String, Item>> itemCatalog() async => Map.unmodifiable((await _session.master).items);
+  Future<Item?> item(String code) => _md.item(code);
+
+  @override
+  Future<Map<String, Item>> items(Iterable<String> codes) async {
+    await _md.loadItems(codes);
+    return _md.items;
+  }
+
+  @override
+  Future<List<Item>> findItems(String query) => _md.search(text: query, top: searchLimit);
 
   /// OADM.ContInvnt, read once per session.
   bool? _perpetual;
@@ -69,11 +77,11 @@ class SlInventoryRepository implements InventoryRepository {
 
   @override
   Future<ScanResolution> resolve(String raw, BarcodeParser parser) async {
-    final md = await _session.master;
+    final md = _md;
     final parsed = parser.parse(raw);
     switch (parsed.format) {
       case BarcodeFormat.gtin:
-        final item = md.itemByGtin(parsed.normalized);
+        final item = await md.itemByBarcode(parsed.normalized);
         return ScanResolution(parsed: parsed, target: item == null ? ScanTarget.unknown : ScanTarget.item, item: item);
       case BarcodeFormat.sscc:
         return await _palletFromNve(md, parsed, '00${parsed.sscc}') ??
@@ -81,8 +89,7 @@ class SlInventoryRepository implements InventoryRepository {
       case BarcodeFormat.gs1:
         final gtin = parsed.gtin;
         final ident = parsed.itemCode;
-        final item = (gtin == null ? null : md.itemByGtin(gtin)) ??
-            (ident == null ? null : md.items[ident] ?? md.items[ident.toUpperCase()]);
+        final item = (gtin == null ? null : await md.itemByBarcode(gtin)) ?? (ident == null ? null : await md.item(ident));
         final serialRecord = parsed.serial == null || item == null ? null : await _serialRecord(parsed.serial!, item.code);
         return ScanResolution(
           parsed: parsed,
@@ -102,28 +109,27 @@ class SlInventoryRepository implements InventoryRepository {
                 ? _wholeWarehouse(whs.code)
                 : whs.defaultBin == null
                     ? null
-                    : md.bins[whs.defaultBin],
+                    : md.knownBin(whs.defaultBin!),
           );
         }
-        final bin = md.bins[code] ?? md.bins[code.toUpperCase()];
-        if (bin != null) {
-          return ScanResolution(parsed: parsed, target: ScanTarget.bin, bin: bin, warehouse: md.warehouses[bin.warehouseCode]);
-        }
-        final item = md.items[code] ?? md.items[code.toUpperCase()] ?? md.itemByGtin(code);
-        if (item != null) return ScanResolution(parsed: parsed, target: ScanTarget.item, item: item);
-        final live = await _binFromSap(md, code);
+        ScanResolution binScan(BinLocation bin) =>
+            ScanResolution(parsed: parsed, target: ScanTarget.bin, bin: bin, warehouse: md.warehouses[bin.warehouseCode]);
+        ScanResolution itemScan(Item item) => ScanResolution(parsed: parsed, target: ScanTarget.item, item: item);
+        // A bin or item scanned before answers without a request.
+        if (md.knownBin(code) case final bin?) return binScan(bin);
+        if (md.knownItem(code) case final item?) return itemScan(item);
+        final live = await md.bin(code);
         if (live != null) {
-          return live.active
-              ? ScanResolution(parsed: parsed, target: ScanTarget.bin, bin: live.bin, warehouse: md.warehouses[live.bin.warehouseCode])
-              : ScanResolution(parsed: parsed, target: ScanTarget.unknown, inactiveBin: true);
+          return live.active ? binScan(live.bin) : ScanResolution(parsed: parsed, target: ScanTarget.unknown, inactiveBin: true);
         }
+        if ((await md.item(code) ?? await md.itemByBarcode(code)) case final item?) return itemScan(item);
         final hits = await _sl.sql(SlQueries.serial, {'serial': code});
         if (hits.isNotEmpty) {
           final itemCode = '${hits.first['ItemCode']}';
           return ScanResolution(
             parsed: parsed,
             target: ScanTarget.serial,
-            item: md.items[itemCode],
+            item: await md.item(itemCode),
             serialRecord: await _serialRecord(code, itemCode),
           );
         }
@@ -165,9 +171,10 @@ class SlInventoryRepository implements InventoryRepository {
     if (hit.isEmpty) return null;
     final contents = <ScanResolution>[];
     final lines = <PalletLine>[];
+    await md.loadItems(hit.map((r) => text(r['U_VPS_ITEMCODE']) ?? ''));
     for (final r in hit) {
       final itemCode = text(r['U_VPS_ITEMCODE']) ?? '';
-      final item = md.items[itemCode] ?? md.items[itemCode.toUpperCase()];
+      final item = md.knownItem(itemCode);
       // One column holds the batch or the serial, by the item's management.
       final bos = text(r['U_VPS_BOS']);
       final serial = item?.isSerial ?? false;
@@ -207,22 +214,6 @@ class SlInventoryRepository implements InventoryRepository {
     return null;
   }
 
-  /// Looks [code] up in SAP when the bins loaded at sign-in lack it: it
-  /// may have been added since (then it is kept for the session), or be
-  /// inactive.
-  Future<({BinLocation bin, bool active})?> _binFromSap(SlMasterData md, String code) async {
-    final rows = await _sl.getAll('BinLocations', query: {
-      r'$select': '${SlMasterData.binSelect},Inactive',
-      r'$filter': "BinCode eq '${code.replaceAll("'", "''")}'",
-    });
-    final row = rows.firstOrNull;
-    if (row == null) return null;
-    final bin = SlMasterData.binFromRow(row);
-    final active = row['Inactive'] != 'tYES';
-    if (active) md.addBin((row['AbsEntry'] as num).toInt(), bin);
-    return (bin: bin, active: active);
-  }
-
   Future<StockRecord?> _serialRecord(String serial, String itemCode) async =>
       (await stockRows(item: itemCode)).where((r) => r.serial == serial).firstOrNull;
 
@@ -255,17 +246,15 @@ class SlInventoryRepository implements InventoryRepository {
 
   @override
   Future<List<StockRecord>> stockInLocation(String warehouseCode, [String? binCode]) async {
-    final md = await _session.master;
     final rows = await stockRows(whs: warehouseCode, withDates: true);
-    final bin = md.binManaged(warehouseCode) ? binCode : null;
+    final bin = _md.binManaged(warehouseCode) ? binCode : null;
     return rows.where((r) => bin == null || r.binCode == bin).toList()
       ..sort((a, b) => '${a.binCode}${a.itemCode}'.compareTo('${b.binCode}${b.itemCode}'));
   }
 
   @override
   Future<double> available(String itemCode, LocationRef location, {String? batch, String? serial}) async {
-    final md = await _session.master;
-    final bin = md.binManaged(location.warehouseCode) ? location.binCode : null;
+    final bin = _md.binManaged(location.warehouseCode) ? location.binCode : null;
     var sum = 0.0;
     for (final r in await stockRows(item: itemCode, whs: location.warehouseCode)) {
       if (bin != null && r.binCode != bin) continue;
@@ -276,6 +265,9 @@ class SlInventoryRepository implements InventoryRepository {
     return sum;
   }
 
+  /// The item master is searched in SAP (code, name, barcode or group,
+  /// with the management and minimum-stock filters), never copied whole.
+  /// With a warehouse, the candidates are the items it holds.
   @override
   Future<List<ItemStockRow>> searchItems({
     String query = '',
@@ -283,7 +275,6 @@ class SlInventoryRepository implements InventoryRepository {
     StockSort sort = StockSort.code,
     String? warehouseCode,
   }) async {
-    final md = await _session.master;
     final onHand = <String, double>{};
     final whsByItem = <String, Set<String>>{};
     for (final r in await _sl.sql(SlQueries.onHand, {'whs': warehouseCode ?? '%'})) {
@@ -291,17 +282,37 @@ class SlInventoryRepository implements InventoryRepository {
       onHand[item] = (onHand[item] ?? 0) + (r['OnHand'] as num).toDouble();
       whsByItem.putIfAbsent(item, () => {}).add('${r['WhsCode']}');
     }
-    final q = query.trim().toLowerCase();
+    final List<Item> candidates;
+    if (warehouseCode != null) {
+      final q = query.trim().toLowerCase();
+      // With no search text only the first page of items is read.
+      final codes = q.isEmpty ? (onHand.keys.toList()..sort()).take(searchLimit) : onHand.keys;
+      await _md.loadItems(codes);
+      candidates = [
+        for (final code in codes)
+          if (_md.knownItem(code) case final item?)
+            if (q.isEmpty ||
+                item.code.toLowerCase().contains(q) ||
+                item.description.toLowerCase().contains(q) ||
+                item.group.toLowerCase().contains(q) ||
+                item.gtin.contains(q))
+              item,
+      ];
+    } else {
+      candidates = await _md.search(
+        text: query,
+        filter: switch (filter) {
+          StockFilter.all => null,
+          StockFilter.lowStock => 'MinInventory gt 0',
+          StockFilter.batch => "ManageBatchNumbers eq 'tYES'",
+          StockFilter.serial => "ManageSerialNumbers eq 'tYES'",
+        },
+        orderBy: sort == StockSort.description ? 'ItemName' : 'ItemCode',
+        top: searchLimit,
+      );
+    }
     final rows = <ItemStockRow>[];
-    for (final item in md.items.values) {
-      if (warehouseCode != null && !onHand.containsKey(item.code)) continue;
-      if (q.isNotEmpty &&
-          !item.code.toLowerCase().contains(q) &&
-          !item.description.toLowerCase().contains(q) &&
-          !item.group.toLowerCase().contains(q) &&
-          !item.gtin.contains(q)) {
-        continue;
-      }
+    for (final item in candidates) {
       final row = ItemStockRow(
         item: item,
         onHand: onHand[item.code] ?? 0,
@@ -320,7 +331,7 @@ class SlInventoryRepository implements InventoryRepository {
           StockSort.description => a.item.description.compareTo(b.item.description),
           StockSort.quantity => b.onHand.compareTo(a.onHand),
         });
-    return rows;
+    return rows.take(searchLimit).toList();
   }
 
   @override
@@ -338,32 +349,22 @@ class SlInventoryRepository implements InventoryRepository {
     return ItemStockSummary(itemCode: itemCode, onHand: onHand, committed: committed, byWarehouse: byWhs);
   }
 
+  /// Only items with a minimum stock are read, with their total stock.
   @override
-  Future<InventoryOverview> overview() async {
-    final md = await _session.master;
-    final results = await Future.wait([
-      _sl.sql(SlQueries.onHand, {'whs': '%'}),
-      _sl.sql(SlQueries.binItems, {'whs': '%'}),
-    ]);
-    final onHand = <String, double>{};
-    for (final r in results[0]) {
-      final item = '${r['ItemCode']}';
-      onHand[item] = (onHand[item] ?? 0) + (r['OnHand'] as num).toDouble();
-    }
-    final low = md.items.values.where((i) => i.reorderLevel > 0 && (onHand[i.code] ?? 0) < i.reorderLevel).length;
-    return InventoryOverview(
-      itemCount: md.items.length,
-      lowStockCount: low,
-      binCount: md.bins.length,
-      occupiedBins: results[1].length,
-      unitsOnHand: onHand.values.fold(0, (s, v) => s + v),
-    );
+  Future<int> lowStockCount() async {
+    final rows = await _sl.getAll('Items', query: {
+      r'$select': 'ItemCode,MinInventory,QuantityOnStock',
+      r'$filter': 'MinInventory gt 0 and ${SlMasterData.stockItemFilter}',
+    });
+    return rows.where((r) => _num(r['QuantityOnStock']) < _num(r['MinInventory'])).length;
   }
+
+  static double _num(Object? v) => (v as num?)?.toDouble() ?? 0;
 
   /// Stock rows for an item and/or warehouse, at bin level where the
   /// warehouse uses bins. [withDates] adds batch/serial expiry and receipt.
   Future<List<StockRecord>> stockRows({String? item, String? whs, bool withDates = false}) async {
-    final md = await _session.master;
+    final md = _md;
     final rows = await _sl.sql(SlQueries.stock, {'item': item ?? '%', 'whs': whs ?? '%'});
     final dates = withDates && item != null ? await lotDates(item) : const <String, ({DateTime? expiry, DateTime? inDate})>{};
     final out = <StockRecord>[];

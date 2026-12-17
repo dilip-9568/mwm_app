@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/theme/tokens.dart';
 import '../../../shared/models/scan_resolution.dart';
 import '../../../shared/repositories/providers.dart';
+import '../../../shared/repositories/service_layer/service_layer_client.dart';
 import '../../../shared/state/settings_controller.dart';
 import '../../../shared/widgets/scan_result_view.dart';
 import '../../scanner/info_scan.dart';
@@ -138,8 +139,14 @@ class ScanPanelState extends ConsumerState<ScanPanel> with TickerProviderStateMi
     ScanTone tone;
     try {
       tone = info ? await _showInfo(raw) : await widget.onScan(raw);
-    } catch (_) {
+    } catch (e) {
       tone = ScanTone.error;
+      // A lookup that could not reach SAP must never read as "not found".
+      if (mounted) {
+        final l = context.l10n;
+        final text = e is SapException && e.unreachable ? l.sapUnreachable('') : l.scanLookupFailed('$e');
+        showToast(context, text.trim(), tone: Tone.danger, icon: Icons.cloud_off_rounded);
+      }
     }
     if (!mounted) return;
     ref.read(scanPulseProvider.notifier).record(tone);
@@ -201,6 +208,13 @@ class ScanPanelState extends ConsumerState<ScanPanel> with TickerProviderStateMi
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Focus(focusNode: _focus, autofocus: true, child: const SizedBox.shrink()),
+            // The scan block is hidden here, so a lookup in SAP shows as a
+            // bar: the user waits instead of scanning on.
+            if (_busy) ...[
+              const SizedBox(height: AppSpace.xs),
+              LinearProgressIndicator(minHeight: 3, borderRadius: BorderRadius.circular(2)),
+              Text(l.scanProcessing, style: context.text.labelSmall),
+            ],
             _NoticeLine(notice: widget.notice),
           ],
         ),

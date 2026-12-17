@@ -98,7 +98,7 @@ class BinCountController extends AsyncNotifier<BinCountState> {
     _pallets.clear();
     final (docEntry, bin) = arg;
     final counting = await ref.read(countingRepositoryProvider).counting(docEntry);
-    final items = await ref.read(itemCatalogProvider.future);
+    final items = await ref.read(inventoryRepositoryProvider).items(counting.lines.map((l) => l.itemCode));
     final lines = counting.lines.where((l) => l.binCode == bin && !l.unexpected).toList();
     return BinCountState(
       counting: counting,

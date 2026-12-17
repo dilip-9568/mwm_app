@@ -22,7 +22,12 @@ class SlAuthRepository implements AuthRepository {
       ];
 
   @override
-  Future<Session> signIn({required Company company, required String username, required String password}) async {
+  Future<Session> signIn({
+    required Company company,
+    required String username,
+    required String password,
+    void Function()? onLoadingCache,
+  }) async {
     final client = ServiceLayerClient(baseUrl: _settings.serviceUrl, trustSelfSigned: _settings.trustServerCertificate);
     try {
       await client.login(companyDb: company.dbName, user: username.trim(), password: password);
@@ -32,6 +37,9 @@ class SlAuthRepository implements AuthRepository {
         client.post('CompanyService_GetAdminInfo', const {}),
       ]);
       final [user, info, admin] = results;
+      // Read while the login button shows progress, so the menu opens ready.
+      onLoadingCache?.call();
+      final sl = await SlSession.open(client, companyDb: company.dbName);
       final session = Session(
         user: UserProfile(
           userCode: '${user['UserCode'] ?? username}',
@@ -49,7 +57,7 @@ class SlAuthRepository implements AuthRepository {
         ),
         startedAt: DateTime.now(),
       );
-      _ref.read(slSessionProvider.notifier).start(SlSession(client, companyDb: company.dbName));
+      _ref.read(slSessionProvider.notifier).start(sl);
       return session;
     } on SapException catch (e) {
       client.close();

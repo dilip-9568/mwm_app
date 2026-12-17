@@ -215,7 +215,7 @@ class _ModuleGrid extends StatelessWidget {
       AppModule.delivery => (s.deliverable, Tone.warning),
       AppModule.transferFromRequest => (s.openRequests, Tone.info),
       AppModule.stockTake => (s.openCounts, Tone.accent),
-      AppModule.stockInfo => (s.overview.lowStockCount, Tone.danger),
+      AppModule.stockInfo => (s.lowStockCount, Tone.danger),
       _ => null,
     };
   }

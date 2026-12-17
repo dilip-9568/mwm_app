@@ -105,7 +105,7 @@ class GrpoController extends AsyncNotifier<GrpoState> {
   @override
   Future<GrpoState> build() async {
     final po = await ref.read(purchaseOrderRepositoryProvider).order(docEntry);
-    final items = await ref.read(itemCatalogProvider.future);
+    final items = await ref.read(inventoryRepositoryProvider).items(po.lines.map((l) => l.itemCode));
     final all = await ref.read(inventoryRepositoryProvider).warehouses();
     // Each warehouse receives into its default (receiving) bin. Warehouses
     // without bins use the warehouse code, which postings ignore.
