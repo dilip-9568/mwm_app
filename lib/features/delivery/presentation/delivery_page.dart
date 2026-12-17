@@ -74,8 +74,8 @@ class _DeliveryPageState extends ConsumerState<DeliveryPage> {
               description: s.items[line.itemCode]?.description ?? '',
               quantity: line.pickedQty,
               uom: s.items[line.itemCode]?.uom ?? '',
+              footer: LineLocations(usesFrom: true, from: line.binCode, missing: l.lineScanBin),
               chips: [
-                LineChip(icon: Icons.place_outlined, text: line.binCode),
                 for (final b in line.batches) LineChip(icon: Icons.layers_rounded, text: b),
                 for (final serial in line.serials) LineChip(icon: Icons.tag_rounded, text: serial),
               ],
@@ -197,8 +197,8 @@ class _DeliveryPageState extends ConsumerState<DeliveryPage> {
                             value: verified || delivered,
                             onChanged: skip || delivered ? null : (_) => _ctrl.toggle(line.lineNum),
                           ),
+                          footer: LineLocations(usesFrom: true, from: line.binCode, missing: l.lineScanBin),
                           chips: [
-                            LineChip(icon: Icons.place_outlined, text: line.binCode),
                             for (final b in line.batches) LineChip(icon: Icons.layers_rounded, text: b),
                             for (final serial in line.serials) LineChip(icon: Icons.tag_rounded, text: serial),
                             if (line.pickedQty < line.requiredQty)

@@ -33,16 +33,17 @@ class PickingPage extends ConsumerStatefulWidget {
   ConsumerState<PickingPage> createState() => _PickingPageState();
 }
 
-/// The line's source bin, or every bin it was picked from with its quantity
-/// (plus the bin its next picks come from) when that is more than one.
-List<LineChip> _binChips(PickingState s, PickLine line) {
-  final current = s.bins[line.lineNum]!;
+/// The line's ⊖ source bin, or every bin it was picked from with its
+/// quantity (plus the bin its next picks come from) when that is more than
+/// one. Null while the line has no bin yet.
+String? _binText(PickingState s, PickLine line) {
+  final current = s.bins[line.lineNum] ?? '';
   final picked = s.pickedBins(line.lineNum);
-  if (picked.keys.every((b) => b == current)) return [LineChip(icon: Icons.place_outlined, text: current)];
+  if (picked.keys.every((b) => b == current)) return current.isEmpty ? null : current;
   return [
-    for (final e in picked.entries) LineChip(icon: Icons.place_outlined, text: '${e.key} · ${Fmt.qty(e.value)}'),
-    if (!picked.containsKey(current)) LineChip(icon: Icons.place_outlined, text: current),
-  ];
+    for (final e in picked.entries) '${e.key} · ${Fmt.qty(e.value)}',
+    if (current.isNotEmpty && !picked.containsKey(current)) current,
+  ].join(', ');
 }
 
 /// The batches the line was picked in, with their quantity when more than one.
@@ -123,8 +124,8 @@ class _PickingPageState extends ConsumerState<PickingPage> {
               description: s.items[line.itemCode]?.description ?? '',
               quantity: s.pickedOf(line.lineNum),
               uom: s.items[line.itemCode]?.uom ?? '',
+              footer: LineLocations(usesFrom: true, from: _binText(s, line), missing: l.lineScanBin),
               chips: [
-                ..._binChips(s, line),
                 LineChip(
                   icon: Icons.flag_outlined,
                   text: l.requiredQty(Fmt.qty(line.requiredQty)),
@@ -256,8 +257,8 @@ class _PickingPageState extends ConsumerState<PickingPage> {
                             _enterQty(s, line);
                           },
                           onLongPress: () => _enterQty(s, line),
+                          footer: LineLocations(usesFrom: true, from: _binText(s, line), missing: l.lineScanBin),
                           chips: [
-                            ..._binChips(s, line),
                             ..._batchChips(s, line),
                             if ((s.serials[line.lineNum] ?? const []).isNotEmpty)
                               LineChip(icon: Icons.tag_rounded, text: l.serialsCount(s.serials[line.lineNum]!.length)),

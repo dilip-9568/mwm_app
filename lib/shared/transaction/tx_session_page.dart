@@ -151,7 +151,13 @@ class _TxSessionPageState extends ConsumerState<TxSessionPage> {
               ],
               // Each row's own ⊖ source and ⊕ destination bin, as on the
               // scan list: a document can hold several moves.
-              footer: _LineLocations(kind: widget.kind, from: line.from ?? s.from, to: line.to ?? s.to),
+              footer: LineLocations(
+                usesFrom: widget.kind.usesSource,
+                usesTo: widget.kind.usesTarget,
+                from: (line.from ?? s.from)?.label,
+                to: (line.to ?? s.to)?.label,
+                missing: widget.kind.binLevel ? l.lineScanBin : l.lineScanWarehouse,
+              ),
             ),
         ],
         form: _ReviewForm(kind: widget.kind),
@@ -352,7 +358,13 @@ class _TxLineTile extends StatelessWidget {
                   : p.success,
           onTap: onTap,
           onLongPress: onLongPress,
-          footer: _LineLocations(kind: kind, from: from, to: to),
+          footer: LineLocations(
+            usesFrom: kind.usesSource,
+            usesTo: kind.usesTarget,
+            from: from?.label,
+            to: to?.label,
+            missing: kind.binLevel ? l.lineScanBin : l.lineScanWarehouse,
+          ),
           chips: [
             if (line.batch != null) LineChip(icon: Icons.layers_rounded, text: line.batch!),
             if (missingBatch) LineChip(icon: Icons.layers_rounded, text: l.batchMissing, tone: Tone.danger),
@@ -390,53 +402,6 @@ class _TxLineTile extends StatelessWidget {
                 ),
         ),
       ),
-    );
-  }
-}
-
-/// The row's ⊖ From and ⊕ To bins side by side, as on every legacy scan row
-/// (ScanRowsView: FromLoc / ToLoc). A side the row still needs is shown in
-/// the warning colour (the legacy orange ⚠).
-class _LineLocations extends StatelessWidget {
-  const _LineLocations({required this.kind, required this.from, required this.to});
-  final TxKind kind;
-  final LocationRef? from;
-  final LocationRef? to;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    final l = context.l10n;
-    Widget side(IconData icon, LocationRef? loc) {
-      final color = loc == null ? p.warning : p.textSecondary;
-      return Expanded(
-        child: Row(
-          children: [
-            Icon(icon, size: 14, color: loc == null ? p.warning : p.accent),
-            const SizedBox(width: 4),
-            Flexible(
-              child: Text(
-                loc?.label ?? (kind.binLevel ? l.lineScanBin : l.lineScanWarehouse),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: context.text.labelMedium?.copyWith(
-                  color: color,
-                  fontFamily: loc == null ? null : 'monospace',
-                  fontWeight: loc == null ? FontWeight.w600 : null,
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    return Row(
-      children: [
-        if (kind.usesSource) side(Icons.remove_circle_outline_rounded, from),
-        if (kind.usesSource && kind.usesTarget) const SizedBox(width: AppSpace.sm),
-        if (kind.usesTarget) side(Icons.add_circle_outline_rounded, to),
-      ],
     );
   }
 }

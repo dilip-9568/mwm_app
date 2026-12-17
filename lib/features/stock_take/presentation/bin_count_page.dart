@@ -183,6 +183,7 @@ class _BinCountPageState extends ConsumerState<BinCountPage> {
                               : (line.unexpected || (variance ?? 0) != 0 ? p.warning : p.success),
                           onTap: () => _edit(s, line),
                           onLongPress: counted == null ? null : () => _ctrl.clearCount(line.lineNum),
+                          footer: LineLocations(usesFrom: true, from: line.binCode, missing: l.lineScanBin),
                           chips: [
                             if (line.batch != null) LineChip(icon: Icons.layers_rounded, text: line.batch!),
                             if (line.unexpected) LineChip(icon: Icons.new_releases_outlined, text: l.unexpected, tone: Tone.warning),

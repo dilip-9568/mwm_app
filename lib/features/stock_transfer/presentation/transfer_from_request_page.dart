@@ -97,10 +97,13 @@ class _TransferFromRequestPageState extends ConsumerState<TransferFromRequestPag
                 description: s.items[line.itemCode]?.description ?? '',
                 quantity: s.qtyOf(line.lineNum),
                 uom: s.items[line.itemCode]?.uom ?? '',
-                chips: [
-                  LineChip(icon: Icons.logout_rounded, text: s.sourceBins[line.lineNum] ?? '–'),
-                  LineChip(icon: Icons.login_rounded, text: s.destination.label),
-                ],
+                footer: LineLocations(
+                  usesFrom: true,
+                  usesTo: true,
+                  from: s.sourceBins[line.lineNum],
+                  to: s.destination.label,
+                  missing: l.noStock,
+                ),
               ),
         ],
         returnTo: '/transfer-from-request',
@@ -199,11 +202,20 @@ class _TransferFromRequestPageState extends ConsumerState<TransferFromRequestPag
                         statusColor: complete ? p.success : (now > 0 ? p.warning : null),
                         onTap: () => _ctrl.select(line.lineNum),
                         onLongPress: () => _pickSource(s, line),
-                        chips: [
-                          GestureDetector(
-                            onTap: () => _pickSource(s, line),
-                            child: LineChip(icon: Icons.logout_rounded, text: s.sourceBins[line.lineNum] ?? l.noStock, tone: Tone.accent),
+                        // ⊖ the source bin (tap to choose another), ⊕ the
+                        // destination, as on the legacy scan rows.
+                        footer: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => _pickSource(s, line),
+                          child: LineLocations(
+                            usesFrom: true,
+                            usesTo: true,
+                            from: s.sourceBins[line.lineNum],
+                            to: s.destination.label,
+                            missing: l.noStock,
                           ),
+                        ),
+                        chips: [
                           LineChip(
                             icon: Icons.inventory_2_outlined,
                             text: l.availableShort(Fmt.qty(avail)),

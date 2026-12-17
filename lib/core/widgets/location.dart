@@ -438,3 +438,62 @@ class _BinChip extends StatelessWidget {
     );
   }
 }
+
+/// A line's ⊖ From and ⊕ To bins side by side, as on every legacy scan row
+/// (ScanRowsView: FromLoc / ToLoc), shown on every page that lists lines.
+/// Like the legacy row, the footer is two equal halves: ⊖ always on the
+/// left, ⊕ always on the right, so a page that only receives shows its ⊕
+/// bin on the right with the left half empty. A side still missing shows
+/// [missing] in the warning colour (the legacy orange ⚠).
+class LineLocations extends StatelessWidget {
+  const LineLocations({
+    super.key,
+    this.from,
+    this.to,
+    this.usesFrom = false,
+    this.usesTo = false,
+    required this.missing,
+  });
+
+  final String? from;
+  final String? to;
+  final bool usesFrom;
+  final bool usesTo;
+  final String missing;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    Widget side(IconData icon, String? loc) {
+      final none = loc == null || loc.isEmpty;
+      return Expanded(
+        child: Row(
+          children: [
+            Icon(icon, size: 14, color: none ? p.warning : p.accent),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                none ? missing : loc,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: context.text.labelMedium?.copyWith(
+                  color: none ? p.warning : p.textSecondary,
+                  fontFamily: none ? null : 'monospace',
+                  fontWeight: none ? FontWeight.w600 : null,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Row(
+      children: [
+        usesFrom ? side(Icons.remove_circle_outline_rounded, from) : const Spacer(),
+        const SizedBox(width: AppSpace.sm),
+        usesTo ? side(Icons.add_circle_outline_rounded, to) : const Spacer(),
+      ],
+    );
+  }
+}

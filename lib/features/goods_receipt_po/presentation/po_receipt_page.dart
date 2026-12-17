@@ -22,6 +22,7 @@ import '../../../core/widgets/surfaces.dart';
 import '../../../core/widgets/workflow_scaffold.dart';
 import '../../../shared/models/documents.dart';
 import '../../../shared/models/item.dart';
+import '../../../shared/models/location.dart';
 import '../../../shared/state/session_controller.dart';
 import '../../../shared/validation/validators.dart';
 import '../application/grpo_controller.dart';
@@ -115,6 +116,7 @@ class _PoReceiptPageState extends ConsumerState<PoReceiptPage> {
 
   Widget _tile(GrpoState s, PoLine line) => _PoLineTile(
         line: line,
+        to: s.destinationFor(line),
         item: s.items[line.itemCode],
         draft: s.draftFor(line.lineNum),
         selected: s.selected == line.lineNum,
@@ -216,6 +218,7 @@ class _PoReceiptPageState extends ConsumerState<PoReceiptPage> {
 class _PoLineTile extends StatelessWidget {
   const _PoLineTile({
     required this.line,
+    required this.to,
     required this.item,
     required this.draft,
     required this.selected,
@@ -226,6 +229,9 @@ class _PoLineTile extends StatelessWidget {
   final PoLine line;
   final Item? item;
   final ReceiptLineDraft draft;
+
+  /// Where the line is received: its warehouse's receiving bin.
+  final LocationRef to;
   final bool selected;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
@@ -266,9 +272,16 @@ class _PoLineTile extends StatelessWidget {
           uom: item?.uom ?? '',
           color: complete ? p.success : null,
         ),
-        footer: ThinProgress(
-          value: line.orderedQty == 0 ? 0 : (line.receivedQty + draft.quantity) / line.orderedQty,
-          height: 4,
+        footer: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            LineLocations(usesTo: true, to: to.label, missing: l.lineScanBin),
+            const SizedBox(height: AppSpace.xs),
+            ThinProgress(
+              value: line.orderedQty == 0 ? 0 : (line.receivedQty + draft.quantity) / line.orderedQty,
+              height: 4,
+            ),
+          ],
         ),
       ),
     );
