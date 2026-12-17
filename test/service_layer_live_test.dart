@@ -19,6 +19,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mwm_app/core/scanner/barcode_parser.dart';
+import 'package:mwm_app/core/scanner/scan_notice.dart';
 import 'package:mwm_app/shared/models/documents.dart';
 import 'package:mwm_app/shared/models/item.dart';
 import 'package:mwm_app/shared/models/location.dart';
@@ -122,6 +123,38 @@ void main() {
     note('cost of ${binStock.itemCode} in ${binStock.warehouseCode}: ${cost ?? 'no perpetual inventory'}');
     if (cost != null) expect(cost, greaterThanOrEqualTo(0));
     expect(await inv.warehouseCost('NO-SUCH-ITEM-42', binStock.warehouseCode), anyOf(isNull, 0));
+  }, skip: skip);
+
+  test('NVE table (pallet and box scans)', () async {
+    // Companies without the Hubergroup NVE table have no pallets: the scan
+    // stays unknown instead of failing.
+    final List<Json> rows;
+    try {
+      rows = await session.client.getAll(SlInventoryRepository.nveTable, query: {r'$top': '1'});
+    } on SapException catch (e) {
+      note('$companyDb has no NVE table: ${e.message}');
+      expect((await inv.resolve('00140428710240035469', parser)).target, ScanTarget.unknown);
+      return;
+    }
+    if (rows.isEmpty) return note('$companyDb: NVE table is empty');
+    final row = rows.first;
+    note('NVE row: $row');
+    for (final code in {row['U_VPS_PARENT'], row['U_VPS_CHILD']}.whereType<String>()) {
+      final res = await inv.resolve(code, parser);
+      expect(res.target, ScanTarget.pallet, reason: code);
+      expect(res.pallet!.lines, isNotEmpty);
+      expect(res.contents.map((c) => c.code), contains(row['U_VPS_ITEMCODE']));
+    }
+    // Some rows hold the SSCC without its `00`; the scan (with it) finds them.
+    final bare = await session.client.getAll(SlInventoryRepository.nveTable,
+        query: {r'$filter': "startswith(U_VPS_CHILD,'14')", r'$top': '1'});
+    if (bare.firstOrNull?['U_VPS_CHILD'] case final String child when child.length == 18) {
+      final res = await inv.resolve('00$child', parser);
+      expect(res.target, ScanTarget.pallet, reason: '00$child');
+      expect(res.pallet!.isPallet, isFalse);
+    }
+    // A label whose NVE SAP does not list says so.
+    expect((await inv.resolve('00140428710240035469', parser)).unknownNotice, NoticeCode.nveNotFound);
   }, skip: skip);
 
   test('document lists', () async {

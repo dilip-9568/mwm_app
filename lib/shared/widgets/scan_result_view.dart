@@ -39,8 +39,12 @@ String gs1AiName(AppLocalizations l, String ai) {
   };
 }
 
-String formatSscc(String s) =>
-    s.length == 18 ? '${s[0]} ${s.substring(1, 8)} ${s.substring(8, 17)} ${s[17]}' : s;
+/// SSCC in groups; a 20-character NVE (with its `00`) as `00` + SSCC.
+String formatSscc(String s) => switch (s.length) {
+      18 => '${s[0]} ${s.substring(1, 8)} ${s.substring(8, 17)} ${s[17]}',
+      20 when s.startsWith('00') => '00 ${formatSscc(s.substring(2))}',
+      _ => s,
+    };
 
 /// Full breakdown of a resolved scan. Used by Barcode Information and by
 /// the information-only scan mode in every workflow.
@@ -263,19 +267,14 @@ class _PalletCard extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(l.palletNve, style: context.text.labelSmall),
+                    Text(pallet.isPallet ? l.palletNve : l.boxNve, style: context.text.labelSmall),
                     Text(formatSscc(pallet.sscc), style: context.text.titleMedium?.copyWith(fontFamily: 'monospace')),
                   ],
                 ),
               ),
             ],
           ),
-          const SizedBox(height: AppSpace.xs),
-          KeyValueRow(label: l.location, value: pallet.binCode, mono: true),
-          KeyValueRow(label: l.origin, value: pallet.origin),
-          KeyValueRow(label: l.packedOn, value: Fmt.date(pallet.packedOn)),
-          if (pallet.weightKg != null) KeyValueRow(label: l.grossWeight, value: '${Fmt.qty(pallet.weightKg!)} kg'),
-          const SizedBox(height: AppSpace.xs),
+          const SizedBox(height: AppSpace.sm),
           Text(l.palletContents(pallet.lines.length).toUpperCase(), style: context.text.labelSmall),
           const SizedBox(height: AppSpace.xs),
           for (final line in pallet.lines)
@@ -284,7 +283,12 @@ class _PalletCard extends ConsumerWidget {
               child: ItemLineTile(
                 code: line.itemCode,
                 description: catalog[line.itemCode]?.description ?? '',
-                chips: [if (line.batch != null) LineChip(icon: Icons.layers_rounded, text: line.batch!)],
+                chips: [
+                  if (line.box != null && line.box != pallet.sscc) LineChip(icon: Icons.inventory_2_outlined, text: line.box!),
+                  if (line.batch != null) LineChip(icon: Icons.layers_rounded, text: line.batch!),
+                  if (line.serial != null) LineChip(icon: Icons.tag_rounded, text: line.serial!),
+                  if (line.expiry != null) LineChip(icon: Icons.event_outlined, text: Fmt.date(line.expiry!)),
+                ],
                 trailing: Text(
                   '${Fmt.qty(line.quantity)} ${catalog[line.itemCode]?.uom ?? ''}',
                   style: context.text.titleSmall?.copyWith(fontFeatures: AppTheme.tabular),

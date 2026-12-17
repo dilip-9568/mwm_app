@@ -155,6 +155,9 @@ class BarcodeParser {
   /// Variable-length AIs (max value length), terminated by GS or end of data.
   static const Map<String, int> _variable = {
     '10': 20, '21': 20, '22': 20, '30': 8, '37': 8, '90': 30, '91': 90, '92': 90, //
+    // Company-internal AIs; Hubergroup tin labels start with 93 (legacy
+    // GS1Decoder: "SAP_Organization", e.g. `930003`).
+    '93': 90, '94': 90, '95': 90, '96': 90, '97': 90, '98': 90, '99': 90, //
     '240': 30, '241': 30, '250': 30, '251': 30, '400': 30, '401': 30, '403': 30,
   };
 
@@ -269,7 +272,17 @@ class BarcodeParser {
         continue;
       }
       final ai = _aiAt(s, pos);
-      if (ai == null) return null;
+      if (ai == null) {
+        // As the legacy GS1Decoder: data before the first separator that
+        // starts with no known AI is skipped; an unknown AI later ends the
+        // label, keeping what was read before it.
+        final gsAt = s.indexOf(gs, pos);
+        if (out.isEmpty && pos == 0 && gsAt > 0) {
+          pos = gsAt + 1;
+          continue;
+        }
+        return out.isEmpty ? null : out;
+      }
       pos += ai.length;
       final fixed = _fixedLength(ai);
       if (fixed != null) {

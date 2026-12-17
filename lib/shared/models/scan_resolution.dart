@@ -21,7 +21,21 @@ class ScanResolution {
     this.serialRecord,
     this.defaultBin,
     this.inactiveBin = false,
-  });
+    this.contents = const [],
+  }) : palletLine = null;
+
+  /// One row of a scanned pallet, read as a scan of its item (legacy
+  /// `AddScanRow(NveRaw)`): batch or serial and quantity come from the
+  /// NVE table. An item code SAP does not know resolves to [ScanTarget.unknown].
+  const ScanResolution.palletLine({required this.parsed, required this.item, required PalletLine this.palletLine})
+      : target = item == null ? ScanTarget.unknown : ScanTarget.item,
+        bin = null,
+        warehouse = null,
+        pallet = null,
+        serialRecord = null,
+        defaultBin = null,
+        inactiveBin = false,
+        contents = const [];
 
   final ParsedBarcode parsed;
   final ScanTarget target;
@@ -39,8 +53,28 @@ class ScanResolution {
   /// An unknown scan that is a bin code which is inactive in SAP.
   final bool inactiveBin;
 
-  /// Notice for a scan that resolved to nothing usable.
-  NoticeCode get unknownNotice => inactiveBin ? NoticeCode.binInactive : NoticeCode.unknownBarcode;
+  /// For a pallet scan: one item scan per row of the NVE table, which every
+  /// workflow handles as if each had been scanned on its own.
+  final List<ScanResolution> contents;
+
+  /// The NVE table row this item scan stands for.
+  final PalletLine? palletLine;
+
+  /// Notice for a scan that resolved to nothing usable, as on the legacy
+  /// terminal: an SSCC is an NVE missing from SAP's NVE table, a GS1 label
+  /// names an item SAP lacks ("ItemNotFoundInB1"). Said with [unknownArgs].
+  NoticeCode get unknownNotice => inactiveBin
+      ? NoticeCode.binInactive
+      : parsed.format == BarcodeFormat.sscc
+          ? NoticeCode.nveNotFound
+          : _labelItem != null
+              ? NoticeCode.itemNotInSap
+              : NoticeCode.unknownBarcode;
+
+  Map<String, String> get unknownArgs => {'code': _labelItem ?? code};
+
+  /// The item a GS1 label names: AI 240 + container, else its GTIN.
+  String? get _labelItem => parsed.format == BarcodeFormat.gs1 ? parsed.itemCode ?? parsed.gtin : null;
 
   /// Legacy rule on scan pages: a warehouse code stands for its default bin.
   /// Other scans, and warehouses without one, are returned unchanged.
@@ -52,9 +86,9 @@ class ScanResolution {
   /// the scan cannot stand for a bin location.
   bool get lacksDefaultBin => target == ScanTarget.warehouse && defaultBin == null && (warehouse?.binManaged ?? false);
 
-  String? get batch => parsed.batch;
-  String? get serial => parsed.serial ?? serialRecord?.serial;
-  double? get quantity => parsed.quantity;
-  DateTime? get expiry => parsed.expiry;
-  String get code => parsed.normalized;
+  String? get batch => palletLine == null ? parsed.batch : palletLine!.batch;
+  String? get serial => palletLine == null ? parsed.serial ?? serialRecord?.serial : palletLine!.serial;
+  double? get quantity => palletLine?.quantity ?? parsed.quantity;
+  DateTime? get expiry => palletLine == null ? parsed.expiry : palletLine!.expiry;
+  String get code => palletLine?.itemCode ?? parsed.normalized;
 }

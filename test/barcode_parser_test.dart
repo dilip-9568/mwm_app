@@ -90,6 +90,35 @@ void main() {
       expect(r.sscc, '340123450000000017');
     });
 
+    test('Hubergroup tin DataMatrix starting with AI 93, as the phone camera reads it', () {
+      // 25 kg tin of 43HIT9921 (photo 2026-12-17): 93 org, 240 item, 91
+      // container, 10 batch, 3101 net weight, 11 production date.
+      final r = parser.parse('930003\u001D24043HIT9921\u001D910312\u001D1076212178\u001D310100025011170424');
+      expect(r.format, BarcodeFormat.gs1);
+      expect(r.itemCode, '43HIT9921-0312');
+      expect(r.batch, '76212178');
+      expect(r.quantity, closeTo(25.0, 0.0001));
+      expect(r.productionDate, DateTime(2017, 4, 24));
+    });
+
+    test('an unknown AI before the first separator is skipped, one later ends the label', () {
+      final lead = parser.parse('ZZ0003\u001D24041UGB5000M-0132\u001D1012345');
+      expect(lead.itemCode, '41UGB5000M-0132');
+      expect(lead.batch, '12345');
+
+      final tail = parser.parse('24041UGB5000M-0132\u001D1012345\u001D8888X');
+      expect(tail.itemCode, '41UGB5000M-0132');
+      expect(tail.batch, '12345');
+    });
+
+    test('Hubergroup box label NVE (20 digits, AI 00 without symbology id)', () {
+      // 1D code on a 25 kg tin of 43HIT9921, read as printed.
+      final r = parser.parse('00140428710240035469');
+      expect(r.format, BarcodeFormat.sscc);
+      expect(r.sscc, '140428710240035469');
+      expect(r.checkDigitValid, isTrue);
+    });
+
     test('net weight with implied decimals', () {
       final r = parser.parse('01040123450000543103012500');
       expect(r.quantity, closeTo(12.5, 0.0001));

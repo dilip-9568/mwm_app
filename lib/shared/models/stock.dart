@@ -39,35 +39,33 @@ class StockRecord {
       itemCode == item && binCode == bin && this.batch == batch && this.serial == serial;
 }
 
+/// One row of the NVE table (`@VPS_CIT_EWM_NVE`): an item, its batch or
+/// serial and quantity, packed in box [box] (SP code) of the scanned unit.
 @immutable
 class PalletLine {
-  const PalletLine({required this.itemCode, required this.quantity, this.batch, this.serial});
+  const PalletLine({required this.itemCode, required this.quantity, this.box, this.batch, this.serial, this.expiry});
   final String itemCode;
   final double quantity;
+  final String? box;
   final String? batch;
   final String? serial;
+  final DateTime? expiry;
 }
 
-/// A logistic unit identified by an SSCC (NVE in German logistics).
+/// A logistic unit identified by its NVE/SSCC, as the NVE table lists it:
+/// a pallet (TP code, the table's parent) or a box (SP code, its child).
+/// Hubergroup's ECC fills the table on dispatch; it holds no location.
 @immutable
 class Pallet {
-  const Pallet({
-    required this.sscc,
-    required this.warehouseCode,
-    required this.binCode,
-    required this.lines,
-    required this.packedOn,
-    required this.origin,
-    this.weightKg,
-  });
+  const Pallet({required this.sscc, required this.lines, this.isPallet = true});
 
+  /// The 20-character code with its `00` application identifier, as stored.
   final String sscc;
-  final String warehouseCode;
-  final String binCode;
   final List<PalletLine> lines;
-  final DateTime packedOn;
-  final String origin;
-  final double? weightKg;
+
+  /// Found as a parent. The extension digit does not tell: SBODEMO's
+  /// pallets start `003…` as well as `004…`.
+  final bool isPallet;
 }
 
 /// Aggregated stock figures for an item.

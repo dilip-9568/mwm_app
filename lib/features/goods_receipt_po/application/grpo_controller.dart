@@ -13,6 +13,7 @@ import '../../../shared/repositories/providers.dart';
 import '../../../shared/state/data_providers.dart';
 import '../../../shared/state/session_controller.dart';
 import '../../../shared/state/settings_controller.dart';
+import '../../../shared/transaction/pallet_scan.dart';
 import '../../../shared/validation/validators.dart';
 
 final openPurchaseOrdersProvider = FutureProvider.autoDispose<List<PurchaseOrder>>((ref) {
@@ -169,9 +170,9 @@ class GrpoController extends AsyncNotifier<GrpoState> {
       case ScanTarget.serial:
         return _say(ScanTone.error, NoticeCode.duplicateSerial, {'serial': res.serial ?? res.code});
       case ScanTarget.pallet:
-        return _receivePallet(res);
+        return await _receivePallet(res);
       case ScanTarget.unknown:
-        return _say(ScanTone.error, res.unknownNotice, {'code': res.code});
+        return _say(ScanTone.error, res.unknownNotice, res.unknownArgs);
     }
   }
 
@@ -233,26 +234,24 @@ class GrpoController extends AsyncNotifier<GrpoState> {
     return _say(ScanTone.success, NoticeCode.qtyIncreased, {'item': item.code, 'qty': Fmt.qty(now)});
   }
 
-  ScanTone _receivePallet(ScanResolution res) {
+  /// Each NVE row is received as a scan of its item, into the receiving
+  /// bin of its PO line (legacy: template rows matched per NVE row).
+  Future<ScanTone> _receivePallet(ScanResolution res) async {
     final pallet = res.pallet!;
     if (_s.scannedCodes.contains(pallet.sscc)) {
       return _say(ScanTone.warning, NoticeCode.duplicateBarcode, {'code': pallet.sscc});
     }
-    var applied = 0;
-    for (final pl in pallet.lines) {
-      final line = _s.po.lines.where((l) => l.itemCode == pl.itemCode).firstOrNull;
-      if (line == null) continue;
-      final d = _s.draftFor(line.lineNum);
-      final room = line.openQty - d.quantity;
-      if (room <= 0) continue;
-      final qty = pl.quantity > room ? room : pl.quantity;
-      final isBatch = _s.items[pl.itemCode]?.isBatch ?? false;
-      _setDraft(line.lineNum, d.copyWith(quantity: d.quantity + qty, batch: isBatch ? pl.batch ?? d.batch : null));
-      applied++;
-    }
-    if (applied == 0) return _say(ScanTone.error, NoticeCode.itemNotOnDocument, {'item': pallet.sscc});
-    _emit(_s.copyWith(scannedCodes: {..._s.scannedCodes, pallet.sscc}));
-    return _say(ScanTone.success, NoticeCode.palletAdded, {'sscc': pallet.sscc, 'lines': '$applied'});
+    final before = _s;
+    final tone = await scanPalletContents(
+      res,
+      scanLine: _receiveItem,
+      notice: () => _s.notice,
+      rollback: (keep) => _emit(before.copyWith(notice: keep)),
+      say: _say,
+      mounted: () => ref.mounted,
+    );
+    if (tone != ScanTone.error && ref.mounted) _emit(_s.copyWith(scannedCodes: {..._s.scannedCodes, pallet.sscc}));
+    return tone;
   }
 
   void select(int lineNum) => _emit(_s.copyWith(

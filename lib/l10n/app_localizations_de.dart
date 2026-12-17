@@ -731,7 +731,22 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String noticePalletAdded(String sscc, String lines) {
-    return 'Palette $sscc: $lines Zeilen hinzugefügt';
+    return 'NVE $sscc: $lines Zeilen hinzugefügt';
+  }
+
+  @override
+  String noticePalletItemUnknown(String sscc, String item) {
+    return 'NVE $sscc nicht übernommen – Artikel $item ist nicht in SAP';
+  }
+
+  @override
+  String noticeNveNotFound(String code) {
+    return 'NVE $code ist nicht in der SAP-NVE-Tabelle';
+  }
+
+  @override
+  String noticeItemNotInSap(String code) {
+    return 'Artikel $code nicht in SAP gefunden';
   }
 
   @override
@@ -1138,9 +1153,6 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get warehouse => 'Lager';
-
-  @override
-  String get location => 'Lagerort';
 
   @override
   String get uom => 'Einheit';
@@ -1775,13 +1787,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get palletNve => 'Palette NVE / SSCC';
 
   @override
-  String get origin => 'Herkunft';
-
-  @override
-  String get packedOn => 'Gepackt am';
-
-  @override
-  String get grossWeight => 'Bruttogewicht';
+  String get boxNve => 'Karton NVE / SSCC';
 
   @override
   String palletContents(int count) {

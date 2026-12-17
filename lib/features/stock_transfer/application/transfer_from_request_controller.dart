@@ -15,6 +15,7 @@ import '../../../shared/repositories/providers.dart';
 import '../../../shared/state/data_providers.dart';
 import '../../../shared/state/session_controller.dart';
 import '../../../shared/state/settings_controller.dart';
+import '../../../shared/transaction/pallet_scan.dart';
 import '../../../shared/validation/validators.dart';
 
 final openTransferRequestsProvider = FutureProvider.autoDispose<List<TransferRequest>>((ref) async {
@@ -80,6 +81,7 @@ class TransferFromRequestController extends AsyncNotifier<TfrState> {
 
   @override
   Future<TfrState> build() async {
+    _pallets.clear();
     final repo = ref.read(inventoryRepositoryProvider);
     final req = await ref.read(transferRequestRepositoryProvider).request(docEntry);
     final items = await ref.read(itemCatalogProvider.future);
@@ -148,12 +150,32 @@ class TransferFromRequestController extends AsyncNotifier<TfrState> {
       case ScanTarget.item:
       case ScanTarget.serial:
         return _scanItem(res);
-      case ScanTarget.warehouse:
       case ScanTarget.pallet:
+        return _scanPallet(res);
+      case ScanTarget.warehouse:
         return _say(ScanTone.error, NoticeCode.itemNotOnDocument, {'item': res.code});
       case ScanTarget.unknown:
-        return _say(ScanTone.error, res.unknownNotice, {'code': res.code});
+        return _say(ScanTone.error, res.unknownNotice, res.unknownArgs);
     }
+  }
+
+  /// NVEs taken in on this screen (legacy `_allreadyScannedNves`).
+  final _pallets = <String>{};
+
+  Future<ScanTone> _scanPallet(ScanResolution res) async {
+    final sscc = res.pallet!.sscc;
+    if (_pallets.contains(sscc)) return _say(ScanTone.warning, NoticeCode.duplicateBarcode, {'code': sscc});
+    final before = _s;
+    final tone = await scanPalletContents(
+      res,
+      scanLine: (line) async => _scanItem(line),
+      notice: () => _s.notice,
+      rollback: (keep) => _emit(before.copyWith(notice: keep)),
+      say: _say,
+      mounted: () => ref.mounted,
+    );
+    if (tone != ScanTone.error) _pallets.add(sscc);
+    return tone;
   }
 
   ScanTone _scanItem(ScanResolution res) {
@@ -205,7 +227,10 @@ class TransferFromRequestController extends AsyncNotifier<TfrState> {
   void toggleLock() => _emit(_s.copyWith(destinationLocked: !_s.destinationLocked));
 
   /// "Remove all": resets every transfer quantity to zero.
-  void clearAll() => _emit(_s.copyWith(qty: const {}, notice: ScanNotice(ScanTone.info, NoticeCode.listCleared)));
+  void clearAll() {
+    _pallets.clear();
+    _emit(_s.copyWith(qty: const {}, notice: ScanNotice(ScanTone.info, NoticeCode.listCleared)));
+  }
 
   void fillAll() {
     final q = <int, double>{};

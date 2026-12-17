@@ -10,6 +10,7 @@ import '../../../shared/repositories/providers.dart';
 import '../../../shared/state/data_providers.dart';
 import '../../../shared/state/session_controller.dart';
 import '../../../shared/state/settings_controller.dart';
+import '../../../shared/transaction/pallet_scan.dart';
 import '../../../shared/validation/validators.dart';
 
 final deliverablePickListsProvider = FutureProvider.autoDispose<List<PickList>>((ref) {
@@ -51,6 +52,7 @@ class DeliveryController extends AsyncNotifier<DeliveryState> {
 
   @override
   Future<DeliveryState> build() async {
+    _pallets.clear();
     final pl = await ref.read(pickListRepositoryProvider).pickList(absEntry);
     final items = await ref.read(itemCatalogProvider.future);
     return DeliveryState(pickList: pl, items: items, notice: ScanNotice(ScanTone.info, NoticeCode.ready));
@@ -67,9 +69,33 @@ class DeliveryController extends AsyncNotifier<DeliveryState> {
   Future<ScanTone> handleScan(String raw) async {
     final res = await ref.read(inventoryRepositoryProvider).resolve(raw, ref.read(barcodeParserProvider));
     if (!ref.mounted) return ScanTone.error;
-    if (res.target == ScanTarget.unknown) return _say(ScanTone.error, res.unknownNotice, {'code': res.code});
+    if (res.target == ScanTarget.unknown) return _say(ScanTone.error, res.unknownNotice, res.unknownArgs);
+    if (res.target == ScanTarget.pallet) return _scanPallet(res);
     if (res.item == null) return _say(ScanTone.error, NoticeCode.itemNotOnDocument, {'item': res.code});
+    return _verify(res);
+  }
 
+  /// NVEs taken in on this screen (legacy `_allreadyScannedNves`).
+  final _pallets = <String>{};
+
+  Future<ScanTone> _scanPallet(ScanResolution res) async {
+    final sscc = res.pallet!.sscc;
+    if (_pallets.contains(sscc)) return _say(ScanTone.warning, NoticeCode.duplicateBarcode, {'code': sscc});
+    final before = _s;
+    final tone = await scanPalletContents(
+      res,
+      scanLine: (line) async => _verify(line),
+      notice: () => _s.notice,
+      rollback: (keep) => _emit(before.copyWith(notice: keep)),
+      say: _say,
+      mounted: () => ref.mounted,
+    );
+    if (tone != ScanTone.error) _pallets.add(sscc);
+    return tone;
+  }
+
+  /// An item scan: verifies the next unverified line of its item.
+  ScanTone _verify(ScanResolution res) {
     final item = res.item!;
     final lines = _s.deliverLines.where((l) => l.itemCode == item.code).toList();
     if (lines.isEmpty) return _say(ScanTone.error, NoticeCode.itemNotOnDocument, {'item': item.code});
@@ -97,8 +123,10 @@ class DeliveryController extends AsyncNotifier<DeliveryState> {
   void verifyAll() => _emit(_s.copyWith(verified: {for (final l in _s.deliverLines) l.lineNum}));
 
   /// "Remove all": un-checks every verified line.
-  void unverifyAll() =>
-      _emit(_s.copyWith(verified: const {}, clearSelection: true, notice: ScanNotice(ScanTone.info, NoticeCode.listCleared)));
+  void unverifyAll() {
+    _pallets.clear();
+    _emit(_s.copyWith(verified: const {}, clearSelection: true, notice: ScanNotice(ScanTone.info, NoticeCode.listCleared)));
+  }
 
   /// "Remove selected row": un-checks the selected line.
   void unverify(int lineNum) {

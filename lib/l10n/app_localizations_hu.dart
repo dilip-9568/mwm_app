@@ -712,7 +712,22 @@ class AppLocalizationsHu extends AppLocalizations {
 
   @override
   String noticePalletAdded(String sscc, String lines) {
-    return '$sscc raklap: $lines sor hozzáadva';
+    return '$sscc NVE: $lines sor hozzáadva';
+  }
+
+  @override
+  String noticePalletItemUnknown(String sscc, String item) {
+    return '$sscc NVE nincs hozzáadva – a(z) $item cikk nincs az SAP-ban';
+  }
+
+  @override
+  String noticeNveNotFound(String code) {
+    return 'A(z) $code NVE nincs az SAP NVE-táblában';
+  }
+
+  @override
+  String noticeItemNotInSap(String code) {
+    return 'A(z) $code cikk nem található az SAP-ban';
   }
 
   @override
@@ -1107,9 +1122,6 @@ class AppLocalizationsHu extends AppLocalizations {
 
   @override
   String get warehouse => 'Raktár';
-
-  @override
-  String get location => 'Hely';
 
   @override
   String get uom => 'Egység';
@@ -1720,13 +1732,7 @@ class AppLocalizationsHu extends AppLocalizations {
   String get palletNve => 'Raklap NVE / SSCC';
 
   @override
-  String get origin => 'Származás';
-
-  @override
-  String get packedOn => 'Csomagolva';
-
-  @override
-  String get grossWeight => 'Bruttó tömeg';
+  String get boxNve => 'Doboz NVE / SSCC';
 
   @override
   String palletContents(int count) {

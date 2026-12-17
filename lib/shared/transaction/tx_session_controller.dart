@@ -12,6 +12,7 @@ import '../state/data_providers.dart';
 import '../state/session_controller.dart';
 import '../state/settings_controller.dart';
 import '../validation/validators.dart';
+import 'pallet_scan.dart';
 
 @immutable
 class TxSessionState {
@@ -213,7 +214,7 @@ class TxSessionController extends Notifier<TxSessionState> {
           kind.binLevel ? LocationRef(res.bin!.warehouseCode, res.bin!.code) : LocationRef(res.bin!.warehouseCode)),
       ScanTarget.item || ScanTarget.serial => await _scanItem(res),
       ScanTarget.pallet => await _scanPallet(res),
-      ScanTarget.unknown => _say(ScanTone.error, res.unknownNotice, {'code': res.code}),
+      ScanTarget.unknown => _say(ScanTone.error, res.unknownNotice, res.unknownArgs),
     };
   }
 
@@ -438,32 +439,31 @@ class TxSessionController extends Notifier<TxSessionState> {
     return _say(ScanTone.success, NoticeCode.itemAdded, {'item': item.code});
   }
 
+  /// The NVE table holds no location, so the pallet's rows go to the
+  /// locked bin, as on the legacy terminal (which kept an NVE row until a
+  /// bin was scanned): on bin-level pages the ⊖ bin (⊕ on receipts) is
+  /// scanned first. A Transfer Request uses its header warehouses.
   Future<ScanTone> _scanPallet(ScanResolution res) async {
     final pallet = res.pallet!;
     if (state.scannedCodes.contains(pallet.sscc)) {
       return _say(ScanTone.warning, NoticeCode.duplicateBarcode, {'code': pallet.sscc});
     }
-    if (kind.usesSource) {
-      final palletLoc = kind.binLevel ? LocationRef(pallet.warehouseCode, pallet.binCode) : LocationRef(pallet.warehouseCode);
-      if (state.from == null && !state.fromLocked) {
-        state = state.copyWith(from: palletLoc, fromLocked: true);
-      } else if (state.from != palletLoc && state.from?.label != pallet.warehouseCode) {
-        return _say(ScanTone.error, NoticeCode.wrongBin, {'expected': palletLoc.label});
-      }
-    } else if (state.to == null) {
-      return _say(ScanTone.warning, NoticeCode.scanTargetFirst);
+    if (kind.binLevel) {
+      final source = kind.usesSource;
+      final locked = source ? state.fromLocked && state.from != null : state.toLocked && state.to != null;
+      if (!locked) return _say(ScanTone.error, source ? NoticeCode.scanSourceFirst : NoticeCode.scanTargetFirst);
     }
-    final catalog = await ref.read(itemCatalogProvider.future);
-    if (!ref.mounted) return ScanTone.error;
-    for (final pl in pallet.lines) {
-      final item = catalog[pl.itemCode];
-      if (item == null) continue;
-      _addOrMerge(item, pl.quantity,
-          from: _rowFrom, to: _rowTo, batch: kind == TxKind.transferRequest || !item.isBatch ? null : pl.batch);
-    }
-    state = state.copyWith(scannedCodes: {...state.scannedCodes, pallet.sscc});
-    await _refreshAvailability();
-    return _say(ScanTone.success, NoticeCode.palletAdded, {'sscc': pallet.sscc, 'lines': '${pallet.lines.length}'});
+    final before = state;
+    final tone = await scanPalletContents(
+      res,
+      scanLine: _scanItem,
+      notice: () => state.notice,
+      rollback: (keep) => state = before.copyWith(notice: keep),
+      say: _say,
+      mounted: () => ref.mounted,
+    );
+    if (tone != ScanTone.error && ref.mounted) state = state.copyWith(scannedCodes: {...state.scannedCodes, pallet.sscc});
+    return tone;
   }
 
   ScanTone _addOrMerge(Item item, double qty, {LocationRef? from, LocationRef? to, String? batch, DateTime? expiry}) {

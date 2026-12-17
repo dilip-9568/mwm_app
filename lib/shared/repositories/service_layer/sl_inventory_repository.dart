@@ -76,8 +76,8 @@ class SlInventoryRepository implements InventoryRepository {
         final item = md.itemByGtin(parsed.normalized);
         return ScanResolution(parsed: parsed, target: item == null ? ScanTarget.unknown : ScanTarget.item, item: item);
       case BarcodeFormat.sscc:
-        // Pallets (NVE table) are not connected yet.
-        return ScanResolution(parsed: parsed, target: ScanTarget.unknown);
+        return await _palletFromNve(md, parsed, '00${parsed.sscc}') ??
+            ScanResolution(parsed: parsed, target: ScanTarget.unknown);
       case BarcodeFormat.gs1:
         final gtin = parsed.gtin;
         final ident = parsed.itemCode;
@@ -127,8 +127,84 @@ class SlInventoryRepository implements InventoryRepository {
             serialRecord: await _serialRecord(code, itemCode),
           );
         }
+        // Hubergroup's own NVE structures may carry letters (`004HU1329…`,
+        // NVE table spec v2.1), so they are not read as GS1.
+        if (_nveLike.hasMatch(code)) {
+          final pallet = await _palletFromNve(md, parsed, code.toUpperCase());
+          if (pallet != null) return pallet;
+        }
         return ScanResolution(parsed: parsed, target: ScanTarget.unknown);
     }
+  }
+
+  static final _nveLike = RegExp(r'^00[0-9A-Za-z]{18}$');
+
+  /// Pallet (TP) or box (SP) [code] from the NVE user table
+  /// `@VPS_CIT_EWM_NVE` (legacy CIT_EWS `GetNves` + `ScannerBase.GetNveCode`):
+  /// the rows whose parent is [code], else those whose child is. Null when
+  /// the table lists neither, or the company has no such table.
+  ///
+  /// [code] has its AI `00` (20 characters), as most rows store it; some
+  /// rows (about 4 % in SBODEMO, 2026-12-17) hold the bare 18-digit SSCC,
+  /// so both forms are looked up.
+  Future<ScanResolution?> _palletFromNve(SlMasterData md, ParsedBarcode parsed, String code) async {
+    final forms = {code, if (code.length == 20 && code.startsWith('00')) code.substring(2)};
+    final List<Json> rows;
+    try {
+      final filter = [
+        for (final f in forms) ...["U_VPS_PARENT eq '${f.replaceAll("'", "''")}'", "U_VPS_CHILD eq '${f.replaceAll("'", "''")}'"],
+      ].join(' or ');
+      rows = await _sl.getAll(nveTable, query: {r'$filter': filter});
+    } on SapException catch (e) {
+      if (e.unreachable) rethrow;
+      return null;
+    }
+    String? text(Object? v) => v == null || '$v'.trim().isEmpty ? null : '$v'.trim();
+    final asPallet = rows.where((r) => forms.contains(text(r['U_VPS_PARENT']))).toList();
+    final hit = asPallet.isNotEmpty ? asPallet : rows.where((r) => forms.contains(text(r['U_VPS_CHILD']))).toList();
+    if (hit.isEmpty) return null;
+    final contents = <ScanResolution>[];
+    final lines = <PalletLine>[];
+    for (final r in hit) {
+      final itemCode = text(r['U_VPS_ITEMCODE']) ?? '';
+      final item = md.items[itemCode] ?? md.items[itemCode.toUpperCase()];
+      // One column holds the batch or the serial, by the item's management.
+      final bos = text(r['U_VPS_BOS']);
+      final serial = item?.isSerial ?? false;
+      final line = PalletLine(
+        itemCode: item?.code ?? itemCode,
+        quantity: _nveQty(r['U_VPS_QTY']),
+        box: text(r['U_VPS_CHILD']),
+        batch: serial ? null : bos,
+        serial: serial ? bos : null,
+        expiry: _nveExpiry(r),
+      );
+      lines.add(line);
+      contents.add(ScanResolution.palletLine(parsed: parsed, item: item, palletLine: line));
+    }
+    return ScanResolution(
+      parsed: parsed,
+      target: ScanTarget.pallet,
+      pallet: Pallet(sscc: code, lines: lines, isPallet: asPallet.isNotEmpty),
+      contents: contents,
+    );
+  }
+
+  /// Service Layer entity set of the NVE user table.
+  static const nveTable = 'U_VPS_CIT_EWM_NVE';
+
+  static double _nveQty(Object? v) =>
+      v is num ? v.toDouble() : double.tryParse('${v ?? ''}'.trim().replaceAll(',', '.')) ?? 0;
+
+  /// The expiry column ("Expiration date" in the spec) is `U_ExpDate` in
+  /// SBODEMO; any `U_…EXP…` column is taken.
+  static DateTime? _nveExpiry(Json row) {
+    for (final e in row.entries) {
+      if (e.key.startsWith('U_') && e.key.toUpperCase().contains('EXP') && e.value != null) {
+        return DateTime.tryParse('${e.value}');
+      }
+    }
+    return null;
   }
 
   /// Looks [code] up in SAP when the bins loaded at sign-in lack it: it

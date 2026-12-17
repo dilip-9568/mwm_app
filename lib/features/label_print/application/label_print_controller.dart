@@ -141,7 +141,7 @@ class LabelPrintController extends Notifier<LabelPrintState> {
       final unknown = res.target == ScanTarget.unknown;
       state = state.copyWith(
         notice: unknown
-            ? ScanNotice(ScanTone.error, res.unknownNotice, {'code': res.code})
+            ? ScanNotice(ScanTone.error, res.unknownNotice, res.unknownArgs)
             : ScanNotice(ScanTone.warning, NoticeCode.scanItemLabel),
       );
       return unknown ? ScanTone.error : ScanTone.warning;

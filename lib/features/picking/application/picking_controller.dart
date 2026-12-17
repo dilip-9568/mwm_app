@@ -15,6 +15,7 @@ import '../../../shared/repositories/providers.dart';
 import '../../../shared/state/data_providers.dart';
 import '../../../shared/state/session_controller.dart';
 import '../../../shared/state/settings_controller.dart';
+import '../../../shared/transaction/pallet_scan.dart';
 import '../../../shared/validation/validators.dart';
 
 final openPickListsProvider = FutureProvider.autoDispose<List<PickList>>((ref) {
@@ -195,6 +196,7 @@ class PickingController extends AsyncNotifier<PickingState> {
   Future<PickingState> build() async {
     _stock.clear();
     _batchesInSap.clear();
+    _pallets.clear();
     final pl = await ref.read(pickListRepositoryProvider).pickList(absEntry);
     final items = await ref.read(itemCatalogProvider.future);
     return PickingState(
@@ -307,12 +309,32 @@ class PickingController extends AsyncNotifier<PickingState> {
       case ScanTarget.item:
       case ScanTarget.serial:
         return _pickItem(res);
-      case ScanTarget.warehouse:
       case ScanTarget.pallet:
+        return _scanPallet(res);
+      case ScanTarget.warehouse:
         return _say(ScanTone.error, NoticeCode.wrongBin, {'expected': current == null ? '-' : binOf(current.lineNum)});
       case ScanTarget.unknown:
-        return _say(ScanTone.error, res.unknownNotice, {'code': res.code});
+        return _say(ScanTone.error, res.unknownNotice, res.unknownArgs);
     }
+  }
+
+  /// NVEs taken in on this screen (legacy `_allreadyScannedNves`).
+  final _pallets = <String>{};
+
+  Future<ScanTone> _scanPallet(ScanResolution res) async {
+    final sscc = res.pallet!.sscc;
+    if (_pallets.contains(sscc)) return _say(ScanTone.warning, NoticeCode.duplicateBarcode, {'code': sscc});
+    final before = _s;
+    final tone = await scanPalletContents(
+      res,
+      scanLine: _pickItem,
+      notice: () => _s.notice,
+      rollback: (keep) => _emit(before.copyWith(notice: keep)),
+      say: _say,
+      mounted: () => ref.mounted,
+    );
+    if (tone != ScanTone.error) _pallets.add(sscc);
+    return tone;
   }
 
   /// A bin of warehouse [whs] scanned while [current] is selected. It never
@@ -591,13 +613,16 @@ class PickingController extends AsyncNotifier<PickingState> {
       ));
 
   /// "Remove all": clears every picked quantity and serial on this list.
-  void resetAll() => _emit(_s.copyWith(
-        pickedByBin: {for (final l in _s.pickList.lines) l.lineNum: const {}},
-        batches: {for (final l in _s.pickList.lines) l.lineNum: const {}},
-        serials: {for (final l in _s.pickList.lines) l.lineNum: const []},
-        unscannedQty: 0,
-        notice: ScanNotice(ScanTone.info, NoticeCode.listCleared),
-      ));
+  void resetAll() {
+    _pallets.clear();
+    _emit(_s.copyWith(
+      pickedByBin: {for (final l in _s.pickList.lines) l.lineNum: const {}},
+      batches: {for (final l in _s.pickList.lines) l.lineNum: const {}},
+      serials: {for (final l in _s.pickList.lines) l.lineNum: const []},
+      unscannedQty: 0,
+      notice: ScanNotice(ScanTone.info, NoticeCode.listCleared),
+    ));
+  }
 
   List<ValidationIssue> validate() => DocumentValidators.picking(_s.pickList, _s.picked, _s.serials, _s.items);
 

@@ -1429,8 +1429,26 @@ abstract class AppLocalizations {
   /// No description provided for @noticePalletAdded.
   ///
   /// In en, this message translates to:
-  /// **'Pallet {sscc}: {lines} lines added'**
+  /// **'NVE {sscc}: {lines} lines added'**
   String noticePalletAdded(String sscc, String lines);
+
+  /// No description provided for @noticePalletItemUnknown.
+  ///
+  /// In en, this message translates to:
+  /// **'NVE {sscc} not added – item {item} is not in SAP'**
+  String noticePalletItemUnknown(String sscc, String item);
+
+  /// No description provided for @noticeNveNotFound.
+  ///
+  /// In en, this message translates to:
+  /// **'NVE {code} is not in the SAP NVE table'**
+  String noticeNveNotFound(String code);
+
+  /// No description provided for @noticeItemNotInSap.
+  ///
+  /// In en, this message translates to:
+  /// **'Item {code} not found in SAP'**
+  String noticeItemNotInSap(String code);
 
   /// No description provided for @noticeUnknownBarcode.
   ///
@@ -1923,12 +1941,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Warehouse'**
   String get warehouse;
-
-  /// No description provided for @location.
-  ///
-  /// In en, this message translates to:
-  /// **'Location'**
-  String get location;
 
   /// No description provided for @uom.
   ///
@@ -2980,23 +2992,11 @@ abstract class AppLocalizations {
   /// **'Pallet NVE / SSCC'**
   String get palletNve;
 
-  /// No description provided for @origin.
+  /// No description provided for @boxNve.
   ///
   /// In en, this message translates to:
-  /// **'Origin'**
-  String get origin;
-
-  /// No description provided for @packedOn.
-  ///
-  /// In en, this message translates to:
-  /// **'Packed on'**
-  String get packedOn;
-
-  /// No description provided for @grossWeight.
-  ///
-  /// In en, this message translates to:
-  /// **'Gross weight'**
-  String get grossWeight;
+  /// **'Box NVE / SSCC'**
+  String get boxNve;
 
   /// No description provided for @palletContents.
   ///

@@ -52,7 +52,7 @@ class _CountingBinsPageState extends ConsumerState<CountingBinsPage> {
       return ScanTone.success;
     }
     setState(() => _notice = res.target == ScanTarget.unknown
-        ? ScanNotice(ScanTone.error, res.unknownNotice, {'code': res.code})
+        ? ScanNotice(ScanTone.error, res.unknownNotice, res.unknownArgs)
         : ScanNotice(ScanTone.error, NoticeCode.wrongBin, {'expected': c.bins.firstWhere((b) => !c.countedBins.contains(b), orElse: () => c.bins.first)}));
     return ScanTone.error;
   }

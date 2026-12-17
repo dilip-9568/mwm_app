@@ -11,6 +11,7 @@ import '../../../shared/repositories/providers.dart';
 import '../../../shared/state/data_providers.dart';
 import '../../../shared/state/session_controller.dart';
 import '../../../shared/state/settings_controller.dart';
+import '../../../shared/transaction/pallet_scan.dart';
 
 final countingsProvider = FutureProvider.autoDispose<List<InventoryCounting>>((ref) {
   ref.watch(dataRevisionProvider);
@@ -94,6 +95,7 @@ class BinCountController extends AsyncNotifier<BinCountState> {
 
   @override
   Future<BinCountState> build() async {
+    _pallets.clear();
     final (docEntry, bin) = arg;
     final counting = await ref.read(countingRepositoryProvider).counting(docEntry);
     final items = await ref.read(itemCatalogProvider.future);
@@ -132,12 +134,32 @@ class BinCountController extends AsyncNotifier<BinCountState> {
       case ScanTarget.item:
       case ScanTarget.serial:
         return _count(res);
-      case ScanTarget.warehouse:
       case ScanTarget.pallet:
+        return _scanPallet(res);
+      case ScanTarget.warehouse:
         return _say(ScanTone.error, NoticeCode.wrongBin, {'expected': _s.bin});
       case ScanTarget.unknown:
-        return _say(ScanTone.error, res.unknownNotice, {'code': res.code});
+        return _say(ScanTone.error, res.unknownNotice, res.unknownArgs);
     }
+  }
+
+  /// NVEs taken in on this screen (legacy `_allreadyScannedNves`).
+  final _pallets = <String>{};
+
+  Future<ScanTone> _scanPallet(ScanResolution res) async {
+    final sscc = res.pallet!.sscc;
+    if (_pallets.contains(sscc)) return _say(ScanTone.warning, NoticeCode.duplicateBarcode, {'code': sscc});
+    final before = _s;
+    final tone = await scanPalletContents(
+      res,
+      scanLine: (line) async => _count(line),
+      notice: () => _s.notice,
+      rollback: (keep) => _emit(before.copyWith(notice: keep)),
+      say: _say,
+      mounted: () => ref.mounted,
+    );
+    if (tone != ScanTone.error) _pallets.add(sscc);
+    return tone;
   }
 
   ScanTone _count(ScanResolution res) {
@@ -201,12 +223,15 @@ class BinCountController extends AsyncNotifier<BinCountState> {
 
   /// "Remove all": discards every count entered on this screen. Unexpected
   /// items saved earlier stay; new ones are dropped.
-  void clearAll() => _emit(_s.copyWith(
-        counts: {for (final l in _s.lines) l.lineNum: null},
-        unexpected: _s.unexpected.where((u) => u.lineNum >= 0).toList(),
-        clearSelection: true,
-        notice: ScanNotice(ScanTone.info, NoticeCode.listCleared),
-      ));
+  void clearAll() {
+    _pallets.clear();
+    _emit(_s.copyWith(
+      counts: {for (final l in _s.lines) l.lineNum: null},
+      unexpected: _s.unexpected.where((u) => u.lineNum >= 0).toList(),
+      clearSelection: true,
+      notice: ScanNotice(ScanTone.info, NoticeCode.listCleared),
+    ));
+  }
 
   void toggleBlind() => _emit(_s.copyWith(blind: !_s.blind));
 
