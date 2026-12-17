@@ -635,11 +635,11 @@ void main() {
       expect(state().pickedBatches(0), {
         'MGS9099': {'X1': 2, 'X2': 1},
       });
-      // A batch-managed line cannot be raised by hand.
+      // Raised again, the extra goes on the last scanned batch.
       c.setPicked(0, 6);
-      expect(state().pickedOf(0), 3);
+      expect(state().pickedOf(0), 6);
       expect(state().pickedBatches(0), {
-        'MGS9099': {'X1': 2, 'X2': 1},
+        'MGS9099': {'X1': 2, 'X2': 4},
       });
     });
 
@@ -821,17 +821,63 @@ void main() {
       expect(state().pickedOf(1), 1);
     });
 
-    test('the keypad only lowers a batch-managed line: more is scanned', () async {
+    test('a batch-managed line needs its first batch scanned before the keypad', () async {
       final c = await open();
       await c.handleScan('MGS9099');
-      await scanTimes(c, 'A/X1', 3);
 
-      expect(c.maxEntered(0), 3);
-      c.setPicked(0, 8);
-      expect(state().pickedOf(0), 3);
-      c.setPicked(0, 2);
-      expect(state().pickedOf(0), 2);
+      expect(c.needsBatchScan(0), isTrue);
+      expect(c.maxEntered(0), 0);
+      c.setPicked(0, 5);
+      expect(state().pickedOf(0), 0);
+      // Not batch-managed: typed freely.
+      expect(c.needsBatchScan(1), isFalse);
       expect(c.maxEntered(1), 10);
+    });
+
+    test('once a batch is scanned the keypad raises it up to the required quantity (old app)', () async {
+      final c = await open();
+      await c.handleScan('MGS9099');
+      await c.handleScan('A/X1');
+
+      expect(c.needsBatchScan(0), isFalse);
+      expect(c.maxEntered(0), state().line(0).requiredQty);
+      c.setPicked(0, 5);
+      expect(state().pickedOf(0), 5);
+      expect(state().pickedBatches(0), {
+        'MGS9099': {'X1': 5},
+      });
+      // Never past the required quantity.
+      c.setPicked(0, 999);
+      expect(state().pickedOf(0), state().line(0).requiredQty);
+      c.setPicked(0, 2);
+      expect(state().pickedBatches(0), {
+        'MGS9099': {'X1': 2},
+      });
+    });
+
+    test('lock off, no bin scanned: a typed raise waits for the bin with its batch', () async {
+      final c = await open();
+      await c.handleScan('A/X1');
+      c.setPicked(0, 4);
+      await c.handleScan('MGS0101B');
+
+      expect(state().pickedBins(0), {'MGS0101B': 4.0});
+      expect(state().pickedBatches(0), {
+        'MGS0101B': {'X1': 4},
+      });
+    });
+
+    test('mid-line in a bin with no batch yet, the raise goes on the bin of the last scanned batch', () async {
+      final c = await open();
+      await c.handleScan('MGS9099');
+      await c.handleScan('A/X1');
+      await c.handleScan('MGS0202C');
+
+      c.setPicked(0, 3);
+      expect(state().pickedBins(0), {'MGS9099': 3.0});
+      expect(state().pickedBatches(0), {
+        'MGS9099': {'X1': 3},
+      });
     });
   });
 }

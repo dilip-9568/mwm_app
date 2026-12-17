@@ -502,36 +502,69 @@ class PickingController extends AsyncNotifier<PickingState> {
     }
   }
 
-  /// The most [setPicked] takes for the line: a batch-managed item can only
-  /// be lowered by hand, since every pick of it names its batch (scan it).
-  double maxEntered(int lineNum) {
+  /// A batch-managed line with no batch scanned yet: every pick of it names
+  /// its batch, so the first one is scanned, not entered (old app: a line
+  /// has no quantity to edit until a row of it was scanned).
+  bool needsBatchScan(int lineNum) {
     final line = _s.line(lineNum);
-    return (_s.items[line.itemCode]?.isBatch ?? false) ? _s.pickedOf(lineNum) : line.requiredQty;
+    return (_s.items[line.itemCode]?.isBatch ?? false) && _s.batchesOf(lineNum).isEmpty;
   }
+
+  /// Says that [lineNum]'s first batch must be scanned.
+  void sayBatchRequired(int lineNum) =>
+      _say(ScanTone.warning, NoticeCode.batchRequired, {'item': _s.line(lineNum).itemCode});
+
+  /// The most [setPicked] takes for the line: its required quantity, as in
+  /// the old app (a scanned row's quantity may be typed up to what the
+  /// document still needs). A batch-managed line with no batch scanned can
+  /// only stay at what it has.
+  double maxEntered(int lineNum) =>
+      needsBatchScan(lineNum) ? _s.pickedOf(lineNum) : _s.line(lineNum).requiredQty;
 
   /// Sets the line's total; the difference goes to (or comes off) its
   /// current bin, and other bins are cleared only if that is not enough.
+  /// Raised by hand, a batch-managed line puts the extra on its last
+  /// scanned batch, as the old app did when the scanned row's quantity was
+  /// typed over; with no batch in the current bin, on the bin of the last
+  /// one scanned.
   void setPicked(int lineNum, double qty) {
     final clamped = qty.clamp(0, maxEntered(lineNum)).toDouble();
-    final bin = binOf(lineNum);
+    final old = _s.batches[lineNum] ?? const <String, Map<String, double>>{};
+    final lineBin = binOf(lineNum);
+    var bin = lineBin;
+    String? topUp;
+    if ((_s.items[_s.line(lineNum).itemCode]?.isBatch ?? false) && clamped > _s.pickedOf(lineNum)) {
+      final scanned = _s.pickedBatches(lineNum);
+      final src = scanned.containsKey(bin) ? bin : scanned.keys.lastOrNull;
+      if (src != null) {
+        bin = src;
+        topUp = scanned[src]!.keys.last;
+      }
+    }
     final others = {..._s.pickedBins(lineNum)}..remove(bin);
     final otherQty = others.values.fold(0.0, (s, q) => s + q);
     final byBin = clamped >= otherQty ? {...others, bin: clamped - otherQty} : {bin: clamped};
     // A bin keeps its scanned batches up to its new quantity; any more is
-    // entered by hand and gets batches from stock when saved.
-    final old = _s.batches[lineNum] ?? const <String, Map<String, double>>{};
+    // entered by hand: on a batch-managed line it goes on [topUp], else the
+    // item has no batches.
     final lineBatches = {for (final e in byBin.entries) e.key: _fit(old[e.key] ?? const {}, e.value)};
+    var gap = 0.0;
+    if (topUp != null) {
+      gap = (byBin[bin] ?? 0) - (lineBatches[bin] ?? const <String, double>{}).values.fold(0.0, (s, q) => s + q);
+      if (gap > 1e-9) lineBatches[bin] = _plus(lineBatches[bin], topUp, gap);
+    }
     // Lock off and no bin scanned: an entered quantity waits for its bin too.
-    final waits = lineNum == _s.current && !_s.locked && !_s.binConfirmed;
+    final waits = lineNum == _s.current && !_s.locked && !_s.binConfirmed && bin == lineBin;
     final unscanned = math.min(math.max(0.0, _s.unscannedQty + clamped - _s.pickedOf(lineNum)), byBin[bin] ?? 0.0);
     final inBin = lineBatches[bin] ?? const <String, double>{};
+    final waitingBatches = topUp != null && gap > 1e-9 ? _plus(_s.unscannedBatches, topUp, gap) : _s.unscannedBatches;
     _emit(_s.copyWith(
       pickedByBin: {..._s.pickedByBin, lineNum: byBin},
       batches: {..._s.batches, lineNum: lineBatches},
       unscannedQty: waits ? unscanned : null,
       unscannedBatches: waits
           ? {
-              for (final e in _fit(_s.unscannedBatches, unscanned).entries)
+              for (final e in _fit(waitingBatches, unscanned).entries)
                 if ((inBin[e.key] ?? 0) > 0) e.key: math.min(e.value, inBin[e.key]!),
             }
           : null,

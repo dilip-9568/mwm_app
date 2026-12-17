@@ -78,6 +78,12 @@ class _PickingPageState extends ConsumerState<PickingPage> {
   }
 
   Future<void> _enterQty(PickingState s, PickLine line) async {
+    // Nothing scanned on a batch-managed line yet: its first batch is scanned.
+    if (_ctrl.needsBatchScan(line.lineNum)) {
+      _ctrl.sayBatchRequired(line.lineNum);
+      _scanKey.currentState?.focus();
+      return;
+    }
     final item = s.items[line.itemCode];
     final q = await showQuantityKeypad(
       context,
