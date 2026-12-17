@@ -385,12 +385,8 @@ class _BinChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    // Bin codes start with the warehouse code and a separator ("05-A-01").
-    // A warehouse without bins is offered as one bin named after itself ("01").
-    final prefix = bin.warehouseCode;
-    final short = bin.code.length > prefix.length + 1 && bin.code.startsWith(prefix)
-        ? bin.code.substring(prefix.length + 1)
-        : bin.code;
+    // The full bin code, as SAP and the bin label have it ("MGS10101A"):
+    // cutting off the warehouse made bins of different zones look the same.
     final bg = selected ? p.accent : (highlighted ? p.successSoft : p.surfaceAlt);
     final fg = selected ? Colors.white : (highlighted ? p.success : p.textPrimary);
     return Material(
@@ -409,7 +405,11 @@ class _BinChip extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(short, style: context.text.labelLarge?.copyWith(color: fg, fontFamily: 'monospace', fontSize: 13)),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(bin.code, style: context.text.labelLarge?.copyWith(color: fg, fontFamily: 'monospace', fontSize: 13)),
+              ),
               const SizedBox(height: 2),
               Row(
                 children: [
