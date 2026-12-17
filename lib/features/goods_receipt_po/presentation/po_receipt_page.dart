@@ -266,9 +266,11 @@ class _PoLineTile extends StatelessWidget {
           if (draft.serials.isNotEmpty) LineChip(icon: Icons.tag_rounded, text: l.serialsCount(draft.serials.length)),
           if (draft.expiry != null) LineChip(icon: Icons.event_rounded, text: Fmt.shortDate(draft.expiry!)),
         ],
+        // Received so far plus scanned now, against the ordered quantity:
+        // a line received 1 of 10 earlier shows 1 / 10 before any scan.
         trailing: QtyProgressText(
-          done: Fmt.qty(draft.quantity),
-          total: Fmt.qty(line.openQty),
+          done: Fmt.qty(line.receivedQty + draft.quantity),
+          total: Fmt.qty(line.orderedQty),
           uom: item?.uom ?? '',
           color: complete ? p.success : null,
         ),
