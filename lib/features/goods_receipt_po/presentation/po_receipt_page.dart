@@ -105,6 +105,8 @@ class _PoReceiptPageState extends ConsumerState<PoReceiptPage> {
                   for (final serial in s.draftFor(line.lineNum).serials) LineChip(icon: Icons.tag_rounded, text: serial),
                   LineChip(icon: Icons.pending_outlined, text: l.openQty(Fmt.qty(line.openQty))),
                 ],
+                // The ⊕ bin the line is received into (one per warehouse).
+                footer: LineLocations(usesTo: true, to: s.destinationFor(line).label, missing: l.lineScanBin),
               ),
         ],
         returnTo: '/goods-receipt-po',

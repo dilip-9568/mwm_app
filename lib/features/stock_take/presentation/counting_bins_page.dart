@@ -9,6 +9,7 @@ import '../../../core/utilities/context_ext.dart';
 import '../../../core/utilities/formatters.dart';
 import '../../../core/widgets/document_card.dart';
 import '../../../core/widgets/item_line_tile.dart';
+import '../../../core/widgets/location.dart';
 import '../../../core/widgets/posting.dart';
 import '../../../core/widgets/scan/scan_indicator.dart';
 import '../../../core/widgets/scan/scan_panel.dart';
@@ -85,8 +86,9 @@ class _CountingBinsPageState extends ConsumerState<CountingBinsPage> {
               description: catalog[line.itemCode]?.description ?? '',
               quantity: line.countedQty!,
               uom: catalog[line.itemCode]?.uom ?? '',
+              // The counted bin, shown like every other review's ⊖ bin.
+              footer: LineLocations(usesFrom: true, from: line.binCode, missing: l.lineScanBin),
               chips: [
-                LineChip(icon: Icons.place_outlined, text: line.binCode),
                 LineChip(icon: Icons.inventory_outlined, text: context.l10n.expectedQty(Fmt.qty(line.expectedQty))),
                 if (line.variance != 0)
                   LineChip(
