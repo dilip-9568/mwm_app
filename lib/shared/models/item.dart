@@ -13,7 +13,6 @@ class Item {
     required this.gtin,
     this.management = ItemManagement.none,
     this.reorderLevel = 0,
-    this.decimalQty = false,
     this.shelfLifeDays,
     this.unitPrice = 0,
     this.preferredVendor,
@@ -32,7 +31,6 @@ class Item {
   final String gtin;
   final ItemManagement management;
   final double reorderLevel;
-  final bool decimalQty;
   final int? shelfLifeDays;
   final double unitPrice;
   final String? preferredVendor;

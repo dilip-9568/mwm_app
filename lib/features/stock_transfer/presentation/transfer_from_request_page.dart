@@ -235,6 +235,7 @@ class _TransferFromRequestPageState extends ConsumerState<TransferFromRequestPag
                               initial: now,
                               max: min(line.openQty, avail),
                               uom: item?.uom ?? '',
+                              allowDecimal: !(item?.isSerial ?? false),
                             );
                             if (q != null) _ctrl.setQty(line.lineNum, q);
                           },

@@ -113,7 +113,8 @@ class _StepButton extends StatelessWidget {
 }
 
 /// Opens a large industrial keypad for quantity entry.
-/// Returns null when cancelled.
+/// Returns null when cancelled. Decimals (e.g. 2.5) are allowed unless
+/// [allowDecimal] is false, which callers pass for serial-managed items.
 Future<double?> showQuantityKeypad(
   BuildContext context, {
   required String title,
@@ -122,7 +123,7 @@ Future<double?> showQuantityKeypad(
   double? max,
   String? maxLabel,
   String uom = '',
-  bool allowDecimal = false,
+  bool allowDecimal = true,
 }) {
   return showModalBottomSheet<double>(
     context: context,
@@ -168,7 +169,14 @@ class _KeypadSheetState extends State<_KeypadSheet> {
   bool _fresh = true;
 
   /// Locale-independent number text used for the editable input.
-  static String _plain(double v) => v == v.roundToDouble() ? v.toInt().toString() : v.toString();
+  /// Rounded to [_maxDecimals] so sums like 2.3 + 1 never show float noise.
+  static String _plain(double v) {
+    final s = v.toStringAsFixed(_maxDecimals);
+    return s.contains('.') ? s.replaceFirst(RegExp(r'\.?0+$'), '') : s;
+  }
+
+  /// Matches what [Fmt.qty] displays, so no hidden digits are entered.
+  static const _maxDecimals = 3;
 
   double get _value => double.tryParse(_input) ?? 0;
   bool get _tooHigh => widget.max != null && _value > widget.max!;
@@ -184,6 +192,8 @@ class _KeypadSheetState extends State<_KeypadSheet> {
         if (_input.isNotEmpty) _input = _input.substring(0, _input.length - 1);
       } else if (k == '.') {
         if (widget.allowDecimal && !_input.contains('.')) _input = _input.isEmpty ? '0.' : '$_input.';
+      } else if (_input.contains('.') && _input.length - _input.indexOf('.') > _maxDecimals) {
+        return;
       } else if (_input.length < 9) {
         _input = _input == '0' ? k : '$_input$k';
       }

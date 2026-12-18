@@ -262,7 +262,7 @@ class _TxSessionPageState extends ConsumerState<TxSessionPage> {
                               subtitle: line.item.description,
                               initial: line.quantity,
                               uom: line.item.uom,
-                              allowDecimal: line.item.decimalQty,
+                              allowDecimal: !line.item.isSerial,
                               max: s.available[line.id],
                               maxLabel: s.available[line.id] == null ? null : l.availableAtSource(Fmt.qty(s.available[line.id]!)),
                             );
@@ -486,7 +486,7 @@ class _LineEditorSheetState extends ConsumerState<_LineEditorSheet> {
                         initial: _line.quantity,
                         uom: item.uom,
                         max: widget.available,
-                        allowDecimal: item.decimalQty,
+                        allowDecimal: !item.isSerial,
                       );
                       if (q != null) setState(() => _line = _line.copyWith(quantity: q));
                     },

@@ -70,7 +70,7 @@ class LabelPrintState {
 
   bool get canPrint => issues.isEmpty && !expiryInvalid && !printing;
 
-  static bool isWeightItem(Item i) => i.decimalQty || i.uom.toLowerCase() == 'kg';
+  static bool isWeightItem(Item i) => i.uom.toLowerCase() == 'kg';
 
   /// Strict `YYMMDD` (day 00 = last day of month, as in GS1).
   static DateTime? parseYymmdd(String text) {

@@ -50,7 +50,7 @@ class _BinCountPageState extends ConsumerState<BinCountPage> {
       subtitle: item?.description,
       initial: current ?? 0,
       uom: item?.uom ?? '',
-      allowDecimal: item?.decimalQty ?? false,
+      allowDecimal: !(item?.isSerial ?? false),
     );
     if (q != null) _ctrl.setCount(line.lineNum, q);
     _scanKey.currentState?.focus();

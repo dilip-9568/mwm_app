@@ -93,6 +93,7 @@ class _PickingPageState extends ConsumerState<PickingPage> {
       max: _ctrl.maxEntered(line.lineNum),
       maxLabel: context.l10n.requiredQty(Fmt.qty(line.requiredQty)),
       uom: item?.uom ?? '',
+      allowDecimal: !(item?.isSerial ?? false),
     );
     if (q != null) _ctrl.setPicked(line.lineNum, q);
   }

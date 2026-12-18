@@ -388,6 +388,7 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
                         max: widget.line.openQty,
                         maxLabel: l.openQty(Fmt.qty(widget.line.openQty)),
                         uom: item.uom,
+                        allowDecimal: !item.isSerial,
                       );
                       if (q != null) setState(() => _d = _d.copyWith(quantity: q));
                     },
