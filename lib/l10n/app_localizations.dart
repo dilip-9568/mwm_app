@@ -274,6 +274,24 @@ abstract class AppLocalizations {
   /// **'The data could not be loaded. Please try again.'**
   String get errorMessage;
 
+  /// No description provided for @noPermissionTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'No permission in SAP'**
+  String get noPermissionTitle;
+
+  /// No description provided for @noPermissionMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Your SAP user is not authorised for this. Ask your SAP administrator to grant it in General Authorisations.'**
+  String get noPermissionMessage;
+
+  /// No description provided for @noPermissionToPost.
+  ///
+  /// In en, this message translates to:
+  /// **'Your SAP user may not post a {document}. Ask your SAP administrator for Full Authorisation on {document} in General Authorisations.'**
+  String noPermissionToPost(String document);
+
   /// No description provided for @noResultsHint.
   ///
   /// In en, this message translates to:

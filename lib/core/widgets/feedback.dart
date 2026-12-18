@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app/theme/tokens.dart';
+import '../../shared/repositories/service_layer/service_layer_client.dart';
 import '../utilities/context_ext.dart';
 import 'status_badge.dart';
 import 'surfaces.dart';
@@ -50,23 +51,40 @@ class EmptyState extends StatelessWidget {
   }
 }
 
+/// A screen's data could not be loaded. A refusal by SAP says so with
+/// SAP's own text; a missing authorization gets its own title, so users
+/// know to ask their SAP administrator instead of retrying.
 class ErrorState extends StatelessWidget {
-  const ErrorState({super.key, this.onRetry});
+  const ErrorState({super.key, this.onRetry, this.error});
   final VoidCallback? onRetry;
+  final Object? error;
 
   @override
-  Widget build(BuildContext context) => EmptyState(
-        icon: Icons.cloud_off_rounded,
-        title: context.l10n.errorTitle,
-        message: context.l10n.errorMessage,
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    final sap = switch (error) {
+      final SapException e when !e.unreachable => e,
+      _ => null,
+    };
+    return EmptyState(
+        icon: sap?.notPermitted ?? false ? Icons.lock_outline_rounded : Icons.cloud_off_rounded,
+        title: sap?.notPermitted ?? false ? l.noPermissionTitle : l.errorTitle,
+        message: switch (sap) {
+          null => l.errorMessage,
+          // SAP names an unrelated object in these replies; the text stays
+          // in the error log.
+          final e when e.notPermitted => l.noPermissionMessage,
+          final e => e.message,
+        },
         action: onRetry == null
             ? null
             : OutlinedButton.icon(
                 onPressed: onRetry,
                 icon: const Icon(Icons.refresh_rounded, size: 18),
-                label: Text(context.l10n.retry),
+                label: Text(l.retry),
               ),
       );
+  }
 }
 
 void showToast(

@@ -69,7 +69,7 @@ class _StockDetailPageState extends ConsumerState<StockDetailPage> {
                       summary.when(
                         data: (s) => _Totals(item: item, onHand: s.onHand, committed: s.committed, byWarehouse: s.byWarehouse, names: {for (final w in whs.values) w.code: w.name}),
                         loading: () => const SkeletonBox(height: 160, radius: AppRadius.lg),
-                        error: (_, _) => const ErrorState(),
+                        error: (e, _) => ErrorState(error: e),
                       ),
                       SectionHeader(
                         title: l.locations,

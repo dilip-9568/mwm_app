@@ -144,8 +144,16 @@ class ScanPanelState extends ConsumerState<ScanPanel> with TickerProviderStateMi
       // A lookup that could not reach SAP must never read as "not found".
       if (mounted) {
         final l = context.l10n;
-        final text = e is SapException && e.unreachable ? l.sapUnreachable('') : l.scanLookupFailed('$e');
-        showToast(context, text.trim(), tone: Tone.danger, icon: Icons.cloud_off_rounded);
+        final sap = e is SapException ? e : null;
+        final text = switch (sap) {
+          final s? when s.unreachable => l.sapUnreachable(''),
+          final s? when s.notPermitted => '${l.noPermissionTitle}. ${l.noPermissionMessage}',
+          _ => l.scanLookupFailed('$e'),
+        };
+        showToast(context, text.trim(),
+            tone: Tone.danger,
+            icon: sap?.notPermitted ?? false ? Icons.lock_outline_rounded : Icons.cloud_off_rounded,
+            duration: sap?.notPermitted ?? false ? const Duration(seconds: 6) : const Duration(milliseconds: 2600));
       }
     }
     if (!mounted) return;

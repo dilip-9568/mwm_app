@@ -131,7 +131,7 @@ class AsyncValueView<T> extends StatelessWidget {
         skipLoadingOnReload: true,
         data: (d) => KeyedSubtree(key: const ValueKey('data'), child: data(d)),
         loading: () => KeyedSubtree(key: const ValueKey('loading'), child: loading ?? const SkeletonList()),
-        error: (e, _) => KeyedSubtree(key: const ValueKey('error'), child: ErrorState(onRetry: onRetry)),
+        error: (e, _) => KeyedSubtree(key: const ValueKey('error'), child: ErrorState(onRetry: onRetry, error: e)),
       ),
     );
   }

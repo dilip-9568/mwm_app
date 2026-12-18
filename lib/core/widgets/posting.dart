@@ -286,9 +286,11 @@ class _TransactionReviewPageState extends State<TransactionReviewPage> {
       await showDialog<void>(
         context: context,
         builder: (context) => AlertDialog(
-          icon: Icon(Icons.error_rounded, color: context.palette.danger),
-          title: Text(l.postingRejectedTitle),
-          content: SelectableText(e.message),
+          icon: Icon(e.notPermitted ? Icons.lock_outline_rounded : Icons.error_rounded, color: context.palette.danger),
+          title: Text(e.notPermitted ? l.noPermissionTitle : l.postingRejectedTitle),
+          // SAP's own text for a refused posting ("Failed to initialize
+          // object data") means nothing to a user; it stays in the error log.
+          content: SelectableText(e.notPermitted ? l.noPermissionToPost(widget.object.label(l)) : e.message),
           actions: [FilledButton(onPressed: () => Navigator.pop(context), child: Text(l.ok))],
         ),
       );

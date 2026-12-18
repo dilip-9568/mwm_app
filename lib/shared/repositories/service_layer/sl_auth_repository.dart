@@ -5,7 +5,17 @@ import '../../models/user.dart';
 import '../auth_repository.dart';
 import '../settings_repository.dart';
 import 'service_layer_client.dart';
+import 'sl_queries.dart';
 import 'sl_session.dart';
+
+typedef _Profile = ({
+  String userCode,
+  String userName,
+  bool superuser,
+  String companyName,
+  String country,
+  String defaultWarehouse,
+});
 
 /// Signs in to SAP Business One Service Layer.
 class SlAuthRepository implements AuthRepository {
@@ -31,29 +41,30 @@ class SlAuthRepository implements AuthRepository {
     final client = ServiceLayerClient(baseUrl: _settings.serviceUrl, trustSelfSigned: _settings.trustServerCertificate);
     try {
       await client.login(companyDb: company.dbName, user: username.trim(), password: password);
-      final results = await Future.wait([
-        client.get('UsersService_GetCurrentUser'),
-        client.post('CompanyService_GetCompanyInfo', const {}),
-        client.post('CompanyService_GetAdminInfo', const {}),
-      ]);
-      final [user, info, admin] = results;
+      // Lets an authorized user create the app's saved queries, so users
+      // without "Modify SQL Queries in Service Layer" find them in place.
+      await client.ensureQueries(SlQueries.all);
+      // Users keep "Disable DI API Permission Check" at No Authorization, so
+      // that Service Layer applies their SAP authorizations (e.g. who may
+      // post a Goods Receipt). Reads the user may not do are skipped.
+      final profile = await _profile(client, username.trim());
       // Read while the login button shows progress, so the menu opens ready.
       onLoadingCache?.call();
       final sl = await SlSession.open(client, companyDb: company.dbName);
       final session = Session(
         user: UserProfile(
-          userCode: '${user['UserCode'] ?? username}',
-          displayName: '${user['UserName'] ?? username}'.trim(),
-          role: user['Superuser'] == 'tYES' ? 'Superuser' : 'User',
-          defaultWarehouse: '${admin['DefaultWarehouse'] ?? ''}',
+          userCode: profile.userCode,
+          displayName: profile.userName,
+          role: profile.superuser ? 'Superuser' : 'User',
+          defaultWarehouse: profile.defaultWarehouse,
           shiftName: '',
           shiftStart: 0,
           shiftEnd: 0,
         ),
         company: Company(
           dbName: company.dbName,
-          name: '${info['CompanyName'] ?? company.dbName}',
-          country: '${admin['Country'] ?? ''}',
+          name: profile.companyName.isEmpty ? company.dbName : profile.companyName,
+          country: profile.country,
         ),
         startedAt: DateTime.now(),
       );
@@ -64,6 +75,42 @@ class SlAuthRepository implements AuthRepository {
       if (e.unreachable) throw AuthException(AuthError.unreachable, e.message);
       if (e.status == 401 && e.message == 'Login failed') throw const AuthException(AuthError.invalidCredentials);
       throw AuthException(AuthError.server, e.message);
+    }
+  }
+
+  /// The signed-in user's details, each read only when SAP allows it.
+  ///
+  /// Checked on 10.0 FP 2111 with a user without authorizations:
+  /// `UsersService_GetCurrentUser` is refused (-6006) unless the user may
+  /// read Users, and so are `Users` and `EmployeesInfo` (-3000); saved
+  /// queries may not read OUSR at all. Such a user is shown by user name.
+  /// Company Details and General Settings are open to every user.
+  static Future<_Profile> _profile(ServiceLayerClient client, String username) async {
+    final [user, info, admin] = await Future.wait([
+      _optional(() => client.get('UsersService_GetCurrentUser')),
+      _optional(() => client.post('CompanyService_GetCompanyInfo', const {})),
+      _optional(() => client.post('CompanyService_GetAdminInfo', const {})),
+    ]);
+    String text(Object? v) => v == null ? '' : '$v'.trim();
+    String first(List<Object?> values) => values.map(text).firstWhere((s) => s.isNotEmpty, orElse: () => '');
+    return (
+      userCode: first([user['UserCode'], username]),
+      userName: first([user['UserName'], username]),
+      superuser: user['Superuser'] == 'tYES',
+      companyName: text(info['CompanyName']),
+      country: text(admin['Country']),
+      defaultWarehouse: text(admin['DefaultWarehouse']),
+    );
+  }
+
+  /// [read]'s reply, or an empty object when SAP refuses it (e.g. missing
+  /// authorization). An unreachable server still fails the sign-in.
+  static Future<Json> _optional(Future<Json> Function() read) async {
+    try {
+      return await read();
+    } on SapException catch (e) {
+      if (e.unreachable) rethrow;
+      return const {};
     }
   }
 

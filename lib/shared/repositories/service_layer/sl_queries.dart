@@ -4,8 +4,9 @@ import 'package:flutter/foundation.dart';
 /// query on first use, so a new company database needs no manual setup.
 ///
 /// Service Layer restricts the SQL it accepts (checked on 10.0 FP 2111):
-/// no derived tables or subqueries, no `:param = ''` comparisons, no
-/// access to OWHS, and a `NULL` literal crashes the worker (HTTP 502). Use
+/// no derived tables or subqueries, no `:param = ''` comparisons, no `*`,
+/// no access to OWHS, OUSR or OUPT, and a `NULL` literal crashes the
+/// worker (HTTP 502). Use
 /// `LIKE :param` with `%` for "all", and `''` for empty columns.
 /// Change a query's text only together with a new `_Vn` code, because
 /// existing servers keep the old definition.

@@ -101,6 +101,18 @@ class AppLocalizationsHu extends AppLocalizations {
   String get errorMessage => 'Az adatok nem tölthetők be. Próbálja újra.';
 
   @override
+  String get noPermissionTitle => 'Nincs jogosultság az SAP-ban';
+
+  @override
+  String get noPermissionMessage =>
+      'Az SAP-felhasználója ehhez nem jogosult. Kérje meg az SAP-rendszergazdát, hogy adja meg az Általános jogosultságok között.';
+
+  @override
+  String noPermissionToPost(String document) {
+    return 'Az SAP-felhasználója nem könyvelhet „$document” bizonylatot. Kérjen teljes jogosultságot az SAP-rendszergazdától a(z) „$document” bizonylatra az Általános jogosultságok között.';
+  }
+
+  @override
   String get noResultsHint => 'Próbáljon más keresőszót vagy szűrőt.';
 
   @override

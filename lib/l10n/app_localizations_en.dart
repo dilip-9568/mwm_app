@@ -101,6 +101,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get errorMessage => 'The data could not be loaded. Please try again.';
 
   @override
+  String get noPermissionTitle => 'No permission in SAP';
+
+  @override
+  String get noPermissionMessage =>
+      'Your SAP user is not authorised for this. Ask your SAP administrator to grant it in General Authorisations.';
+
+  @override
+  String noPermissionToPost(String document) {
+    return 'Your SAP user may not post a $document. Ask your SAP administrator for Full Authorisation on $document in General Authorisations.';
+  }
+
+  @override
   String get noResultsHint => 'Try another search term or filter.';
 
   @override

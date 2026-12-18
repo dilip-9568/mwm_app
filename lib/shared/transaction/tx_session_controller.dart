@@ -134,10 +134,13 @@ class TxSessionController extends Notifier<TxSessionState> {
 
   /// A request starts from the user's default warehouse, not locked (user
   /// request 2026-12-15): scanned rows take it, and a warehouse scanned
-  /// before any row replaces it. Other pages start with no location.
-  LocationRef? get _startFrom => kind == TxKind.transferRequest
-      ? LocationRef(ref.read(sessionProvider)?.user.defaultWarehouse ?? '01')
-      : null;
+  /// before any row replaces it. Other pages start with no location, as
+  /// does a request when the user may not read SAP's General Settings.
+  LocationRef? get _startFrom {
+    if (kind != TxKind.transferRequest) return null;
+    final whs = ref.read(sessionProvider)?.user.defaultWarehouse ?? '01';
+    return whs.isEmpty ? null : LocationRef(whs);
+  }
 
   ScanTone _say(ScanTone tone, NoticeCode code, [Map<String, String> args = const {}]) {
     state = state.copyWith(notice: ScanNotice(tone, code, args));

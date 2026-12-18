@@ -22,6 +22,16 @@ class SapException implements Exception {
 
   bool get unreachable => status == null;
 
+  /// SAP refused for lack of authorization: the user's General
+  /// Authorizations deny the object (-3000 "The logged-on user does not
+  /// have permission to use this object") or the action (-6006 "You are
+  /// not permitted to perform this action"). A posting the user may only
+  /// read comes back as -1 "Failed to initialize object data": on
+  /// 2026-12-18 (SBODEMO, 10.0 FP 2111) the same Goods Receipt passed for
+  /// manager and got this for a user with Read Only on Goods Receipt.
+  bool get notPermitted =>
+      code == -3000 || code == -6006 || (code == -1 && message.startsWith('Failed to initialize object data'));
+
   @override
   String toString() => message;
 }
@@ -172,11 +182,50 @@ class ServiceLayerClient {
         await _send('GET', "SQLQueries('${query.code}')", query: {r'$select': 'SqlCode'});
       } on SapException catch (e) {
         if (e.status != 404) rethrow;
-        await _send('POST', 'SQLQueries', body: query.toJson(), noContent: true);
+        await _createQuery(query);
       }
       _ensuredQueries.add(query.code);
     }
     return run();
+  }
+
+  /// Creates those of [queries] the server lacks, in one read plus one
+  /// POST per missing query, so that the first user with the SAP
+  /// authorization "Modify SQL Queries in Service Layer" to sign in sets
+  /// them up for everyone. Never fails: a user without it reads the
+  /// queries an authorized user created, and [sql] explains a missing one.
+  Future<void> ensureQueries(List<SlQuery> queries) async {
+    final todo = [for (final q in queries) if (!_ensuredQueries.contains(q.code)) q];
+    if (todo.isEmpty) return;
+    try {
+      final rows = await getAll('SQLQueries', query: {
+        r'$select': 'SqlCode',
+        r'$filter': [for (final q in todo) "SqlCode eq '${q.code}'"].join(' or '),
+      });
+      _ensuredQueries.addAll(rows.map((r) => '${r['SqlCode']}'));
+      for (final q in todo) {
+        if (_ensuredQueries.contains(q.code)) continue;
+        await _send('POST', 'SQLQueries', body: q.toJson(), noContent: true);
+        _ensuredQueries.add(q.code);
+      }
+    } on SapException catch (e) {
+      debugPrint('Saved queries not set up: $e');
+    }
+  }
+
+  Future<void> _createQuery(SlQuery query) async {
+    try {
+      await _send('POST', 'SQLQueries', body: query.toJson(), noContent: true);
+    } on SapException catch (e) {
+      if (e.unreachable) rethrow;
+      throw SapException(
+        'Saved query ${query.code} is missing in SAP and this user may not create it (${e.message}). '
+        'Sign in once with a user who has the authorization "Modify SQL Queries in Service Layer"; '
+        'the app then creates its queries for everyone.',
+        code: e.code,
+        status: e.status,
+      );
+    }
   }
 
   /// Runs several GETs (path plus query, as [get] takes them) in one

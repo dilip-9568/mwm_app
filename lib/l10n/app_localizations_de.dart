@@ -102,6 +102,18 @@ class AppLocalizationsDe extends AppLocalizations {
       'Die Daten konnten nicht geladen werden. Bitte erneut versuchen.';
 
   @override
+  String get noPermissionTitle => 'Keine Berechtigung in SAP';
+
+  @override
+  String get noPermissionMessage =>
+      'Ihr SAP-Benutzer ist dafür nicht berechtigt. Bitten Sie Ihren SAP-Administrator, die Berechtigung unter Allgemeine Berechtigungen zu erteilen.';
+
+  @override
+  String noPermissionToPost(String document) {
+    return 'Ihr SAP-Benutzer darf keinen Beleg „$document“ buchen. Bitten Sie Ihren SAP-Administrator um die volle Berechtigung für „$document“ unter Allgemeine Berechtigungen.';
+  }
+
+  @override
   String get noResultsHint => 'Anderen Suchbegriff oder Filter versuchen.';
 
   @override

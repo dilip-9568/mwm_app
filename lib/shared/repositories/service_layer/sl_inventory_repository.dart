@@ -55,12 +55,31 @@ class SlInventoryRepository implements InventoryRepository {
   /// OADM.ContInvnt, read once per session.
   bool? _perpetual;
 
+  /// False once SAP refused the cost query: the user lacks the
+  /// "Service Layer SQL Query" authorization.
+  bool _costByQuery = true;
+
   @override
   Future<double?> warehouseCost(String itemCode, String warehouseCode) async {
     if (!(_perpetual ??= await _readPerpetual())) return null;
     // Not cached: the average cost moves with every receipt.
-    final rows = await _sl.sql(SlQueries.itemCost, {'item': itemCode, 'whs': warehouseCode});
-    return (rows.firstOrNull?['AvgPrice'] as num?)?.toDouble() ?? 0;
+    if (_costByQuery) {
+      try {
+        final rows = await _sl.sql(SlQueries.itemCost, {'item': itemCode, 'whs': warehouseCode});
+        return (rows.firstOrNull?['AvgPrice'] as num?)?.toDouble() ?? 0;
+      } on SapException catch (e) {
+        if (!e.notPermitted) rethrow;
+        _costByQuery = false;
+      }
+    }
+    // The same OITW.AvgPrice, from the item record the user may read
+    // (checked 2026-12-18: equal to the query's AvgPrice), at the price of
+    // a larger reply.
+    final row = await _sl.get("Items('${itemCode.replaceAll("'", "''")}')",
+        query: {r'$select': 'ItemWarehouseInfoCollection'});
+    final whs = ((row['ItemWarehouseInfoCollection'] as List?) ?? const []).cast<Json>();
+    final w = whs.where((w) => w['WarehouseCode'] == warehouseCode).firstOrNull;
+    return (w?['StandardAveragePrice'] as num?)?.toDouble() ?? 0;
   }
 
   /// A server that refuses the OADM query is taken as perpetual, so the

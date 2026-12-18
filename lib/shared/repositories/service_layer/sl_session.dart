@@ -25,15 +25,35 @@ class SlMasterData {
 
   /// Reads what every screen needs before the first scan: warehouses,
   /// their default bins and the item groups.
+  ///
+  /// Service Layer applies the user's SAP authorizations. Warehouses are
+  /// required: a refusal fails the sign-in and names what SAP refused.
+  /// Item groups (only for group names) and default bins (also read at the
+  /// first scan) are optional.
   static Future<SlMasterData> load(ServiceLayerClient sl) async {
-    final whsRows = await sl.getAll('Warehouses', query: {
-      r'$select': 'WarehouseCode,WarehouseName,City,Country,EnableBinLocations,DefaultBin',
-      r'$filter': "Inactive eq 'tNO'",
-    });
-    final groupRows = await sl.getAll('ItemGroups', query: {r'$select': 'Number,GroupName'});
+    final List<Json> whsRows;
+    try {
+      whsRows = await sl.getAll('Warehouses', query: {
+        r'$select': 'WarehouseCode,WarehouseName,City,Country,EnableBinLocations,DefaultBin',
+        r'$filter': "Inactive eq 'tNO'",
+      });
+    } on SapException catch (e) {
+      if (e.unreachable) rethrow;
+      throw SapException('Warehouses could not be read: ${e.message}', code: e.code, status: e.status);
+    }
+    var groupRows = const <Json>[];
+    try {
+      groupRows = await sl.getAll('ItemGroups', query: {r'$select': 'Number,GroupName'});
+    } on SapException catch (e) {
+      if (e.unreachable) rethrow;
+    }
     final md = SlMasterData._(sl, {for (final g in groupRows) (g['Number'] as num).toInt(): '${g['GroupName']}'});
     int? abs(Json w) => (w['DefaultBin'] as num?)?.toInt();
-    await md.loadBins([for (final w in whsRows) ?abs(w)]);
+    try {
+      await md.loadBins([for (final w in whsRows) ?abs(w)]);
+    } on SapException catch (e) {
+      if (e.unreachable) rethrow;
+    }
     for (final w in whsRows) {
       final code = '${w['WarehouseCode']}';
       md.warehouses[code] = Warehouse(
