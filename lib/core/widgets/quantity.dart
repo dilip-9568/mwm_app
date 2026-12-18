@@ -209,6 +209,31 @@ class _KeypadSheetState extends State<_KeypadSheet> {
     });
   }
 
+  static const double _maxKeyHeight = 54;
+  static const double _minKeyHeight = 40;
+
+  Widget _key(BuildContext context, String k, double height) {
+    if (k.isEmpty) return SizedBox(height: height);
+    final p = context.palette;
+    return Material(
+      color: p.surfaceAlt,
+      borderRadius: BorderRadius.circular(AppRadius.md),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(AppRadius.md),
+        onTap: () => _press(k),
+        onLongPress: k == '⌫' ? () => setState(() => _input = '') : null,
+        child: SizedBox(
+          height: height,
+          child: Center(
+            child: k == '⌫'
+                ? Icon(Icons.backspace_outlined, color: p.textSecondary)
+                : Text(k, style: context.text.headlineSmall?.copyWith(fontWeight: FontWeight.w500)),
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
@@ -289,43 +314,41 @@ class _KeypadSheetState extends State<_KeypadSheet> {
             ],
           ),
           const SizedBox(height: AppSpace.sm),
-          for (final row in [
-            ['1', '2', '3'],
-            ['4', '5', '6'],
-            ['7', '8', '9'],
-            [widget.allowDecimal ? '.' : '', '0', '⌫'],
-          ])
-            Padding(
-              padding: const EdgeInsets.only(bottom: AppSpace.xs),
-              child: Row(
-                children: [
-                  for (final k in row) ...[
-                    Expanded(
-                      child: k.isEmpty
-                          ? const SizedBox(height: 54)
-                          : Material(
-                              color: p.surfaceAlt,
-                              borderRadius: BorderRadius.circular(AppRadius.md),
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(AppRadius.md),
-                                onTap: () => _press(k),
-                                onLongPress: k == '⌫' ? () => setState(() => _input = '') : null,
-                                child: SizedBox(
-                                  height: 54,
-                                  child: Center(
-                                    child: k == '⌫'
-                                        ? Icon(Icons.backspace_outlined, color: p.textSecondary)
-                                        : Text(k, style: context.text.headlineSmall?.copyWith(fontWeight: FontWeight.w500)),
-                                  ),
-                                ),
-                              ),
-                            ),
-                    ),
-                    if (k != row.last) const SizedBox(width: AppSpace.xs),
-                  ],
-                ],
-              ),
+          // The keypad takes whatever height is left, so the confirm button
+          // below always stays on screen on short handheld displays.
+          Flexible(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                const rows = 4;
+                final fit = (constraints.maxHeight - rows * AppSpace.xs) / rows;
+                final keyH = fit.isFinite ? fit.clamp(_minKeyHeight, _maxKeyHeight) : _maxKeyHeight;
+                return SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (final row in [
+                        ['1', '2', '3'],
+                        ['4', '5', '6'],
+                        ['7', '8', '9'],
+                        [widget.allowDecimal ? '.' : '', '0', '⌫'],
+                      ])
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: AppSpace.xs),
+                          child: Row(
+                            children: [
+                              for (final k in row) ...[
+                                Expanded(child: _key(context, k, keyH)),
+                                if (k != row.last) const SizedBox(width: AppSpace.xs),
+                              ],
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                );
+              },
             ),
+          ),
           const SizedBox(height: AppSpace.xs),
           FilledButton.icon(
             onPressed: _tooHigh ? null : () => Navigator.pop(context, _value),

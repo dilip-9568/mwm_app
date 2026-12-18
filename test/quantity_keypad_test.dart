@@ -5,9 +5,16 @@ import 'package:mwm_app/core/widgets/quantity.dart';
 import 'package:mwm_app/l10n/app_localizations.dart';
 
 /// Opens the keypad, taps [keys] and confirms; returns what it gave back.
-Future<double?> _enter(WidgetTester tester, List<String> keys, {bool allowDecimal = true}) async {
-  tester.view.physicalSize = const Size(1080, 2400);
-  tester.view.devicePixelRatio = 2.5;
+Future<double?> _enter(
+  WidgetTester tester,
+  List<String> keys, {
+  bool allowDecimal = true,
+  Size physicalSize = const Size(1080, 2400),
+  double devicePixelRatio = 2.5,
+  double? max,
+}) async {
+  tester.view.physicalSize = physicalSize;
+  tester.view.devicePixelRatio = devicePixelRatio;
   addTearDown(tester.view.reset);
 
   double? result;
@@ -19,7 +26,15 @@ Future<double?> _enter(WidgetTester tester, List<String> keys, {bool allowDecima
     home: Builder(
       builder: (context) => Scaffold(
         body: TextButton(
-          onPressed: () async => result = await showQuantityKeypad(context, title: 'ITEM', allowDecimal: allowDecimal),
+          onPressed: () async => result = await showQuantityKeypad(
+            context,
+            title: 'ITEM',
+            subtitle: 'Item description',
+            max: max,
+            maxLabel: max == null ? null : 'Required 50',
+            uom: 'Kg',
+            allowDecimal: allowDecimal,
+          ),
           child: const Text('open'),
         ),
       ),
@@ -31,7 +46,10 @@ Future<double?> _enter(WidgetTester tester, List<String> keys, {bool allowDecima
     await tester.tap(find.text(k).last);
     await tester.pump();
   }
-  await tester.tap(find.text('Confirm quantity'));
+  final confirm = find.text('Confirm quantity');
+  final screen = tester.view.physicalSize / tester.view.devicePixelRatio;
+  expect(tester.getRect(confirm).bottom, lessThanOrEqualTo(screen.height), reason: 'confirm button must be on screen');
+  await tester.tap(confirm);
   await tester.pumpAndSettle();
   return result;
 }
@@ -50,5 +68,13 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
     expect(find.text('.'), findsNothing);
+  });
+
+  testWidgets('confirm button stays on screen on a small handheld', (tester) async {
+    // 480x800 px at 1.5x = 320x533 dp, like the A015 scanner.
+    expect(
+      await _enter(tester, ['5', '0'], physicalSize: const Size(480, 800), devicePixelRatio: 1.5, max: 50),
+      50,
+    );
   });
 }
