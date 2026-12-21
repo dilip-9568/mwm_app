@@ -108,6 +108,11 @@ class AppLocalizationsHu extends AppLocalizations {
       'Az SAP-felhasználója ehhez nem jogosult. Kérje meg az SAP-rendszergazdát, hogy adja meg az Általános jogosultságok között.';
 
   @override
+  String noPermissionForDocumentData(String document) {
+    return 'Az SAP elutasította ezt a(z) „$document” bizonylatot az SAP-felhasználója számára (SAP -1: Failed to initialize object data). A felhasználója könyvelheti, tehát valami más hiányzik az SAP-ban, például egy további jogosultság vagy licenc. Kérje meg az SAP-rendszergazdát, hogy ellenőrizze a felhasználót az Általános jogosultságok és a Licenckezelés között.';
+  }
+
+  @override
   String noPermissionToPost(String document) {
     return 'Az SAP-felhasználója nem könyvelhet „$document” bizonylatot. Kérjen teljes jogosultságot az SAP-rendszergazdától a(z) „$document” bizonylatra az Általános jogosultságok között.';
   }

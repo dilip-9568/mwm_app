@@ -38,9 +38,15 @@ void main() {
     await dir.delete(recursive: true);
   });
 
+  /// The log files written, except the diagnostic trace (every call).
+  List<File> logFiles() => [
+        for (final f in dir.listSync().whereType<File>())
+          if (!f.uri.pathSegments.last.startsWith('sap-trace-')) f,
+      ];
+
   Future<String> logged() async {
     await SapErrorLog.flush();
-    final files = dir.listSync().whereType<File>().toList();
+    final files = logFiles();
     return files.isEmpty ? '' : files.single.readAsStringSync();
   }
 
@@ -52,7 +58,7 @@ void main() {
     await expectLater(client.patch('PickLists(3)', {'PickListsLines': []}), throwsA(isA<SapException>()));
 
     final text = await logged();
-    expect(dir.listSync().single.path, matches(RegExp(r'sap-errors-\d{4}-\d{2}-\d{2}\.log$')));
+    expect(logFiles().single.path, matches(RegExp(r'sap-errors-\d{4}-\d{2}-\d{2}\.log$')));
     expect(text, contains('PATCH PickLists(3) -> HTTP 400, SAP -4014'));
     expect(text, contains('Cannot add row without complete selection of batch/serial numbers'));
     expect(text, contains('request: {"PickListsLines":[]}'));
@@ -126,7 +132,7 @@ void main() {
     });
 
     await SapErrorLog.flush();
-    final file = dir.listSync().whereType<File>().single;
+    final file = logFiles().single;
     expect(file.path, matches(RegExp(r'sap-success-\d{4}-\d{2}-\d{2}\.log$')));
     final text = file.readAsStringSync();
     expect(text, contains('PATCH Orders(4) -> HTTP 204'));

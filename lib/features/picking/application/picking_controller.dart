@@ -40,6 +40,7 @@ class PickingState {
     this.sourceBin,
     this.sourceWarehouse,
     this.notice,
+    this.steps = const {},
   });
 
   final PickList pickList;
@@ -87,6 +88,11 @@ class PickingState {
   /// Warehouse of [sourceBin].
   final String? sourceWarehouse;
   final ScanNotice? notice;
+
+  /// Line → the quantity on its last scanned 2D label (a 2.5 kg tin), which
+  /// the keypad's quick-add chips step by.
+  final Map<int, double> steps;
+  double stepOf(int lineNum) => steps[lineNum] ?? 1;
 
   PickLine line(int lineNum) => pickList.lines.firstWhere((l) => l.lineNum == lineNum);
 
@@ -156,6 +162,7 @@ class PickingState {
     String? sourceWarehouse,
     bool clearSourceBin = false,
     ScanNotice? notice,
+    Map<int, double>? steps,
   }) {
     final next = clearCurrent ? null : (current ?? this.current);
     final sameLine = next == this.current;
@@ -176,6 +183,7 @@ class PickingState {
       sourceBin: clearSourceBin ? null : sourceBin ?? this.sourceBin,
       sourceWarehouse: clearSourceBin ? null : sourceWarehouse ?? this.sourceWarehouse,
       notice: notice ?? this.notice,
+      steps: steps ?? this.steps,
     );
   }
 }
@@ -441,10 +449,11 @@ class PickingController extends AsyncNotifier<PickingState> {
       final short = await _lacksStock(line, bin, qty);
       if (short != null) return short;
     }
-    return _addPicked(line, qty, batch);
+    return _addPicked(line, qty, batch, step: res.packQuantity);
   }
 
-  ScanTone _addPicked(PickLine line, double qty, String? batch) {
+  /// [step] is the scanned label's own quantity; the line keeps the latest.
+  ScanTone _addPicked(PickLine line, double qty, String? batch, {double? step}) {
     final next = _s.pickedOf(line.lineNum) + qty;
     final bin = binOf(line.lineNum);
     final byBin = {...?_s.pickedByBin[line.lineNum]};
@@ -459,6 +468,7 @@ class PickingController extends AsyncNotifier<PickingState> {
       batches: {..._s.batches, line.lineNum: lineBatches},
       unscannedQty: unscanned ? _s.unscannedQty + qty : 0,
       unscannedBatches: unscanned && batch != null ? _plus(_s.unscannedBatches, batch, qty) : null,
+      steps: step == null ? null : {..._s.steps, line.lineNum: step},
     ));
     if (next >= line.requiredQty) {
       // The line stays selected until its bin is scanned.

@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../state/session_controller.dart';
 import '../state/settings_controller.dart';
 import 'auth_repository.dart';
 import 'dashboard_repository.dart';
@@ -37,9 +38,15 @@ final authRepositoryProvider = Provider<AuthRepository>((ref) => SlAuthRepositor
 
 final _slInventoryProvider = Provider<SlInventoryRepository>((ref) => SlInventoryRepository(_live(ref)));
 
-final _activityLogProvider = Provider<LocalActivityRepository>(
-  (ref) => LocalActivityRepository(ref.watch(sharedPreferencesProvider), companyDb: _live(ref).companyDb),
-);
+final _activityLogProvider = Provider<LocalActivityRepository>((ref) {
+  final user = ref.watch(sessionProvider)?.user;
+  return LocalActivityRepository(
+    ref.watch(sharedPreferencesProvider),
+    companyDb: _live(ref).companyDb,
+    userCode: user?.userCode ?? '',
+    userName: user?.displayName ?? '',
+  );
+});
 
 T _sl<T>(Ref ref, T Function(SlSession s, LocalActivityRepository a, SlInventoryRepository i) create) =>
     create(_live(ref), ref.watch(_activityLogProvider), ref.watch(_slInventoryProvider));

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../l10n/app_localizations.dart';
 import '../shared/models/documents.dart';
+import '../shared/models/user.dart';
 
 /// Top-level navigation sections.
 enum NavSection { goodsIn, picking, goodsOut, stockMovement, information, printing }
@@ -39,6 +40,14 @@ enum AppModule {
   final String route;
   final IconData icon;
   final SapObject? object;
+
+  /// Whether the menu is shown in [session]: hidden when SAP refuses the
+  /// user its document, or (Stock Info) the stock reads.
+  bool allowed(Session? session) {
+    if (session == null) return true;
+    if (object != null && session.deniedPostings.contains(object)) return false;
+    return this != AppModule.stockInfo || session.canReadStock;
+  }
 
   String title(AppLocalizations l) => switch (this) {
         AppModule.goodsReceipt => l.moduleGoodsReceipt,

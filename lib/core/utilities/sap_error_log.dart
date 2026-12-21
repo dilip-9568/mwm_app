@@ -82,8 +82,9 @@ abstract final class SapErrorLog {
     int? code,
     String? request,
     String? reply,
+    String? trace,
   }) =>
-      _record('sap-errors', method, target, message, status, code, request, reply);
+      _record('sap-errors', method, target, message, status, code, request, reply, trace);
 
   /// Records one successful write; [request] must not hold a password.
   static void success({
@@ -93,28 +94,35 @@ abstract final class SapErrorLog {
     String? request,
     String? reply,
   }) =>
-      _record('sap-success', method, target, null, status, null, request, reply);
+      _record('sap-success', method, target, null, status, null, request, reply, null);
 
   static void _record(String prefix, String method, String target, String? message, int? status, int? code,
-      String? request, String? reply) {
+      String? request, String? reply, String? trace) {
     final now = DateTime.now();
     final entry = StringBuffer()
       ..writeln('==== ${_stamp(now)} ====')
       ..writeln('$method ${target.isEmpty ? '/' : target} -> '
           '${status == null ? 'not reached' : 'HTTP $status'}${code == null ? '' : ', SAP $code'}');
     if (message != null) entry.writeln(message);
+    if (trace != null) entry.writeln('trace: $trace');
     if (request != null && request.isNotEmpty) entry.writeln('request: ${_cap(request)}');
     if (reply != null && reply.trim().isNotEmpty) entry.writeln('reply: ${_cap(reply.trim())}');
     entry.writeln();
     final text = entry.toString();
 
     if (kDebugMode) debugPrint(text);
+    write(prefix, text, now: now);
+  }
+
+  /// Appends [text] to today's `[prefix]-YYYY-MM-DD.log` in the log folder
+  /// (nothing before [init] has found it). Writes keep their order.
+  static void write(String prefix, String text, {DateTime? now}) {
     final dir = _dir;
     if (dir == null) return;
-    final day = '$prefix-${_stamp(now).substring(0, 10)}';
+    final day = '$prefix-${_stamp(now ?? DateTime.now()).substring(0, 10)}';
     _writes = _writes
         .then((_) => _append(dir, day, text))
-        .then<void>((_) {}, onError: (Object e) => debugPrint('SAP error log write failed: $e'));
+        .then<void>((_) {}, onError: (Object e) => debugPrint('SAP log write failed: $e'));
   }
 
   /// Appends [text] to the file named [day] (`sap-errors-YYYY-MM-DD`),

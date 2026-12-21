@@ -2,7 +2,7 @@ name: mwm_app
 description: "CIT Mobile Warehouse (CIT_MWM) – enterprise warehouse operations for SAP Business One. UI-first build running on local demo data."
 publish_to: 'none'
 
-version: 2.1.0+3
+version: 2.1.1+4
 
 environment:
   sdk: ^3.13.3
@@ -12,6 +12,7 @@ dependencies:
   barcode: ^2.2.9
   battery_plus: ^7.1.2
   connectivity_plus: ^7.3.1
+  device_info_plus: ^13.3.0
   flutter:
     sdk: flutter
   flutter_localizations:
@@ -20,6 +21,7 @@ dependencies:
   go_router: ^18.1.1
   intl: any
   mobile_scanner: ^7.5.0
+  package_info_plus: ^10.2.2
   path_provider: ^2.1.6
   shared_preferences: ^2.5.6
   vibration: ^3.2.1

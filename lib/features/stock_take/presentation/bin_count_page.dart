@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../../app/theme/tokens.dart';
 import '../../../core/utilities/context_ext.dart';
 import '../../../core/utilities/formatters.dart';
+import '../../../core/utilities/sap_trace.dart';
 import '../../../core/widgets/feedback.dart';
 import '../../../core/widgets/item_line_tile.dart';
 import '../../../core/widgets/location.dart';
@@ -81,7 +82,7 @@ class _BinCountPageState extends ConsumerState<BinCountPage> {
     );
     if (!ok || !mounted) return;
     setState(() => _saving = true);
-    await _ctrl.save();
+    await SapTrace.action('save bin count ${s.bin}', _ctrl.save, posting: true);
     if (!mounted) return;
     HapticFeedback.mediumImpact();
     showToast(context, l.binSaved(s.bin), tone: Tone.success);

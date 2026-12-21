@@ -34,9 +34,13 @@ void main() {
     expect(find.text('No permission in SAP'), findsOneWidget);
   });
 
-  test('a posting the user may only read is a missing authorization', () {
-    // SAP's reply to a Goods Receipt by a user with Read Only on it (SBODEMO, 2026-12-18).
-    expect(const SapException('Failed to initialize object data', code: -1, status: 400).notPermitted, isTrue);
+  test('a posting SAP refuses with -1 is a missing authorization of its own kind', () {
+    // SAP's reply to a Goods Receipt by a user with Full Authorisation on it
+    // that posts for manager (SBODEMO, 2026-12-21).
+    const related = SapException('Failed to initialize object data', code: -1, status: 400);
+    expect(related.notPermitted, isTrue);
+    expect(related.relatedNotPermitted, isTrue);
+    expect(const SapException('x', code: -6006, status: 403).relatedNotPermitted, isFalse);
     expect(const SapException('Other failure', code: -1, status: 400).notPermitted, isFalse);
     expect(const SapException('Quantity falls into negative inventory', code: -5002, status: 400).notPermitted, isFalse);
   });

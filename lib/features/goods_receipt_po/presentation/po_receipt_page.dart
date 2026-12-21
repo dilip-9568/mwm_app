@@ -378,6 +378,7 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
                 else
                   QuantityStepper(
                     value: _d.quantity,
+                    step: _d.step,
                     max: widget.line.openQty,
                     onChanged: (q) => setState(() => _d = _d.copyWith(quantity: q)),
                     onTapValue: () async {
@@ -389,6 +390,7 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
                         maxLabel: l.openQty(Fmt.qty(widget.line.openQty)),
                         uom: item.uom,
                         allowDecimal: !item.isSerial,
+                        step: _d.step,
                       );
                       if (q != null) setState(() => _d = _d.copyWith(quantity: q));
                     },
@@ -414,6 +416,7 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
                       batch: v.trim().isEmpty ? null : v.trim(),
                       serials: _d.serials,
                       expiry: _d.expiry,
+                      step: _d.step,
                     )),
               ),
               const SizedBox(height: AppSpace.xs),

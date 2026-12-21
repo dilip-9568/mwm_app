@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../shared/models/app_settings.dart';
+import '../utilities/sap_trace.dart';
 import '../../shared/state/settings_controller.dart';
 
 /// Abstraction over the barcode input source.
@@ -44,6 +45,7 @@ class KeyboardScannerService implements ScannerService {
   void submit(String raw) {
     final value = raw.trim();
     if (value.isEmpty || _controller.isClosed) return;
+    SapTrace.event('SCAN', '${isHardware ? 'scanner' : 'typed/camera'} "${SapTrace.oneLine(value, 120)}" screen=${SapTrace.screen}');
     _controller.add(raw);
   }
 

@@ -364,7 +364,9 @@ class TxSessionController extends Notifier<TxSessionState> {
     if (await _lacksCost(item, kind.usesSource ? loc.from : loc.to)) return ScanTone.error;
 
     // Transfer requests are item-level: no batch/serial handling.
-    if (kind == TxKind.transferRequest) return _addOrMerge(item, qty, from: loc.from, to: loc.to);
+    if (kind == TxKind.transferRequest) {
+      return _addOrMerge(item, qty, from: loc.from, to: loc.to, step: res.packQuantity);
+    }
 
     if (item.isSerial || res.serial != null) {
       final serial = res.serial;
@@ -397,14 +399,14 @@ class TxSessionController extends Notifier<TxSessionState> {
       if (already + qty > avail) {
         return _say(ScanTone.error, NoticeCode.insufficientStock, {'item': item.code, 'available': Fmt.qty(avail)});
       }
-      final tone = _addOrMerge(item, qty, from: from, to: loc.to, batch: batch, expiry: expiry);
+      final tone = _addOrMerge(item, qty, from: from, to: loc.to, batch: batch, expiry: expiry, step: res.packQuantity);
       await _refreshAvailability();
       // A batch picked for the operator (first expiry) is shown on the row's
       // chip only, with no separate notice (client request 2026-12-15).
       return tone;
     }
 
-    final tone = _addOrMerge(item, qty, from: from, to: loc.to, batch: batch, expiry: expiry);
+    final tone = _addOrMerge(item, qty, from: from, to: loc.to, batch: batch, expiry: expiry, step: res.packQuantity);
     if (item.isBatch && batch == null) return _say(ScanTone.warning, NoticeCode.batchRequired, {'item': item.code});
     return tone;
   }
@@ -469,17 +471,35 @@ class TxSessionController extends Notifier<TxSessionState> {
     return tone;
   }
 
-  ScanTone _addOrMerge(Item item, double qty, {LocationRef? from, LocationRef? to, String? batch, DateTime? expiry}) {
+  /// [step] is the scanned label's own quantity; a row keeps the latest one.
+  ScanTone _addOrMerge(
+    Item item,
+    double qty, {
+    LocationRef? from,
+    LocationRef? to,
+    String? batch,
+    DateTime? expiry,
+    double? step,
+  }) {
     final existing = state.lines
         .where((l) => l.item.code == item.code && l.batch == batch && l.serial == null && l.from == from && l.to == to)
         .firstOrNull;
     if (existing != null && !item.isSerial) {
       final next = existing.quantity + qty;
-      _replaceLine(existing.copyWith(quantity: next));
+      _replaceLine(existing.copyWith(quantity: next, step: step));
       state = state.copyWith(selectedId: existing.id);
       return _say(ScanTone.success, NoticeCode.qtyIncreased, {'item': item.code, 'qty': Fmt.qty(next)});
     }
-    _addLine(TxLine(id: _newId(), item: item, quantity: qty, batch: batch, expiry: expiry, from: from, to: to));
+    _addLine(TxLine(
+      id: _newId(),
+      item: item,
+      quantity: qty,
+      batch: batch,
+      expiry: expiry,
+      from: from,
+      to: to,
+      step: step ?? 1,
+    ));
     return _say(ScanTone.success, NoticeCode.itemAdded, {'item': item.code});
   }
 

@@ -1067,7 +1067,7 @@ class SlTransferRequestRepository implements TransferRequestRepository {
   }
 
   Future<Set<int>> _createdHere() async => {
-        for (final a in await _d.activity.recent(limit: 200))
+        for (final a in await _d.activity.deviceLog(limit: 200))
           if (a.object == SapObject.transferRequest) a.docNum,
       };
 
@@ -1353,7 +1353,8 @@ class SlDashboardRepository implements DashboardRepository {
   Future<DashboardStats> summary() async {
     final today = sapDate(DateTime.now());
     (String, Map<String, String>) count(String entity, String filter) => ('$entity/\$count', {r'$filter': filter});
-    final replies = await _session.client.batchGet([
+    // A count of documents the user may not read (SAP authorizations) is 0.
+    final replies = await _session.client.batchGetAllowed([
       count('PurchaseOrders', "DocumentStatus eq 'bost_Open'"),
       count('PurchaseOrders', "DocumentStatus eq 'bost_Open' and DocDueDate le '$today'"),
       count('PickLists', "Status eq 'ps_Released' or Status eq 'ps_PartiallyPicked'"),
@@ -1361,7 +1362,14 @@ class SlDashboardRepository implements DashboardRepository {
       count('InventoryTransferRequests', "DocumentStatus eq 'bost_Open'"),
       count('InventoryCountings', "DocumentStatus eq 'cdsOpen'"),
     ]);
-    final [orders, due, picks, deliverable, requests, countings] = [for (final r in replies) int.tryParse(r) ?? 0];
+    final [orders, due, picks, deliverable, requests, countings] = [for (final r in replies) int.tryParse(r ?? '') ?? 0];
+    int lowStock;
+    try {
+      lowStock = await _inventory.lowStockCount();
+    } on SapException catch (e) {
+      if (!e.notPermitted) rethrow;
+      lowStock = 0;
+    }
     return DashboardStats(
       openOrders: orders,
       ordersDueToday: due,
@@ -1370,7 +1378,7 @@ class SlDashboardRepository implements DashboardRepository {
       deliverable: deliverable,
       openRequests: requests,
       openCounts: countings,
-      lowStockCount: await _inventory.lowStockCount(),
+      lowStockCount: lowStock,
     );
   }
 }

@@ -7,6 +7,8 @@ import '../utilities/context_ext.dart';
 import '../utilities/formatters.dart';
 
 /// Compact − value + control. Tapping the value opens the keypad.
+/// +/− move by [step]: on scan rows the quantity of the scanned 2D label,
+/// so a 2.5 kg tin goes 2.5 → 5 → 7.5.
 class QuantityStepper extends StatelessWidget {
   const QuantityStepper({
     super.key,
@@ -30,8 +32,10 @@ class QuantityStepper extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final canDec = enabled && value - step >= min;
-    final canInc = enabled && (max == null || value + step <= max!);
+    final down = _round(value - step);
+    final up = _round(value + step);
+    final canDec = enabled && down >= min;
+    final canInc = enabled && (max == null || up <= max!);
     return Container(
       height: 36,
       decoration: BoxDecoration(
@@ -48,7 +52,7 @@ class QuantityStepper extends StatelessWidget {
             onTap: canDec
                 ? () {
                     HapticFeedback.selectionClick();
-                    onChanged(value - step);
+                    onChanged(down);
                   }
                 : null,
           ),
@@ -78,7 +82,7 @@ class QuantityStepper extends StatelessWidget {
             onTap: canInc
                 ? () {
                     HapticFeedback.selectionClick();
-                    onChanged(value + step);
+                    onChanged(up);
                   }
                 : null,
           ),
@@ -86,6 +90,9 @@ class QuantityStepper extends StatelessWidget {
       ),
     );
   }
+
+  /// To the 3 decimals [Fmt.qty] shows, so 0.1 + 0.2 lands on 0.3.
+  static double _round(double v) => (v * 1000).roundToDouble() / 1000;
 }
 
 class _StepButton extends StatelessWidget {
@@ -115,6 +122,8 @@ class _StepButton extends StatelessWidget {
 /// Opens a large industrial keypad for quantity entry.
 /// Returns null when cancelled. Decimals (e.g. 2.5) are allowed unless
 /// [allowDecimal] is false, which callers pass for serial-managed items.
+/// The quick-add chips +1, +5, +10 and +100 count packs of [step], the
+/// quantity of the scanned 2D label: for a 2.5 kg tin +1 adds 2.5, 2.5 → 5.
 Future<double?> showQuantityKeypad(
   BuildContext context, {
   required String title,
@@ -124,6 +133,7 @@ Future<double?> showQuantityKeypad(
   String? maxLabel,
   String uom = '',
   bool allowDecimal = true,
+  double step = 1,
 }) {
   return showModalBottomSheet<double>(
     context: context,
@@ -137,6 +147,7 @@ Future<double?> showQuantityKeypad(
       maxLabel: maxLabel,
       uom: uom,
       allowDecimal: allowDecimal,
+      step: step > 0 ? step : 1,
     ),
   );
 }
@@ -150,6 +161,7 @@ class _KeypadSheet extends StatefulWidget {
     required this.maxLabel,
     required this.uom,
     required this.allowDecimal,
+    required this.step,
   });
 
   final String title;
@@ -159,6 +171,7 @@ class _KeypadSheet extends StatefulWidget {
   final String? maxLabel;
   final String uom;
   final bool allowDecimal;
+  final double step;
 
   @override
   State<_KeypadSheet> createState() => _KeypadSheetState();
@@ -286,12 +299,12 @@ class _KeypadSheetState extends State<_KeypadSheet> {
           const SizedBox(height: AppSpace.xs),
           Row(
             children: [
-              for (final d in const [1.0, 5.0, 10.0, 100.0]) ...[
+              for (final n in const [1, 5, 10, 100]) ...[
                 Expanded(
                   child: OutlinedButton(
                     style: OutlinedButton.styleFrom(minimumSize: const Size(0, 40), padding: EdgeInsets.zero),
-                    onPressed: () => _add(d),
-                    child: Text('+${Fmt.qty(d)}'),
+                    onPressed: () => _add(n * widget.step),
+                    child: Text('+$n'),
                   ),
                 ),
                 const SizedBox(width: AppSpace.xs),

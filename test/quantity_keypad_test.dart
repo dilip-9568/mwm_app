@@ -12,6 +12,7 @@ Future<double?> _enter(
   Size physicalSize = const Size(1080, 2400),
   double devicePixelRatio = 2.5,
   double? max,
+  double step = 1,
 }) async {
   tester.view.physicalSize = physicalSize;
   tester.view.devicePixelRatio = devicePixelRatio;
@@ -34,6 +35,7 @@ Future<double?> _enter(
             maxLabel: max == null ? null : 'Required 50',
             uom: 'Kg',
             allowDecimal: allowDecimal,
+            step: step,
           ),
           child: const Text('open'),
         ),
@@ -55,6 +57,18 @@ Future<double?> _enter(
 }
 
 void main() {
+  testWidgets('+1 is one scanned pack: a 2.5 kg tin goes 2.5 → 5', (tester) async {
+    expect(await _enter(tester, ['+1', '+1'], step: 2.5), 5);
+  });
+
+  testWidgets('+5 is five scanned packs of 2.5 kg', (tester) async {
+    expect(await _enter(tester, ['+5'], step: 2.5), 12.5);
+  });
+
+  testWidgets('without a scanned pack the chips add 1, 5, 10 and 100', (tester) async {
+    expect(await _enter(tester, ['+1', '+5']), 6);
+  });
+
   testWidgets('a decimal quantity like 2.5 can be typed', (tester) async {
     expect(await _enter(tester, ['2', '.', '5']), 2.5);
   });

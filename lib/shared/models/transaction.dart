@@ -36,6 +36,7 @@ class TxLine {
     this.expiry,
     this.from,
     this.to,
+    this.step = 1,
   });
 
   final String id;
@@ -51,6 +52,10 @@ class TxLine {
   final LocationRef? from;
   final LocationRef? to;
 
+  /// What +/− adds or takes away: the quantity on the scanned label (a
+  /// 2.5 kg tin steps by 2.5), else 1.
+  final double step;
+
   /// A location this kind needs is still missing (legacy orange ⚠).
   bool missingLocation(TxKind kind) => (kind.usesSource && from == null) || (kind.usesTarget && to == null);
 
@@ -61,6 +66,7 @@ class TxLine {
     DateTime? expiry,
     LocationRef? from,
     LocationRef? to,
+    double? step,
     bool clearBatch = false,
     bool clearSerial = false,
   }) =>
@@ -73,6 +79,7 @@ class TxLine {
         expiry: expiry ?? this.expiry,
         from: from ?? this.from,
         to: to ?? this.to,
+        step: step ?? this.step,
       );
 }
 

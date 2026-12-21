@@ -109,6 +109,11 @@ class AppLocalizationsDe extends AppLocalizations {
       'Ihr SAP-Benutzer ist dafür nicht berechtigt. Bitten Sie Ihren SAP-Administrator, die Berechtigung unter Allgemeine Berechtigungen zu erteilen.';
 
   @override
+  String noPermissionForDocumentData(String document) {
+    return 'SAP hat diesen Beleg „$document“ für Ihren SAP-Benutzer abgelehnt (SAP -1: Failed to initialize object data). Ihr Benutzer darf ihn buchen, also fehlt ihm in SAP etwas anderes, etwa eine weitere Berechtigung oder eine Lizenz. Bitten Sie Ihren SAP-Administrator, den Benutzer unter Allgemeine Berechtigungen und Lizenzverwaltung zu prüfen.';
+  }
+
+  @override
   String noPermissionToPost(String document) {
     return 'Ihr SAP-Benutzer darf keinen Beleg „$document“ buchen. Bitten Sie Ihren SAP-Administrator um die volle Berechtigung für „$document“ unter Allgemeine Berechtigungen.';
   }

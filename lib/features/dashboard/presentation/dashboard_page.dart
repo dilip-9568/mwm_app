@@ -13,6 +13,7 @@ import '../../../core/widgets/skeleton.dart';
 import '../../../core/widgets/status_badge.dart';
 import '../../../core/widgets/surfaces.dart';
 import '../../../shared/state/data_providers.dart';
+import '../../../shared/state/session_controller.dart';
 import '../application/dashboard_providers.dart';
 import 'widgets/activity_widgets.dart';
 import 'widgets/app_drawer.dart';
@@ -43,6 +44,9 @@ class _DashboardContent extends ConsumerWidget {
     final l = context.l10n;
     final stats = ref.watch(dashboardStatsProvider);
     final activity = ref.watch(recentActivityProvider);
+    // Menus SAP does not let this user use are hidden.
+    final session = ref.watch(sessionProvider);
+    final modules = [for (final m in AppModule.values) if (m.allowed(session)) m];
     final maxWidth = wide ? 1100.0 : double.infinity;
 
     Future<void> refresh() async {
@@ -72,7 +76,7 @@ class _DashboardContent extends ConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       SectionHeader(title: l.mainMenu, padding: headerPadding),
-                      _ModuleGrid(stats: stats.value, fitHeight: below - headerHeight - AppSpace.md),
+                      _ModuleGrid(modules: modules, stats: stats.value, fitHeight: below - headerHeight - AppSpace.md),
                     ],
                   ),
                 ),
@@ -202,7 +206,8 @@ class _StatusPill extends ConsumerWidget {
 /// more as the width allows. Tiles share [fitHeight] so the whole grid fits
 /// on screen, but never shrink below a readable size.
 class _ModuleGrid extends StatelessWidget {
-  const _ModuleGrid({required this.stats, required this.fitHeight});
+  const _ModuleGrid({required this.modules, required this.stats, required this.fitHeight});
+  final List<AppModule> modules;
   final DashboardStats? stats;
   final double fitHeight;
 
@@ -222,7 +227,6 @@ class _ModuleGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const modules = AppModule.values;
     const gap = AppSpace.xs;
     // Two title lines follow the text scale so large system fonts never clip.
     final textHeight = MediaQuery.textScalerOf(context).scale(38);

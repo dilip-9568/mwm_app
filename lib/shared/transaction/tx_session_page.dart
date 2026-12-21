@@ -265,6 +265,7 @@ class _TxSessionPageState extends ConsumerState<TxSessionPage> {
                               allowDecimal: !line.item.isSerial,
                               max: s.available[line.id],
                               maxLabel: s.available[line.id] == null ? null : l.availableAtSource(Fmt.qty(s.available[line.id]!)),
+                              step: line.step,
                             );
                             if (q != null) _ctrl.updateQty(line.id, q);
                           },
@@ -391,6 +392,7 @@ class _TxLineTile extends StatelessWidget {
                   children: [
                     QuantityStepper(
                       value: line.quantity,
+                      step: line.step,
                       onChanged: onQty,
                       min: item.isSerial ? 1 : 0,
                       max: item.isSerial ? 1 : null,
@@ -478,6 +480,7 @@ class _LineEditorSheetState extends ConsumerState<_LineEditorSheet> {
                 else
                   QuantityStepper(
                     value: _line.quantity,
+                    step: _line.step,
                     onChanged: (q) => setState(() => _line = _line.copyWith(quantity: q)),
                     onTapValue: () async {
                       final q = await showQuantityKeypad(
@@ -487,6 +490,7 @@ class _LineEditorSheetState extends ConsumerState<_LineEditorSheet> {
                         uom: item.uom,
                         max: widget.available,
                         allowDecimal: !item.isSerial,
+                        step: _line.step,
                       );
                       if (q != null) setState(() => _line = _line.copyWith(quantity: q));
                     },

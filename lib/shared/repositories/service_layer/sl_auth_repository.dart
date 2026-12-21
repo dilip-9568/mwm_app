@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/utilities/sap_trace.dart';
 import '../../models/app_settings.dart';
+import '../../models/documents.dart';
 import '../../models/user.dart';
 import '../auth_repository.dart';
 import '../settings_repository.dart';
@@ -48,6 +50,10 @@ class SlAuthRepository implements AuthRepository {
       // that Service Layer applies their SAP authorizations (e.g. who may
       // post a Goods Receipt). Reads the user may not do are skipped.
       final profile = await _profile(client, username.trim());
+      // A superuser may post everything; for others SAP says which documents
+      // they may add, so the menus they may not use are hidden.
+      final denied = profile.superuser ? const <SapObject>{} : await deniedPostings(client);
+      final canReadStock = profile.superuser || await mayRunQueries(client);
       // Read while the login button shows progress, so the menu opens ready.
       onLoadingCache?.call();
       final sl = await SlSession.open(client, companyDb: company.dbName);
@@ -67,6 +73,8 @@ class SlAuthRepository implements AuthRepository {
           country: profile.country,
         ),
         startedAt: DateTime.now(),
+        deniedPostings: denied,
+        canReadStock: canReadStock,
       );
       _ref.read(slSessionProvider.notifier).start(sl);
       return session;
@@ -101,6 +109,77 @@ class SlAuthRepository implements AuthRepository {
       country: text(admin['Country']),
       defaultWarehouse: text(admin['DefaultWarehouse']),
     );
+  }
+
+  /// Service Layer entity of each document a menu posts.
+  static const postingEntities = {
+    SapObject.goodsReceipt: 'InventoryGenEntries',
+    SapObject.goodsReceiptPo: 'PurchaseDeliveryNotes',
+    SapObject.pickList: 'PickLists',
+    SapObject.delivery: 'DeliveryNotes',
+    SapObject.goodsIssue: 'InventoryGenExits',
+    SapObject.stockTransfer: 'StockTransfers',
+    SapObject.transferRequest: 'InventoryTransferRequests',
+    SapObject.inventoryCounting: 'InventoryCountings',
+  };
+
+  /// Whether SAP's answer [e] to the test document means the user may not
+  /// add it: only -6006 ("Modifying this object is not permitted") and
+  /// -3000 ("does not have permission to use this object") do. SAP answers
+  /// a test Goods Receipt/Issue with -1 "Failed to initialize object data"
+  /// whatever the user's rights (seen on SBODEMO 2026-12-21 for a user with
+  /// Full Authorisation, empty or with a line), so -1 says nothing and the
+  /// menu stays; SAP still refuses a posting the user may not make.
+  static bool refusesAdd(SapException? e) => e != null && (e.code == -6006 || e.code == -3000);
+
+  /// The documents the signed-in user may not post, found two ways (nothing
+  /// is saved):
+  /// - a read of the document type that SAP refuses (-3000): the user has
+  ///   No Authorisation on it. Needed because Service Layer does not always
+  ///   refuse the posting itself: on SBODEMO (2026-12-21) it refused reading
+  ///   Goods Receipts to a user with No Authorisation on them but accepted a
+  ///   Goods Receipt from that user;
+  /// - a test document SAP refuses ([ServiceLayerClient.probeAdd],
+  ///   [refusesAdd]), e.g. a Stock Transfer for a Read Only user.
+  /// If the check itself fails, nothing is hidden.
+  static Future<Set<SapObject>> deniedPostings(ServiceLayerClient client) async {
+    final objects = postingEntities.keys.toList();
+    try {
+      final reads = await client.batchGetAllowed([for (final o in objects) ('${postingEntities[o]}/\$count', null)]);
+      final adds = await client.probeAdd([for (final o in objects) postingEntities[o]!]);
+      final denied = <SapObject>{};
+      for (final (i, o) in objects.indexed) {
+        final entity = postingEntities[o]!;
+        final e = adds[i];
+        final readRefused = reads[i] == null;
+        final verdict = readRefused || refusesAdd(e) ? 'denied' : 'allowed';
+        SapTrace.event('PERMS', '$entity $verdict (read ${readRefused ? 'refused' : 'OK'}; '
+            'test post ${e == null ? 'passed' : 'SAP ${e.code}: ${SapTrace.oneLine(e.message)}'})');
+        if (verdict == 'denied') denied.add(o);
+      }
+      return denied;
+    } on SapException catch (e) {
+      // Lost connection: sign-in fails as it would on the next read.
+      if (e.failure != null) rethrow;
+      SapTrace.event('PERMS', 'check failed, nothing hidden: ${SapTrace.oneLine(e.message)}');
+      return const {};
+    }
+  }
+
+  /// Whether SAP lets the user run the app's saved queries (authorization
+  /// "Service Layer SQL Query"): runs one that matches no warehouse.
+  /// Without it SAP answers -6006 naming an unrelated object ("- Pick List").
+  static Future<bool> mayRunQueries(ServiceLayerClient client) async {
+    try {
+      await client.sql(SlQueries.onHand, const {'whs': '~'});
+      SapTrace.event('PERMS', 'saved queries allowed');
+      return true;
+    } on SapException catch (e) {
+      if (e.failure != null) rethrow;
+      SapTrace.event('PERMS', 'saved queries ${e.notPermitted ? 'denied' : 'unknown'} '
+          '(SAP ${e.code}: ${SapTrace.oneLine(e.message)})');
+      return !e.notPermitted;
+    }
   }
 
   /// [read]'s reply, or an empty object when SAP refuses it (e.g. missing

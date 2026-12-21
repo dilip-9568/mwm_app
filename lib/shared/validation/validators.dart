@@ -124,18 +124,22 @@ abstract final class TxValidator {
 /// Input for one purchase order line being received.
 @immutable
 class ReceiptLineDraft {
-  const ReceiptLineDraft({this.quantity = 0, this.batch, this.serials = const [], this.expiry});
+  const ReceiptLineDraft({this.quantity = 0, this.batch, this.serials = const [], this.expiry, this.step = 1});
   final double quantity;
   final String? batch;
   final List<String> serials;
   final DateTime? expiry;
 
-  ReceiptLineDraft copyWith({double? quantity, String? batch, List<String>? serials, DateTime? expiry}) =>
+  /// What +/− adds or takes away: the scanned label's quantity, else 1.
+  final double step;
+
+  ReceiptLineDraft copyWith({double? quantity, String? batch, List<String>? serials, DateTime? expiry, double? step}) =>
       ReceiptLineDraft(
         quantity: quantity ?? this.quantity,
         batch: batch ?? this.batch,
         serials: serials ?? this.serials,
         expiry: expiry ?? this.expiry,
+        step: step ?? this.step,
       );
 }
 

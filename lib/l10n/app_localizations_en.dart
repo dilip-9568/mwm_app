@@ -108,6 +108,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your SAP user is not authorised for this. Ask your SAP administrator to grant it in General Authorisations.';
 
   @override
+  String noPermissionForDocumentData(String document) {
+    return 'SAP refused this $document for your SAP user (SAP -1: Failed to initialize object data). Your user may post it, so SAP is missing something else for this user, such as another authorisation or a licence. Ask your SAP administrator to check this user in General Authorisations and License Administration.';
+  }
+
+  @override
   String noPermissionToPost(String document) {
     return 'Your SAP user may not post a $document. Ask your SAP administrator for Full Authorisation on $document in General Authorisations.';
   }

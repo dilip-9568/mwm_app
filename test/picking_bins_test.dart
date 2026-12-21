@@ -23,7 +23,8 @@ const _items = {'A': _itemA, 'B': _itemB, 'C': _itemC, '02HXX000R2-0518': _itemR
 
 /// Bins are codes starting with "MGS" or "FGS" (OTHER… is a warehouse no
 /// line uses);
-/// anything else is the item of that code, "A/X1" being item A of batch X1.
+/// anything else is the item of that code, "A/X1" being item A of batch X1
+/// and "A/X1/#25" the same on a 2D label of 2.5 kg (AI 3101, tenths).
 class _Scans implements InventoryRepository {
   @override
   Future<ScanResolution> resolve(String raw, BarcodeParser parser) async {
@@ -42,7 +43,10 @@ class _Scans implements InventoryRepository {
         normalized: raw,
         format: BarcodeFormat.plain,
         symbology: '',
-        elements: [for (final b in batch) Gs1Element('10', b)],
+        elements: [
+          for (final b in batch)
+            b.startsWith('#') ? Gs1Element('3101', b.substring(1).padLeft(6, '0')) : Gs1Element('10', b),
+        ],
       ),
       target: ScanTarget.item,
       item: _items[code],
@@ -819,6 +823,17 @@ void main() {
 
       expect(await c.handleScan('B'), ScanTone.success);
       expect(state().pickedOf(1), 1);
+    });
+
+    test('a 2.5 kg tin label picks 2.5 and the keypad steps by 2.5', () async {
+      final c = await open();
+      await c.handleScan('MGS9099');
+
+      expect(await c.handleScan('A/X1/#25'), ScanTone.success);
+      expect(state().pickedOf(0), 2.5);
+      expect(state().stepOf(0), 2.5);
+      // A line nothing was scanned on keeps the step of 1.
+      expect(state().stepOf(1), 1);
     });
 
     test('a batch-managed line needs its first batch scanned before the keypad', () async {

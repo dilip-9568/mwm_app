@@ -225,6 +225,7 @@ class _TransferFromRequestPageState extends ConsumerState<TransferFromRequestPag
                         ],
                         trailing: QuantityStepper(
                           value: now,
+                          step: s.stepOf(line.lineNum),
                           max: min(line.openQty, avail),
                           onChanged: (q) => _ctrl.setQty(line.lineNum, q),
                           onTapValue: () async {
@@ -236,6 +237,7 @@ class _TransferFromRequestPageState extends ConsumerState<TransferFromRequestPag
                               max: min(line.openQty, avail),
                               uom: item?.uom ?? '',
                               allowDecimal: !(item?.isSerial ?? false),
+                              step: s.stepOf(line.lineNum),
                             );
                             if (q != null) _ctrl.setQty(line.lineNum, q);
                           },

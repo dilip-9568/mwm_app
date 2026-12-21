@@ -437,6 +437,7 @@ class ActivityEntry {
     required this.quantity,
     required this.summary,
     required this.user,
+    this.userCode = '',
   });
 
   final String id;
@@ -448,5 +449,11 @@ class ActivityEntry {
 
   /// Short description, e.g. "Nordwerk Fasteners GmbH" or "01-RECV → 01-A-02-03".
   final String summary;
+
+  /// Display name of the user who posted.
   final String user;
+
+  /// SAP user code of the user who posted; empty for entries saved before
+  /// it was recorded.
+  final String userCode;
 }

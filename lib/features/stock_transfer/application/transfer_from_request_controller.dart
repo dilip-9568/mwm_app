@@ -36,6 +36,7 @@ class TfrState {
     this.destinationLocked = false,
     this.selected,
     this.notice,
+    this.steps = const {},
   });
 
   final TransferRequest request;
@@ -47,6 +48,10 @@ class TfrState {
   final bool destinationLocked;
   final int? selected;
   final ScanNotice? notice;
+
+  /// Line → the quantity on its last scanned label, which +/− steps by.
+  final Map<int, double> steps;
+  double stepOf(int lineNum) => steps[lineNum] ?? 1;
 
   List<TransferRequestLine> get openLines => request.lines.where((l) => l.openQty > 0).toList();
   double qtyOf(int lineNum) => qty[lineNum] ?? 0;
@@ -61,6 +66,7 @@ class TfrState {
     bool? destinationLocked,
     int? selected,
     ScanNotice? notice,
+    Map<int, double>? steps,
   }) =>
       TfrState(
         request: request,
@@ -72,6 +78,7 @@ class TfrState {
         destinationLocked: destinationLocked ?? this.destinationLocked,
         selected: selected ?? this.selected,
         notice: notice ?? this.notice,
+        steps: steps ?? this.steps,
       );
 }
 
@@ -192,7 +199,12 @@ class TransferFromRequestController extends AsyncNotifier<TfrState> {
     if (next > avail) {
       return _say(ScanTone.error, NoticeCode.insufficientStock, {'item': item.code, 'available': Fmt.qty(avail)});
     }
-    _emit(_s.copyWith(qty: {..._s.qty, line.lineNum: next}, selected: line.lineNum));
+    final pack = res.packQuantity;
+    _emit(_s.copyWith(
+      qty: {..._s.qty, line.lineNum: next},
+      selected: line.lineNum,
+      steps: pack == null ? null : {..._s.steps, line.lineNum: pack},
+    ));
     if (next >= line.openQty) return _say(ScanTone.success, NoticeCode.lineComplete, {'item': item.code});
     return _say(ScanTone.success, NoticeCode.qtyIncreased, {'item': item.code, 'qty': Fmt.qty(next)});
   }

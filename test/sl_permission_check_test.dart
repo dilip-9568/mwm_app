@@ -3,7 +3,9 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mwm_app/app/modules.dart';
 import 'package:mwm_app/shared/models/app_settings.dart';
+import 'package:mwm_app/shared/models/documents.dart';
 import 'package:mwm_app/shared/models/user.dart';
 import 'package:mwm_app/shared/repositories/auth_repository.dart';
 import 'package:mwm_app/shared/repositories/service_layer/service_layer_client.dart';
@@ -17,9 +19,17 @@ import 'package:mwm_app/shared/repositories/service_layer/sl_session.dart';
 /// Service Layer refuses the calls in [denied] (method + path, e.g.
 /// `POST CompanyService_GetAdminInfo`) the way SAP refuses any call.
 class _FakeSl {
-  _FakeSl(this.denied);
+  _FakeSl(this.denied, {this.deniedDocs = const {}, this.deniedReads = const {}});
 
   final Set<String> denied;
+
+  /// Entities whose documents SAP refuses to add (-1 "Failed to initialize
+  /// object data"), as seen for a Read Only user on SBODEMO.
+  final Set<String> deniedDocs;
+
+  /// Entities SAP refuses to let the user read (-3000), as for a user with
+  /// No Authorisation on them.
+  final Set<String> deniedReads;
   final calls = <String>[];
   final createdQueries = <String>{};
   late final HttpServer _server;
@@ -51,6 +61,50 @@ class _FakeSl {
           'message': {'lang': 'en-us', 'value': 'No permission'},
         },
       });
+    } else if (key == r'POST $batch' && body.contains('GET /b1s/v1/')) {
+      // $count reads: SAP stops at the first refused one.
+      res.statusCode = 202;
+      res.headers.set(HttpHeaders.contentTypeHeader, 'multipart/mixed;boundary=r');
+      for (final m in RegExp(r'GET /b1s/v1/(\w+)/\$count').allMatches(body)) {
+        final refused = deniedReads.contains(m[1]);
+        res.write('--r\r\nContent-Type: application/http\r\nContent-Transfer-Encoding: binary\r\n\r\n'
+            'HTTP/1.1 ${refused ? '403 Forbidden' : '200 OK'}\r\nContent-Type: text/plain\r\n\r\n'
+            '${refused ? jsonEncode({
+                'error': {
+                  'code': -3000,
+                  'message': {'lang': 'en-us', 'value': 'The current user is not permitted to query the object:${m[1]}'},
+                },
+              }) : '0'}\r\n');
+        if (refused) break;
+      }
+      res.write('--r--\r\n');
+    } else if (key == r'POST $batch') {
+      // One failed changeset per empty document: refused, or incomplete.
+      final docs = [
+        for (final m in RegExp(r'POST /b1s/v1/(\w+) HTTP').allMatches(body))
+          if (m[1] != 'Items') m[1]!,
+      ];
+      res.statusCode = 202;
+      res.headers.set(HttpHeaders.contentTypeHeader, 'multipart/mixed;boundary=r');
+      for (final d in docs) {
+        // As SAP 10.0 FP 2111 answered on 2026-12-21: Goods Receipt/Issue
+        // refused with -1, other documents with -6006.
+        final goods = d == 'InventoryGenEntries' || d == 'InventoryGenExits';
+        final (code, text) = !deniedDocs.contains(d)
+            ? (-10, 'Invalid item')
+            : goods
+                ? (-1, 'Failed to initialize object data')
+                : (-6006, 'Modifying this object is not permitted for current user');
+        res.write('--r\r\nContent-Type: application/http\r\nContent-Transfer-Encoding: binary\r\n\r\n'
+            'HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\n\r\n'
+            '${jsonEncode({
+              'error': {
+                'code': code,
+                'message': {'lang': 'en-us', 'value': text},
+              },
+            })}\r\n');
+      }
+      res.write('--r--\r\n');
     } else if (key == 'POST Login') {
       res.headers.add(HttpHeaders.setCookieHeader, 'B1SESSION=abc; path=/b1s');
       reply(200, {'SessionId': 'abc', 'Version': '1000180', 'SessionTimeout': 30});
@@ -129,6 +183,68 @@ void main() {
     expect(session.user.defaultWarehouse, 'MGS');
     expect(session.company.name, 'Hubergroup Demo');
     expect(session.company.country, 'GB');
+  });
+
+  test('documents SAP refuses to add are denied, so their menus are hidden', () async {
+    final sl = _FakeSl(_restricted, deniedDocs: {'StockTransfers', 'PickLists', 'InventoryGenExits'});
+    await sl.start();
+    addTearDown(sl.close);
+
+    final session = await _signIn(sl);
+
+    // Goods Issue's -1 is no refusal: its menu stays, SAP refuses the posting.
+    expect(session.deniedPostings, {SapObject.stockTransfer, SapObject.pickList});
+    expect(AppModule.goodsIssue.allowed(session), isTrue);
+    expect(AppModule.stockTransfer.allowed(session), isFalse);
+    expect(AppModule.transferFromRequest.allowed(session), isFalse);
+    expect(AppModule.goodsReceiptPo.allowed(session), isTrue);
+    expect(AppModule.barcodeInfo.allowed(session), isTrue);
+  });
+
+  test('a document the user may not read is denied even when SAP accepts the test posting', () async {
+    // SBODEMO 2026-12-21: No Authorisation on Goods Receipt refused the read
+    // but SAP still accepted a Goods Receipt.
+    final sl = _FakeSl(_restricted, deniedReads: {'InventoryGenEntries', 'PickLists'});
+    await sl.start();
+    addTearDown(sl.close);
+
+    final session = await _signIn(sl);
+
+    expect(session.deniedPostings, {SapObject.goodsReceipt, SapObject.pickList});
+    expect(AppModule.goodsReceipt.allowed(session), isFalse);
+    expect(AppModule.goodsIssue.allowed(session), isTrue);
+  });
+
+  test('only -6006 and -3000 hide a menu; -1 says nothing about rights', () {
+    expect(SlAuthRepository.refusesAdd(const SapException('Failed to initialize object data', code: -1, status: 400)),
+        isFalse);
+    expect(SlAuthRepository.refusesAdd(const SapException('x', code: -6006, status: 403)), isTrue);
+    expect(SlAuthRepository.refusesAdd(const SapException('x', code: -3000, status: 403)), isTrue);
+    expect(SlAuthRepository.refusesAdd(null), isFalse);
+  });
+
+  test('a user SAP refuses saved queries does not see Stock Info', () async {
+    final sl = _FakeSl({"POST SQLQueries('MWM_ONHAND_V1')/List"});
+    sl.createdQueries.addAll({for (final q in SlQueries.all) q.code});
+    await sl.start();
+    addTearDown(sl.close);
+
+    final session = await _signIn(sl);
+
+    expect(session.canReadStock, isFalse);
+    expect(AppModule.stockInfo.allowed(session), isFalse);
+    expect(AppModule.barcodeInfo.allowed(session), isTrue);
+  });
+
+  test('a user allowed saved queries sees Stock Info', () async {
+    final sl = _FakeSl(const {});
+    await sl.start();
+    addTearDown(sl.close);
+
+    final session = await _signIn(sl);
+
+    expect(session.canReadStock, isTrue);
+    expect(AppModule.stockInfo.allowed(session), isTrue);
   });
 
   test('a company name SAP refuses falls back to the company database', () async {

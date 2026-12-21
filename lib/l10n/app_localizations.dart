@@ -286,6 +286,12 @@ abstract class AppLocalizations {
   /// **'Your SAP user is not authorised for this. Ask your SAP administrator to grant it in General Authorisations.'**
   String get noPermissionMessage;
 
+  /// No description provided for @noPermissionForDocumentData.
+  ///
+  /// In en, this message translates to:
+  /// **'SAP refused this {document} for your SAP user (SAP -1: Failed to initialize object data). Your user may post it, so SAP is missing something else for this user, such as another authorisation or a licence. Ask your SAP administrator to check this user in General Authorisations and License Administration.'**
+  String noPermissionForDocumentData(String document);
+
   /// No description provided for @noPermissionToPost.
   ///
   /// In en, this message translates to:

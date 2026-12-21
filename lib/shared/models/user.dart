@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import 'documents.dart';
+
 /// An SAP Business One company database the user can sign in to.
 @immutable
 class Company {
@@ -51,8 +53,23 @@ class UserProfile {
 
 @immutable
 class Session {
-  const Session({required this.user, required this.company, required this.startedAt});
+  const Session({
+    required this.user,
+    required this.company,
+    required this.startedAt,
+    this.deniedPostings = const {},
+    this.canReadStock = true,
+  });
   final UserProfile user;
   final Company company;
   final DateTime startedAt;
+
+  /// Documents SAP refuses to let this user add (checked at sign-in); their
+  /// menus are hidden.
+  final Set<SapObject> deniedPostings;
+
+  /// Whether SAP lets this user run the app's saved queries, which read all
+  /// stock (SAP authorization "Service Layer SQL Query"). Without it, Stock
+  /// Info is hidden.
+  final bool canReadStock;
 }

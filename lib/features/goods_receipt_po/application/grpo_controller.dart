@@ -229,8 +229,13 @@ class GrpoController extends AsyncNotifier<GrpoState> {
     _setDraft(
       line.lineNum,
       item.isBatch
-          ? d.copyWith(quantity: d.quantity + qty, batch: res.batch ?? d.batch, expiry: res.expiry ?? d.expiry)
-          : d.copyWith(quantity: d.quantity + qty),
+          ? d.copyWith(
+              quantity: d.quantity + qty,
+              batch: res.batch ?? d.batch,
+              expiry: res.expiry ?? d.expiry,
+              step: res.packQuantity,
+            )
+          : d.copyWith(quantity: d.quantity + qty, step: res.packQuantity),
     );
     if (item.isBatch && (res.batch ?? d.batch) == null) {
       return _say(ScanTone.warning, NoticeCode.batchRequired, {'item': item.code});

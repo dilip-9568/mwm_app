@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../core/utilities/sap_trace.dart';
 import '../features/authentication/presentation/login_page.dart';
 import '../features/barcode_info/presentation/barcode_info_page.dart';
 import '../features/dashboard/presentation/activity_page.dart';
@@ -47,7 +48,7 @@ final routerProvider = Provider<GoRouter>((ref) {
   ref.listen(sessionProvider, (_, next) => signedIn.value = next != null);
   ref.onDispose(signedIn.dispose);
 
-  return GoRouter(
+  final router = GoRouter(
     initialLocation: '/',
     refreshListenable: signedIn,
     redirect: (context, state) {
@@ -126,4 +127,15 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/label-print', builder: (_, _) => const LabelPrintPage()),
     ],
   );
+  // Every screen change goes to the diagnostic trace, and tags what follows.
+  void track() {
+    final location = router.routerDelegate.currentConfiguration.uri.toString();
+    if (location.isEmpty || location == SapTrace.screen) return;
+    SapTrace.screen = location;
+    SapTrace.event('SCREEN', location);
+  }
+
+  router.routerDelegate.addListener(track);
+  ref.onDispose(() => router.routerDelegate.removeListener(track));
+  return router;
 });

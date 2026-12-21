@@ -97,14 +97,15 @@ class AppNavigationPanel extends ConsumerWidget {
                     context.go('/home');
                   },
                 ),
-                for (final section in NavSection.values) ...[
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(AppSpace.sm, AppSpace.md, AppSpace.sm, AppSpace.xxs),
-                    child: Text(section.title(l).toUpperCase(), style: context.text.labelSmall),
-                  ),
-                  for (final m in AppModule.of(section))
-                    _NavTile(icon: m.icon, label: m.title(l), onTap: () => go(m.route)),
-                ],
+                for (final section in NavSection.values)
+                  if ([for (final m in AppModule.of(section)) if (m.allowed(session)) m] case final modules
+                      when modules.isNotEmpty) ...[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(AppSpace.sm, AppSpace.md, AppSpace.sm, AppSpace.xxs),
+                      child: Text(section.title(l).toUpperCase(), style: context.text.labelSmall),
+                    ),
+                    for (final m in modules) _NavTile(icon: m.icon, label: m.title(l), onTap: () => go(m.route)),
+                  ],
                 Padding(
                   padding: const EdgeInsets.fromLTRB(AppSpace.sm, AppSpace.md, AppSpace.sm, AppSpace.xxs),
                   child: Text(l.sectionSettings.toUpperCase(), style: context.text.labelSmall),

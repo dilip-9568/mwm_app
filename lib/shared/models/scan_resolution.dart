@@ -89,6 +89,14 @@ class ScanResolution {
   String? get batch => palletLine == null ? parsed.batch : palletLine!.batch;
   String? get serial => palletLine == null ? parsed.serial ?? serialRecord?.serial : palletLine!.serial;
   double? get quantity => palletLine?.quantity ?? parsed.quantity;
+
+  /// The quantity one scan of this label stands for (AI 30/37/310n of a
+  /// 2D DataMatrix, e.g. a 2.5 kg tin): the row's +/− step. Null for a
+  /// pallet row, whose quantity is that row's total, not a pack size.
+  double? get packQuantity {
+    final q = palletLine == null ? parsed.quantity : null;
+    return q != null && q > 0 ? q : null;
+  }
   DateTime? get expiry => palletLine == null ? parsed.expiry : palletLine!.expiry;
   String get code => palletLine?.itemCode ?? parsed.normalized;
 }

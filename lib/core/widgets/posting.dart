@@ -9,8 +9,10 @@ import '../../app/theme/tokens.dart';
 import '../../shared/models/documents.dart';
 import '../../shared/models/transaction.dart';
 import '../../shared/repositories/service_layer/service_layer_client.dart';
+import '../../shared/state/session_controller.dart';
 import '../../shared/validation/validators.dart';
 import '../scanner/scan_feedback.dart';
+import '../utilities/sap_trace.dart';
 import '../utilities/context_ext.dart';
 import '../utilities/formatters.dart';
 import '../utilities/labels.dart';
@@ -246,9 +248,19 @@ class _TransactionReviewPageState extends State<TransactionReviewPage> {
     );
     if (!ok || !mounted) return;
     setState(() => _posting = true);
-    final feedback = ProviderScope.containerOf(context, listen: false).read(scanFeedbackProvider);
+    final container = ProviderScope.containerOf(context, listen: false);
+    final feedback = container.read(scanFeedbackProvider);
     try {
-      final result = await widget.onPost();
+      // SAP does not always refuse a document the user may not post (see
+      // SlAuthRepository.deniedPostings), so the sign-in check is applied here
+      // too, should the user reach this page another way.
+      if (container.read(sessionProvider)?.deniedPostings.contains(widget.object) ?? false) {
+        SapTrace.event('USER', 'post ${widget.object.name} blocked: not permitted for this user (sign-in check)');
+        throw const SapException('Not permitted for this user (sign-in check).', code: -6006, status: 403);
+      }
+      final result = await SapTrace.action(
+          'post ${widget.object.name} "${widget.title}" lines=${widget.lines.length}', widget.onPost,
+          posting: true);
       if (!mounted) return;
       unawaited(feedback.signal(FeedbackSignal.success));
       // The toast lives on the app-wide messenger, so it survives the
@@ -281,6 +293,7 @@ class _TransactionReviewPageState extends State<TransactionReviewPage> {
       }
     } on SapException catch (e) {
       unawaited(feedback.signal(FeedbackSignal.failed));
+      SapTrace.event('USER', 'shown error "${SapTrace.oneLine(e.notPermitted ? 'no permission' : e.message, 200)}"');
       if (!mounted) return;
       setState(() => _posting = false);
       await showDialog<void>(
@@ -290,7 +303,11 @@ class _TransactionReviewPageState extends State<TransactionReviewPage> {
           title: Text(e.notPermitted ? l.noPermissionTitle : l.postingRejectedTitle),
           // SAP's own text for a refused posting ("Failed to initialize
           // object data") means nothing to a user; it stays in the error log.
-          content: SelectableText(e.notPermitted ? l.noPermissionToPost(widget.object.label(l)) : e.message),
+          content: SelectableText(switch (e) {
+            _ when e.relatedNotPermitted => l.noPermissionForDocumentData(widget.object.label(l)),
+            _ when e.notPermitted => l.noPermissionToPost(widget.object.label(l)),
+            _ => e.message,
+          }),
           actions: [FilledButton(onPressed: () => Navigator.pop(context), child: Text(l.ok))],
         ),
       );
