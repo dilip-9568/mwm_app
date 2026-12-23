@@ -38,6 +38,7 @@ const _items = {
 };
 const _serialItem = Item(
     code: 'SER', description: 'Serial item', group: '', uom: 'Each', gtin: '', management: ItemManagement.serial);
+const _countPage = BinCountPage(docEntry: 5, binCode: 'MGS10802B', binScanned: true);
 const _customer = BusinessPartner(cardCode: 'C1', name: 'Customer', city: '');
 
 class _Inventory implements InventoryRepository {
@@ -382,26 +383,34 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Inventory Count: every scan shows as a card, − changes one', (tester) async {
-    final container = await pump(tester, const BinCountPage(docEntry: 5, binCode: 'MGS10802B'));
+  testWidgets('Inventory Count: one card per batch; each of its scans is changed on its own', (tester) async {
+    final container = await pump(tester, _countPage);
     final c = container.read(binCountProvider((5, 'MGS10802B')).notifier);
     BinCountState state() => container.read(binCountProvider((5, 'MGS10802B'))).requireValue;
-    await c.handleScan('BATCH-ONE');
-    await c.handleScan('BATCH-TWO');
+    for (final batch in ['BATCH-ONE', 'BATCH-TWO', 'BATCH-TWO', 'BATCH-TWO']) {
+      await c.handleScan(batch);
+    }
     await _settle(tester);
-    final last = card('row-${state().rows.last.id}');
+    final last = card('group-${state().groups.last.id}');
     expect(last.hitTestable(), findsOneWidget);
-    await tester.tap(find.descendant(of: last, matching: find.byIcon(Icons.add_rounded)));
+    expect(find.descendant(of: last, matching: find.text('7.5 Kg (3)')), findsOneWidget);
+    expect(find.text('Total counted: 10 Kg'), findsOneWidget);
+
+    await tester.tap(last);
     await _settle(tester);
-    expect([for (final r in state().rows) (r.batch, r.quantity)], [('BATCH-ONE', 2.5), ('BATCH-TWO', 5)]);
-    await tester.tap(find.descendant(of: last, matching: find.byIcon(Icons.remove_rounded)));
+    final scan = card('row-${state().rows.last.id}');
+    await tester.tap(find.descendant(of: scan, matching: find.byIcon(Icons.add_rounded)));
     await _settle(tester);
-    expect([for (final r in state().rows) (r.batch, r.quantity)], [('BATCH-ONE', 2.5), ('BATCH-TWO', 2.5)]);
+    expect([for (final r in state().rows) r.quantity], [2.5, 2.5, 2.5, 5]);
+    await tester.tap(find.descendant(of: scan, matching: find.byIcon(Icons.delete_outline_rounded)));
+    await _settle(tester);
+    expect([for (final r in state().rows) r.quantity], [2.5, 2.5, 2.5]);
+    expect(find.descendant(of: last, matching: find.text('5 Kg (2)')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
   testWidgets('Inventory Count: a failed save is shown and the count can be saved again', (tester) async {
-    final container = await pump(tester, const BinCountPage(docEntry: 5, binCode: 'MGS10802B'));
+    final container = await pump(tester, _countPage);
     final provider = binCountProvider((5, 'MGS10802B'));
     await container.read(provider.notifier).handleScan('BATCH-ONE');
     await _settle(tester);
@@ -420,7 +429,7 @@ void main() {
   });
 
   testWidgets('Inventory Count: a batch item that is not there is counted as 0', (tester) async {
-    final container = await pump(tester, const BinCountPage(docEntry: 5, binCode: 'MGS10802B'));
+    final container = await pump(tester, _countPage);
     BinCountState state() => container.read(binCountProvider((5, 'MGS10802B'))).requireValue;
     await tester.tap(find.text(_code));
     await _settle(tester);
@@ -428,15 +437,18 @@ void main() {
     await tester.tap(find.text('Count as 0'));
     await _settle(tester);
     expect((state().countedOf(1), state().canSave), (0, true));
-    // Counted already: a tap does not ask again.
+    // Counted already: a tap offers to count it again instead.
     await tester.tap(find.text(_code));
     await _settle(tester);
     expect(find.text('Count as 0'), findsNothing);
+    await tester.tap(find.widgetWithText(FilledButton, 'Re-count item'));
+    await _settle(tester);
+    expect(state().countedOf(1), isNull);
     expect(tester.takeException(), isNull);
   });
 
   testWidgets('Inventory Count: a saved count without its serials says so', (tester) async {
-    await pump(tester, const BinCountPage(docEntry: 5, binCode: 'MGS10802B'),
+    await pump(tester, _countPage,
         countings: _Countings(lines: const [
           CountLine(lineNum: 1, itemCode: 'SER', binCode: 'MGS10802B', expectedQty: 3, countedQty: 3, serials: ['A1']),
         ]));

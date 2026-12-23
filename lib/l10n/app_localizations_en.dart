@@ -1698,6 +1698,61 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String countedTotal(String total) {
+    return 'Total counted: $total';
+  }
+
+  @override
+  String scanThisBinFirst(String bin) {
+    return 'Scan bin $bin first, then its items';
+  }
+
+  @override
+  String get recountBin => 'Re-count bin';
+
+  @override
+  String get recountTitle => 'Bin already counted';
+
+  @override
+  String recountMessage(String bin) {
+    return '$bin has a saved count. New scans are added to it. Re-count the whole bin from zero, or change only part of it? To re-count one item, tap it under \"Bin content\".';
+  }
+
+  @override
+  String get recountWhole => 'Re-count whole bin';
+
+  @override
+  String get recountPart => 'Change part';
+
+  @override
+  String get recountItem => 'Re-count item';
+
+  @override
+  String get recountItemTitle => 'Re-count this item?';
+
+  @override
+  String recountItemMessage(String item, String bin) {
+    return 'The count of $item in $bin is removed, so you can count it again.';
+  }
+
+  @override
+  String get leaveCountTitle => 'Save this bin first?';
+
+  @override
+  String leaveCountMessage(String bin) {
+    return 'The count of $bin is not saved yet.';
+  }
+
+  @override
+  String get leaveUnsaved => 'Don\'t save';
+
+  @override
+  String get savedEarlier => 'Saved earlier';
+
+  @override
+  String get typedCount => 'Typed';
+
+  @override
   String binSaved(String bin) {
     return 'Bin $bin saved';
   }

@@ -1660,6 +1660,61 @@ class AppLocalizationsHu extends AppLocalizations {
   }
 
   @override
+  String countedTotal(String total) {
+    return 'Összesen számolt: $total';
+  }
+
+  @override
+  String scanThisBinFirst(String bin) {
+    return 'Először a(z) $bin tárhelyet szkennelje, utána a cikkeket';
+  }
+
+  @override
+  String get recountBin => 'Tárhely újraszámlálása';
+
+  @override
+  String get recountTitle => 'A tárhely már meg van számolva';
+
+  @override
+  String recountMessage(String bin) {
+    return 'A(z) $bin tárhelynek van mentett számlálása. Az új szkennelések ehhez adódnak. Újraszámolja az egész tárhelyet nulláról, vagy csak egy részét módosítja? Egy cikk újraszámlálásához koppintson rá a tárhely tartalmában.';
+  }
+
+  @override
+  String get recountWhole => 'Egész tárhely újra';
+
+  @override
+  String get recountPart => 'Rész módosítása';
+
+  @override
+  String get recountItem => 'Cikk újraszámlálása';
+
+  @override
+  String get recountItemTitle => 'Újraszámolja ezt a cikket?';
+
+  @override
+  String recountItemMessage(String item, String bin) {
+    return 'A(z) $item számlálása itt: $bin törlődik, így újra megszámolhatja.';
+  }
+
+  @override
+  String get leaveCountTitle => 'Előbb menti ezt a tárhelyet?';
+
+  @override
+  String leaveCountMessage(String bin) {
+    return 'A(z) $bin számlálása még nincs mentve.';
+  }
+
+  @override
+  String get leaveUnsaved => 'Mentés nélkül';
+
+  @override
+  String get savedEarlier => 'Korábban mentve';
+
+  @override
+  String get typedCount => 'Beírva';
+
+  @override
   String binSaved(String bin) {
     return '$bin tárhely mentve';
   }

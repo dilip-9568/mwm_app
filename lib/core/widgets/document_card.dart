@@ -176,7 +176,8 @@ class DocumentHeader extends StatelessWidget {
                             children: [
                               Icon(icon, size: 13, color: p.textTertiary),
                               const SizedBox(width: 3),
-                              Text(text, style: context.text.labelMedium?.copyWith(fontSize: 11.5)),
+                              // A long entry wraps instead of running off the screen.
+                              Flexible(child: Text(text, style: context.text.labelMedium?.copyWith(fontSize: 11.5))),
                             ],
                           ),
                       ],

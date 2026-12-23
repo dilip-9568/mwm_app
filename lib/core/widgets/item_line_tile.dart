@@ -201,8 +201,11 @@ class QtyText extends StatelessWidget {
 
 /// Swipe left to remove a scanned row.
 class SwipeToRemove extends StatelessWidget {
-  const SwipeToRemove({super.key, required this.id, required this.onRemove, required this.child});
+  const SwipeToRemove({super.key, required this.id, required this.onRemove, required this.child, this.confirm});
   final String id;
+
+  /// Asked before the row goes; false keeps it.
+  final Future<bool> Function()? confirm;
   final VoidCallback onRemove;
   final Widget child;
 
@@ -212,6 +215,7 @@ class SwipeToRemove extends StatelessWidget {
     return Dismissible(
       key: ValueKey('dismiss-$id'),
       direction: DismissDirection.endToStart,
+      confirmDismiss: confirm == null ? null : (_) => confirm!(),
       onDismissed: (_) => onRemove(),
       background: Container(
         alignment: Alignment.centerRight,

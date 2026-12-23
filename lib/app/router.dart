@@ -107,7 +107,11 @@ final routerProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: 'bin/:bin',
-                builder: (_, s) => BinCountPage(docEntry: _int(s, 'docEntry'), binCode: s.pathParameters['bin']!),
+                builder: (_, s) => BinCountPage(
+                  docEntry: _int(s, 'docEntry'),
+                  binCode: s.pathParameters['bin']!,
+                  binScanned: s.uri.queryParameters['scanned'] == '1',
+                ),
               ),
             ],
           ),

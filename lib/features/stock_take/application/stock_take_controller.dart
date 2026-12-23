@@ -32,6 +32,20 @@ Future<PostingResult> completeCounting(WidgetRef ref, int docEntry) async {
   return result;
 }
 
+/// Quantities added up per unit, e.g. "60 Kg · 3 Each".
+String totalByUnit(Iterable<(String itemCode, double quantity)> counts, Map<String, Item> items) {
+  final totals = <String, double>{};
+  for (final (code, qty) in counts) {
+    final uom = items[code]?.uom ?? '';
+    totals[uom] = (totals[uom] ?? 0) + qty;
+  }
+  if (totals.isEmpty) return '0';
+  return [for (final e in totals.entries) '${Fmt.qty(e.value)} ${e.key}'.trim()].join(' · ');
+}
+
+/// Where a row comes from. Only a scan stands for one container.
+enum CountSource { saved, scanned, typed }
+
 /// One scan (or one typed count), its own row as in the old app: its batch or
 /// serial and quantity. Changing or removing it never touches another row.
 @immutable
@@ -45,6 +59,7 @@ class CountRow {
     this.serial,
     this.expiry,
     this.step = 1,
+    this.source = CountSource.scanned,
   });
 
   final int id;
@@ -60,6 +75,7 @@ class CountRow {
 
   /// What +/− steps by: the scanned label's quantity, else 1.
   final double step;
+  final CountSource source;
 
   CountRow withQuantity(double quantity) => CountRow(
         id: id,
@@ -70,7 +86,30 @@ class CountRow {
         serial: serial,
         expiry: expiry,
         step: step,
+        source: source,
       );
+}
+
+/// The rows of one item and batch (or serial), shown as one card:
+/// "60 Kg (3)" for three containers.
+@immutable
+class CountGroup {
+  const CountGroup(this.rows);
+
+  /// Never empty, oldest first.
+  final List<CountRow> rows;
+
+  int get lineNum => rows.first.lineNum;
+  String get itemCode => rows.first.itemCode;
+  String? get batch => rows.first.batch;
+  String? get serial => rows.first.serial;
+  DateTime? get expiry => rows.map((r) => r.expiry).nonNulls.firstOrNull;
+  double get quantity => rows.fold(0, (s, r) => s + r.quantity);
+  String get id => '$lineNum/${batch ?? ''}/${serial ?? ''}';
+
+  /// Containers scanned. Null when part of the quantity was saved earlier or
+  /// typed: SAP holds the quantity only, not from how many containers.
+  int? get containers => rows.every((r) => r.source == CountSource.scanned) ? rows.length : null;
 }
 
 @immutable
@@ -82,6 +121,7 @@ class BinCountState {
     required this.lines,
     this.rows = const [],
     this.zeros = const {},
+    this.binConfirmed = false,
     this.blind = false,
     this.selected,
     this.selectedRow,
@@ -101,6 +141,9 @@ class BinCountState {
 
   /// Lines counted as 0, which have no row.
   final Set<int> zeros;
+
+  /// The bin's label was scanned. Until then nothing is counted.
+  final bool binConfirmed;
 
   /// Hide expected quantities to avoid biased counting.
   final bool blind;
@@ -139,6 +182,46 @@ class BinCountState {
   int get countedLines => lines.where((l) => countedOf(l.lineNum) != null).length + found.length;
   int get totalLines => lines.length + found.length;
 
+  /// [rows] by item and batch, the one scanned last at the end.
+  List<CountGroup> get groups {
+    final byKey = <(int, String?, String?), List<CountRow>>{};
+    for (final r in rows) {
+      final key = (r.lineNum, r.batch, r.serial);
+      byKey[key] = [...?byKey.remove(key), r];
+    }
+    return [for (final g in byKey.values) CountGroup(g)];
+  }
+
+  /// Everything counted in this bin, per unit.
+  String get total => totalByUnit(rows.map((r) => (r.itemCode, r.quantity)), items);
+
+  /// SAP already holds a count of this bin.
+  bool get countedBefore => lines.any((l) => l.isCounted);
+
+  /// A saved count is still on the screen, so new scans are added to it.
+  bool get hasSaved =>
+      rows.any((r) => r.source == CountSource.saved) ||
+      lines.any((l) => l.countedQty == 0 && zeros.contains(l.lineNum));
+
+  /// The count differs from what SAP holds, so leaving would lose it.
+  bool get dirty {
+    for (final l in lines) {
+      final now = countedOf(l.lineNum);
+      if ((now == null) != (l.countedQty == null) || !_near(now ?? 0, l.countedQty ?? 0)) return true;
+      final batches = <String, double>{};
+      final serials = <String>{};
+      for (final r in rowsOf(l.lineNum)) {
+        if (r.batch case final b?) batches[b] = (batches[b] ?? 0) + r.quantity;
+        if (r.serial case final n?) serials.add(n);
+      }
+      if (!setEquals(serials, l.serials.toSet())) return true;
+      if ({...batches.keys, ...l.batches.keys}.any((b) => !_near(batches[b] ?? 0, l.batches[b] ?? 0))) return true;
+    }
+    return rows.any((r) => r.lineNum < 0);
+  }
+
+  static bool _near(double a, double b) => (a - b).abs() < 1e-6;
+
   /// Something is counted, or a count SAP holds was removed.
   bool get canSave => countedLines > 0 || lines.any((l) => l.isCounted);
 
@@ -146,6 +229,7 @@ class BinCountState {
     Map<String, Item>? items,
     List<CountRow>? rows,
     Set<int>? zeros,
+    bool? binConfirmed,
     bool? blind,
     int? selected,
     int? selectedRow,
@@ -160,6 +244,7 @@ class BinCountState {
         lines: lines,
         rows: rows ?? this.rows,
         zeros: zeros ?? this.zeros,
+        binConfirmed: binConfirmed ?? this.binConfirmed,
         blind: blind ?? this.blind,
         selected: clearSelection ? null : (selected ?? this.selected),
         selectedRow: clearSelection || clearSelectedRow ? null : (selectedRow ?? this.selectedRow),
@@ -171,6 +256,23 @@ class BinCountController extends AsyncNotifier<BinCountState> {
   BinCountController(this.arg);
   final (int, String) arg;
   int _seq = 0;
+
+  /// The bin's label was scanned, here or to open this screen.
+  bool _confirmed = false;
+
+  /// Another bin of the document, scanned here: the page moves on to it.
+  String? _nextBin;
+
+  String? takeNextBin() {
+    final next = _nextBin;
+    _nextBin = null;
+    return next;
+  }
+
+  void confirmBin() {
+    _confirmed = true;
+    if (state.hasValue) _emit(_s.copyWith(binConfirmed: true));
+  }
 
   @override
   Future<BinCountState> build() async {
@@ -186,6 +288,8 @@ class BinCountController extends AsyncNotifier<BinCountState> {
       lines: lines,
       rows: [for (final l in lines) ..._savedRows(l)],
       zeros: {for (final l in lines) if (l.countedQty == 0) l.lineNum},
+      // A warehouse without bins has no bin label to scan.
+      binConfirmed: _confirmed || bin == counting.warehouseCode,
       notice: ScanNotice(ScanTone.info, NoticeCode.ready),
     );
   }
@@ -194,7 +298,13 @@ class BinCountController extends AsyncNotifier<BinCountState> {
   /// serial, and one for a quantity saved without either.
   List<CountRow> _savedRows(CountLine l) {
     CountRow row(double qty, {String? batch, String? serial}) => CountRow(
-        id: ++_seq, lineNum: l.lineNum, itemCode: l.itemCode, quantity: qty, batch: batch, serial: serial);
+        id: ++_seq,
+        lineNum: l.lineNum,
+        itemCode: l.itemCode,
+        quantity: qty,
+        batch: batch,
+        serial: serial,
+        source: CountSource.saved);
     if (l.countedQty == null) return const [];
     final out = [
       for (final s in l.serials) row(1, serial: s),
@@ -220,28 +330,39 @@ class BinCountController extends AsyncNotifier<BinCountState> {
       return _say(ScanTone.error, NoticeCode.noDefaultBin, {'warehouse': scanned.warehouse!.code});
     }
     final res = scanned.asLocationScan;
+    // A warehouse without bins is counted under its own code.
+    final location = res.bin?.code ?? (res.target == ScanTarget.warehouse ? res.warehouse?.code : null);
     switch (res.target) {
       case ScanTarget.bin:
-        if (res.bin!.code == _s.bin) return _say(ScanTone.info, NoticeCode.binConfirmed, {'bin': _s.bin});
+      case ScanTarget.warehouse:
+        if (location == _s.bin) {
+          confirmBin();
+          return _say(ScanTone.success, NoticeCode.binConfirmed, {'bin': _s.bin});
+        }
+        if (_s.counting.bins.contains(location)) {
+          _nextBin = location;
+          return ScanTone.info;
+        }
         return _say(ScanTone.error, NoticeCode.wrongBin, {'expected': _s.bin});
       case ScanTarget.item:
       case ScanTarget.serial:
-        return _count(res);
       case ScanTarget.pallet:
-        return _scanPallet(res);
-      case ScanTarget.warehouse:
-        return _say(ScanTone.error, NoticeCode.wrongBin, {'expected': _s.bin});
+        if (!_s.binConfirmed) return sayBinFirst(res.item?.code ?? res.code);
+        return res.target == ScanTarget.pallet ? _scanPallet(res) : _count(res);
       case ScanTarget.unknown:
         return _say(ScanTone.error, res.unknownNotice, res.unknownArgs);
     }
   }
 
-  /// NVEs taken in on this screen (legacy `_allreadyScannedNves`).
-  final _pallets = <String>{};
+  ScanTone sayBinFirst(String itemCode) => _say(ScanTone.error, NoticeCode.scanBinFirst, {'item': itemCode});
+
+  /// NVEs taken in on this screen (legacy `_allreadyScannedNves`) and their
+  /// rows. Once all of them are removed, the NVE can be scanned again.
+  final _pallets = <String, Set<int>>{};
 
   Future<ScanTone> _scanPallet(ScanResolution res) async {
     final sscc = res.pallet!.sscc;
-    if (_pallets.contains(sscc)) return _say(ScanTone.warning, NoticeCode.duplicateBarcode, {'code': sscc});
+    if (_pallets[sscc]?.any((id) => _s.row(id) != null) ?? false) return _say(ScanTone.warning, NoticeCode.duplicateBarcode, {'code': sscc});
     final before = _s;
     final tone = await scanPalletContents(
       res,
@@ -251,7 +372,10 @@ class BinCountController extends AsyncNotifier<BinCountState> {
       say: _say,
       mounted: () => ref.mounted,
     );
-    if (tone != ScanTone.error) _pallets.add(sscc);
+    if (tone != ScanTone.error) {
+      final known = {for (final r in before.rows) r.id};
+      _pallets[sscc] = {for (final r in _s.rows) if (!known.contains(r.id)) r.id};
+    }
     return tone;
   }
 
@@ -319,7 +443,7 @@ class BinCountController extends AsyncNotifier<BinCountState> {
     if (qty <= 0) {
       _emit(_s.copyWith(zeros: {..._s.zeros, lineNum}, selected: lineNum, clearSelectedRow: true));
     } else if (!needsScan(line.itemCode)) {
-      _addRow(CountRow(id: ++_seq, lineNum: lineNum, itemCode: line.itemCode, quantity: qty));
+      _addRow(CountRow(id: ++_seq, lineNum: lineNum, itemCode: line.itemCode, quantity: qty, source: CountSource.typed));
     }
   }
 
@@ -336,11 +460,14 @@ class BinCountController extends AsyncNotifier<BinCountState> {
     ));
   }
 
-  void removeRow(int id) {
-    final row = _s.row(id);
+  void removeRow(int id) => removeRows([id]);
+
+  void removeRows(Iterable<int> ids) {
+    final gone = ids.toSet();
+    final row = _s.rows.where((r) => gone.contains(r.id)).firstOrNull;
     if (row == null) return;
     _emit(_s.copyWith(
-      rows: [for (final r in _s.rows) if (r.id != id) r],
+      rows: [for (final r in _s.rows) if (!gone.contains(r.id)) r],
       clearSelection: true,
       notice: ScanNotice(ScanTone.info, NoticeCode.lineRemoved, {'item': row.itemCode}),
     ));

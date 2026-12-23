@@ -1,0 +1,291 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:mwm_app/app/theme/app_theme.dart';
+import 'package:mwm_app/core/scanner/barcode_parser.dart';
+import 'package:mwm_app/core/widgets/scan/scan_panel.dart';
+import 'package:mwm_app/features/stock_take/application/stock_take_controller.dart';
+import 'package:mwm_app/features/stock_take/presentation/bin_count_page.dart';
+import 'package:mwm_app/features/stock_take/presentation/count_tiles.dart';
+import 'package:mwm_app/features/stock_take/presentation/counting_bins_page.dart';
+import 'package:mwm_app/l10n/app_localizations.dart';
+import 'package:mwm_app/shared/models/documents.dart';
+import 'package:mwm_app/shared/models/item.dart';
+import 'package:mwm_app/shared/models/location.dart';
+import 'package:mwm_app/shared/models/scan_resolution.dart';
+import 'package:mwm_app/shared/repositories/document_repositories.dart';
+import 'package:mwm_app/shared/repositories/inventory_repository.dart';
+import 'package:mwm_app/shared/repositories/providers.dart';
+import 'package:mwm_app/shared/repositories/service_layer/service_layer_client.dart';
+import 'package:mwm_app/shared/repositories/settings_repository.dart';
+import 'package:mwm_app/shared/state/settings_controller.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+const _item = Item(
+    code: '41RS260-0101-LONG-CODE',
+    description: 'Offset printing ink process magenta 2.5 kg vacuum tin',
+    group: '',
+    uom: 'Kg',
+    gtin: '',
+    management: ItemManagement.batch);
+
+/// "MGS…" is a bin, anything else a 20 kg container of that batch.
+class _Inventory implements InventoryRepository {
+  @override
+  Future<ScanResolution> resolve(String raw, BarcodeParser parser) async {
+    final bin = raw.startsWith('MGS');
+    return ScanResolution(
+      parsed: ParsedBarcode(
+        raw: raw,
+        normalized: raw,
+        format: BarcodeFormat.plain,
+        symbology: '',
+        elements: bin ? const [] : [Gs1Element('10', raw), const Gs1Element('3100', '000020')],
+      ),
+      target: bin ? ScanTarget.bin : ScanTarget.item,
+      bin: bin ? BinLocation(code: raw, warehouseCode: 'MGS', zone: '') : null,
+      item: bin ? null : _item,
+    );
+  }
+
+  @override
+  Future<Map<String, Item>> items(Iterable<String> codes) async => {_item.code: _item};
+  @override
+  Future<List<Warehouse>> warehouses() async => const [];
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Countings implements CountingRepository {
+  final saved = <String, List<CountInput>>{};
+  bool fail = false;
+
+  @override
+  Future<InventoryCounting> counting(int docEntry) async => InventoryCounting(
+        docEntry: docEntry,
+        docNum: 1,
+        warehouseCode: 'MGS',
+        title: 'Year end',
+        countDate: DateTime(2026),
+        countedBins: const {'MGS10803C'},
+        lines: [
+          CountLine(lineNum: 1, itemCode: _item.code, binCode: 'MGS10801A', expectedQty: 12500.5),
+          CountLine(lineNum: 2, itemCode: _item.code, binCode: 'MGS10802B', expectedQty: 40),
+          CountLine(
+              lineNum: 3,
+              itemCode: _item.code,
+              binCode: 'MGS10803C',
+              expectedQty: 100,
+              countedQty: 60,
+              batches: const {'B1': 60}),
+        ],
+      );
+  @override
+  Future<void> saveBinCount(int docEntry, String binCode, List<CountInput> counts) async {
+    if (fail) throw const SapException('refused');
+    saved[binCode] = counts;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// The scan indicator animates forever, so time is stepped instead.
+Future<void> _settle(WidgetTester tester) async {
+  for (var i = 0; i < 12; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+/// Stock take from the bin list on, on a small handheld (360 x 640).
+void main() {
+  late _Countings countings;
+
+  Future<void> start(WidgetTester tester, {String locale = 'en'}) async {
+    countings = _Countings();
+    tester.view.physicalSize = const Size(720, 1280);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final router = GoRouter(initialLocation: '/stock-take/5', routes: [
+      GoRoute(
+        path: '/stock-take/:doc',
+        builder: (_, _) => const CountingBinsPage(docEntry: 5),
+        routes: [
+          GoRoute(
+            path: 'bin/:bin',
+            builder: (_, s) => BinCountPage(
+              docEntry: 5,
+              binCode: s.pathParameters['bin']!,
+              binScanned: s.uri.queryParameters['scanned'] == '1',
+            ),
+          ),
+        ],
+      ),
+    ]);
+    addTearDown(router.dispose);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(prefs),
+        inventoryRepositoryProvider.overrideWithValue(_Inventory()),
+        countingRepositoryProvider.overrideWithValue(countings),
+        barcodeParserProvider.overrideWithValue(const BarcodeParser()),
+      ],
+      child: MaterialApp.router(
+        theme: AppTheme.light(),
+        locale: Locale(locale),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        routerConfig: router,
+      ),
+    ));
+    await _settle(tester);
+  }
+
+  /// Scans into the page on top, as the scanner does.
+  Future<void> scan(WidgetTester tester, String raw) async {
+    await tester.widget<ScanPanel>(find.byType(ScanPanel).last).onScan(raw);
+    await _settle(tester);
+  }
+
+  Future<void> tap(WidgetTester tester, String text) async {
+    await tester.tap(find.text(text).last);
+    await _settle(tester);
+  }
+
+  /// The bin being counted; null on the bin list.
+  String? openBin(WidgetTester tester) =>
+      tester.widgetList<BinCountPage>(find.byType(BinCountPage)).lastOrNull?.binCode;
+
+  BinCountState state(WidgetTester tester) => ProviderScope.containerOf(tester.element(find.byType(BinCountPage).last))
+      .read(binCountProvider((5, openBin(tester)!)))
+      .requireValue;
+
+  Future<void> back(WidgetTester tester) async {
+    await tester.binding.handlePopRoute();
+    await _settle(tester);
+  }
+
+  testWidgets('the bin list shows what is counted per bin, and asks for the bin first', (tester) async {
+    await start(tester);
+    expect(find.byKey(const ValueKey('bin-total-MGS10801A')), findsNothing);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -400));
+    await _settle(tester);
+    expect(tester.widget<Text>(find.byKey(const ValueKey('bin-total-MGS10803C'))).data, 'Total counted: 60 Kg');
+    await scan(tester, 'B1');
+    expect(openBin(tester), isNull);
+    expect(find.textContaining('scan the bin location first'), findsOneWidget);
+    await scan(tester, 'MGS10801A');
+    expect(openBin(tester), 'MGS10801A');
+    expect(state(tester).binConfirmed, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a bin opened by a tap is scanned before its items', (tester) async {
+    await start(tester);
+    await tap(tester, 'MGS10801A');
+    expect(find.text('Scan bin MGS10801A first, then its items'), findsOneWidget);
+    await scan(tester, 'B1');
+    expect(state(tester).rows, isEmpty);
+    await scan(tester, 'MGS10801A');
+    await scan(tester, 'B1');
+    expect(state(tester).rows.length, 1);
+  });
+
+  testWidgets('back asks to save: cancel stays, save saves and leaves', (tester) async {
+    await start(tester);
+    await scan(tester, 'MGS10801A');
+    for (var i = 0; i < 3; i++) {
+      await scan(tester, 'B1');
+    }
+    expect(find.text('60 Kg (3)'), findsOneWidget);
+    await back(tester);
+    expect(find.text('Save this bin first?'), findsOneWidget);
+    await tap(tester, 'Cancel');
+    expect((openBin(tester), state(tester).rows.length), ('MGS10801A', 3));
+
+    // Refused by SAP: the count stays.
+    countings.fail = true;
+    await back(tester);
+    await tap(tester, 'Save count');
+    await tap(tester, 'OK');
+    expect((openBin(tester), state(tester).rows.length), ('MGS10801A', 3));
+
+    countings.fail = false;
+    await back(tester);
+    await tap(tester, 'Save count');
+    expect(openBin(tester), isNull);
+    expect(countings.saved['MGS10801A']!.single.batches, {'B1': 60});
+    await tester.pump(const Duration(seconds: 5));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('back without changes, or with "Don\'t save", saves nothing', (tester) async {
+    await start(tester);
+    await scan(tester, 'MGS10801A');
+    await back(tester);
+    expect(openBin(tester), isNull);
+    await scan(tester, 'MGS10801A');
+    await scan(tester, 'B1');
+    await back(tester);
+    await tap(tester, "Don't save");
+    expect(openBin(tester), isNull);
+    expect(countings.saved, isEmpty);
+  });
+
+  testWidgets('scanning the next bin saves this one first, then opens it', (tester) async {
+    await start(tester);
+    await scan(tester, 'MGS10801A');
+    await scan(tester, 'B1');
+    await scan(tester, 'MGS10802B');
+    expect(openBin(tester), 'MGS10801A');
+    await tap(tester, 'Save count');
+    expect(countings.saved.keys, ['MGS10801A']);
+    expect((openBin(tester), state(tester).binConfirmed, state(tester).rows.length), ('MGS10802B', true, 0));
+    // Nothing counted here yet: straight on, and back leads to the bin list.
+    await scan(tester, 'MGS10801A');
+    expect(openBin(tester), 'MGS10801A');
+    await back(tester);
+    expect(openBin(tester), isNull);
+    await tester.pump(const Duration(seconds: 5));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a counted bin is counted again as a whole or in part', (tester) async {
+    await start(tester);
+    await scan(tester, 'MGS10803C');
+    expect(find.text('Bin already counted'), findsOneWidget);
+    await tap(tester, 'Change part');
+    expect(state(tester).rows.single.quantity, 60);
+    await back(tester);
+    expect(openBin(tester), isNull);
+
+    await scan(tester, 'MGS10803C');
+    await tap(tester, 'Re-count whole bin');
+    expect(state(tester).rows, isEmpty);
+    await scan(tester, 'B1');
+    await back(tester);
+    await tap(tester, 'Save count');
+    expect(countings.saved['MGS10803C']!.single.quantity, 20);
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  for (final locale in ['en', 'de', 'hu']) {
+    testWidgets('$locale: nothing overlaps on a small screen, cards are two rows', (tester) async {
+      await start(tester, locale: locale);
+      expect(tester.takeException(), isNull);
+      await scan(tester, 'MGS10803C');
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byType(OutlinedButton).last);
+      await _settle(tester);
+      await scan(tester, 'A-VERY-LONG-BATCH-NO');
+      for (final e in find.byType(CompactCountTile).evaluate()) {
+        expect(e.size!.height, lessThan(70));
+      }
+      await back(tester);
+      expect(tester.takeException(), isNull);
+    });
+  }
+}

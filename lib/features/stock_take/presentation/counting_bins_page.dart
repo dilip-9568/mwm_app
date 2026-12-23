@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../app/theme/app_theme.dart';
 import '../../../app/theme/tokens.dart';
 import '../../../core/scanner/scan_notice.dart';
 import '../../../core/utilities/context_ext.dart';
@@ -18,6 +17,7 @@ import '../../../core/widgets/status_badge.dart';
 import '../../../core/widgets/surfaces.dart';
 import '../../../core/widgets/workflow_scaffold.dart';
 import '../../../shared/models/documents.dart';
+import '../../../shared/models/item.dart';
 import '../../../shared/models/scan_resolution.dart';
 import '../../../shared/repositories/providers.dart';
 import '../../../shared/state/data_providers.dart';
@@ -25,6 +25,10 @@ import '../../../shared/state/session_controller.dart';
 import '../../../shared/state/settings_controller.dart';
 import '../../../shared/validation/validators.dart';
 import '../application/stock_take_controller.dart';
+
+/// The page counting [bin]; [scanned] when its label was just scanned.
+String binCountPath(int docEntry, String bin, {bool scanned = false}) =>
+    '/stock-take/$docEntry/bin/${Uri.encodeComponent(bin)}${scanned ? '?scanned=1' : ''}';
 
 /// Bin overview of one counting document.
 class CountingBinsPage extends ConsumerStatefulWidget {
@@ -47,24 +51,35 @@ class _CountingBinsPageState extends ConsumerState<CountingBinsPage> {
       return ScanTone.error;
     }
     final res = scanned.asLocationScan;
-    if (res.target == ScanTarget.bin && c.bins.contains(res.bin!.code)) {
-      setState(() => _notice = ScanNotice(ScanTone.success, NoticeCode.binConfirmed, {'bin': res.bin!.code}));
-      _open(res.bin!.code);
+    // A warehouse without bins is counted under its own code.
+    final location = res.bin?.code ?? (res.target == ScanTarget.warehouse ? res.warehouse?.code : null);
+    if (location != null && c.bins.contains(location)) {
+      setState(() => _notice = ScanNotice(ScanTone.success, NoticeCode.binConfirmed, {'bin': location}));
+      _open(location, scanned: true);
       return ScanTone.success;
     }
-    setState(() => _notice = res.target == ScanTarget.unknown
-        ? ScanNotice(ScanTone.error, res.unknownNotice, res.unknownArgs)
-        : ScanNotice(ScanTone.error, NoticeCode.wrongBin, {'expected': c.bins.firstWhere((b) => !c.countedBins.contains(b), orElse: () => c.bins.first)}));
+    setState(() => _notice = switch (res.target) {
+          ScanTarget.unknown => ScanNotice(ScanTone.error, res.unknownNotice, res.unknownArgs),
+          ScanTarget.item || ScanTarget.serial || ScanTarget.pallet =>
+            ScanNotice(ScanTone.error, NoticeCode.scanBinFirst, {'item': res.item?.code ?? res.code}),
+          ScanTarget.bin || ScanTarget.warehouse => ScanNotice(ScanTone.error, NoticeCode.wrongBin,
+              {'expected': c.bins.firstWhere((b) => !c.countedBins.contains(b), orElse: () => c.bins.first)}),
+        });
     return ScanTone.error;
   }
 
-  void _open(String bin) => context.push('/stock-take/${widget.docEntry}/bin/${Uri.encodeComponent(bin)}');
+  /// A bin opened by a tap still has to be scanned before items count.
+  void _open(String bin, {bool scanned = false}) => context.push(binCountPath(widget.docEntry, bin, scanned: scanned));
 
   Future<void> _complete(InventoryCounting c) async {
     final l = context.l10n;
     final catalog = await ref.read(inventoryRepositoryProvider).items(c.lines.map((x) => x.itemCode));
     if (!mounted) return;
-    final counted = c.lines.where((x) => x.isCounted).toList();
+    final counted = c.lines.where((x) => x.isCounted).toList()
+      ..sort((a, b) {
+        final byBin = a.binCode.compareTo(b.binCode);
+        return byBin != 0 ? byBin : a.lineNum.compareTo(b.lineNum);
+      });
     await showTransactionReview(
       context,
       TransactionReviewPage(
@@ -112,6 +127,11 @@ class _CountingBinsPageState extends ConsumerState<CountingBinsPage> {
     final async = ref.watch(countingProvider(widget.docEntry));
     final whs = ref.watch(warehouseMapProvider);
     final c = async.value;
+    final items = c == null
+        ? const <String, Item>{}
+        : ref.watch(itemsProvider(ItemCodes(c.lines.map((x) => x.itemCode)))).value ?? const <String, Item>{};
+    String total(Iterable<CountLine> lines) =>
+        totalByUnit([for (final x in lines) if (x.isCounted) (x.itemCode, x.countedQty!)], items);
 
     return WorkflowScaffold(
       title: l.moduleStockTake,
@@ -134,6 +154,7 @@ class _CountingBinsPageState extends ConsumerState<CountingBinsPage> {
                   meta: [
                     (Icons.grid_view_rounded, l.binsCounted(c.countedBins.length, c.bins.length)),
                     (Icons.format_list_bulleted_rounded, l.itemsCount(c.lines.length)),
+                    (Icons.scale_rounded, l.countedTotal(total(c.lines))),
                   ],
                 ),
               ),
@@ -187,20 +208,49 @@ class _CountingBinsPageState extends ConsumerState<CountingBinsPage> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(bin, style: context.text.titleMedium?.copyWith(fontFamily: 'monospace')),
-                                  Text(l.itemsCountedOf(lines.where((x) => x.isCounted).length, lines.length),
-                                      style: context.text.bodySmall),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          bin,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: context.text.titleMedium?.copyWith(fontFamily: 'monospace'),
+                                        ),
+                                      ),
+                                      const SizedBox(width: AppSpace.xs),
+                                      StatusBadge(
+                                        label: counted ? l.counted : l.notCounted,
+                                        tone: counted ? Tone.success : Tone.neutral,
+                                        dot: true,
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          l.itemsCountedOf(lines.where((x) => x.isCounted).length, lines.length),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: context.text.bodySmall,
+                                        ),
+                                      ),
+                                      if (variance > 0) ...[
+                                        const SizedBox(width: AppSpace.xs),
+                                        StatusBadge(label: l.varianceCount(variance), tone: Tone.warning),
+                                      ],
+                                    ],
+                                  ),
+                                  if (lines.any((x) => x.isCounted))
+                                    Text(
+                                      l.countedTotal(total(lines)),
+                                      key: ValueKey('bin-total-$bin'),
+                                      style: context.text.labelLarge,
+                                    ),
                                 ],
                               ),
-                            ),
-                            if (variance > 0) ...[
-                              StatusBadge(label: l.varianceCount(variance), tone: Tone.warning),
-                              const SizedBox(width: 6),
-                            ],
-                            StatusBadge(
-                              label: counted ? l.counted : l.notCounted,
-                              tone: counted ? Tone.success : Tone.neutral,
-                              dot: true,
                             ),
                             if (!c.completed) Icon(Icons.chevron_right_rounded, color: p.textTertiary),
                           ],
@@ -225,31 +275,18 @@ class _CountingBinsPageState extends ConsumerState<CountingBinsPage> {
                       secondary: Fmt.percent(c.progress),
                     ),
                   ),
-                  FilledButton.icon(
-                    onPressed: c.countedBins.isEmpty ? null : () => _complete(c),
-                    icon: const Icon(Icons.task_alt_rounded, size: 20),
-                    label: Text(l.completeCounting),
+                  const SizedBox(width: AppSpace.xs),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 200),
+                    child: FilledButton.icon(
+                      onPressed: c.countedBins.isEmpty ? null : () => _complete(c),
+                      icon: const Icon(Icons.task_alt_rounded, size: 20),
+                      label: FittedBox(fit: BoxFit.scaleDown, child: Text(l.completeCounting)),
+                    ),
                   ),
                 ],
               ),
             ),
     );
   }
-}
-
-/// Small expected/counted figure used by the bin count list.
-class CountFigure extends StatelessWidget {
-  const CountFigure({super.key, required this.label, required this.value, this.color});
-  final String label;
-  final String value;
-  final Color? color;
-
-  @override
-  Widget build(BuildContext context) => Column(
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          Text(value, style: context.text.titleMedium?.copyWith(color: color, fontFeatures: AppTheme.tabular)),
-          Text(label, style: context.text.bodySmall?.copyWith(fontSize: 10.5)),
-        ],
-      );
 }

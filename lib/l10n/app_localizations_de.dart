@@ -1704,6 +1704,61 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
+  String countedTotal(String total) {
+    return 'Gesamt gezählt: $total';
+  }
+
+  @override
+  String scanThisBinFirst(String bin) {
+    return 'Zuerst Platz $bin scannen, dann die Artikel';
+  }
+
+  @override
+  String get recountBin => 'Platz neu zählen';
+
+  @override
+  String get recountTitle => 'Platz bereits gezählt';
+
+  @override
+  String recountMessage(String bin) {
+    return 'Für $bin ist eine Zählung gespeichert. Neue Scans werden dazugezählt. Den ganzen Platz von null neu zählen oder nur einen Teil ändern? Um einen Artikel neu zu zählen, tippen Sie ihn unter „Platzinhalt“ an.';
+  }
+
+  @override
+  String get recountWhole => 'Ganzen Platz neu zählen';
+
+  @override
+  String get recountPart => 'Teil ändern';
+
+  @override
+  String get recountItem => 'Artikel neu zählen';
+
+  @override
+  String get recountItemTitle => 'Diesen Artikel neu zählen?';
+
+  @override
+  String recountItemMessage(String item, String bin) {
+    return 'Die Zählung von $item auf $bin wird entfernt, damit Sie neu zählen können.';
+  }
+
+  @override
+  String get leaveCountTitle => 'Diesen Platz zuerst speichern?';
+
+  @override
+  String leaveCountMessage(String bin) {
+    return 'Die Zählung von $bin ist noch nicht gespeichert.';
+  }
+
+  @override
+  String get leaveUnsaved => 'Nicht speichern';
+
+  @override
+  String get savedEarlier => 'Früher gespeichert';
+
+  @override
+  String get typedCount => 'Eingegeben';
+
+  @override
   String binSaved(String bin) {
     return 'Platz $bin gespeichert';
   }

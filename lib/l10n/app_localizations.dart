@@ -2854,6 +2854,96 @@ abstract class AppLocalizations {
   /// **'{count, plural, =1{1 item is not counted yet and stays open.} other{{count} items are not counted yet and stay open.}} Only counted items are saved.'**
   String saveCountUncounted(int count);
 
+  /// No description provided for @countedTotal.
+  ///
+  /// In en, this message translates to:
+  /// **'Total counted: {total}'**
+  String countedTotal(String total);
+
+  /// No description provided for @scanThisBinFirst.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan bin {bin} first, then its items'**
+  String scanThisBinFirst(String bin);
+
+  /// No description provided for @recountBin.
+  ///
+  /// In en, this message translates to:
+  /// **'Re-count bin'**
+  String get recountBin;
+
+  /// No description provided for @recountTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Bin already counted'**
+  String get recountTitle;
+
+  /// No description provided for @recountMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'{bin} has a saved count. New scans are added to it. Re-count the whole bin from zero, or change only part of it? To re-count one item, tap it under \"Bin content\".'**
+  String recountMessage(String bin);
+
+  /// No description provided for @recountWhole.
+  ///
+  /// In en, this message translates to:
+  /// **'Re-count whole bin'**
+  String get recountWhole;
+
+  /// No description provided for @recountPart.
+  ///
+  /// In en, this message translates to:
+  /// **'Change part'**
+  String get recountPart;
+
+  /// No description provided for @recountItem.
+  ///
+  /// In en, this message translates to:
+  /// **'Re-count item'**
+  String get recountItem;
+
+  /// No description provided for @recountItemTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Re-count this item?'**
+  String get recountItemTitle;
+
+  /// No description provided for @recountItemMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'The count of {item} in {bin} is removed, so you can count it again.'**
+  String recountItemMessage(String item, String bin);
+
+  /// No description provided for @leaveCountTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Save this bin first?'**
+  String get leaveCountTitle;
+
+  /// No description provided for @leaveCountMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'The count of {bin} is not saved yet.'**
+  String leaveCountMessage(String bin);
+
+  /// No description provided for @leaveUnsaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Don\'t save'**
+  String get leaveUnsaved;
+
+  /// No description provided for @savedEarlier.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved earlier'**
+  String get savedEarlier;
+
+  /// No description provided for @typedCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Typed'**
+  String get typedCount;
+
   /// No description provided for @binSaved.
   ///
   /// In en, this message translates to:

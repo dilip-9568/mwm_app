@@ -5,6 +5,7 @@ import 'package:mwm_app/core/scanner/scan_notice.dart';
 import 'package:mwm_app/features/stock_take/application/stock_take_controller.dart';
 import 'package:mwm_app/shared/models/documents.dart';
 import 'package:mwm_app/shared/models/item.dart';
+import 'package:mwm_app/shared/models/location.dart';
 import 'package:mwm_app/shared/models/scan_resolution.dart';
 import 'package:mwm_app/shared/repositories/document_repositories.dart';
 import 'package:mwm_app/shared/repositories/inventory_repository.dart';
@@ -21,6 +22,14 @@ const _items = {
 class _Inventory implements InventoryRepository {
   @override
   Future<ScanResolution> resolve(String raw, BarcodeParser parser) async {
+    if (raw.startsWith('MGS')) {
+      return ScanResolution(
+        parsed: ParsedBarcode(
+            raw: raw, normalized: raw, format: BarcodeFormat.plain, symbology: '', elements: const []),
+        target: ScanTarget.bin,
+        bin: BinLocation(code: raw, warehouseCode: 'MGS', zone: ''),
+      );
+    }
     final [code, ...batch] = raw.split('/');
     return ScanResolution(
       parsed: ParsedBarcode(
@@ -65,7 +74,7 @@ void main() {
   late BinCountController c;
   late BinCountState Function() s;
 
-  Future<void> open() async {
+  Future<void> open({bool scanned = true}) async {
     final container = ProviderContainer(overrides: [
       inventoryRepositoryProvider.overrideWithValue(_Inventory()),
       countingRepositoryProvider.overrideWithValue(countings),
@@ -77,6 +86,7 @@ void main() {
     await container.read(provider.future);
     c = container.read(provider.notifier);
     s = () => container.read(provider).requireValue;
+    if (scanned) c.confirmBin();
   }
 
   setUp(() => countings = _Countings());
@@ -185,5 +195,70 @@ void main() {
 
     c.clearAll();
     expect((s().rows.length, s().countedLines), (0, 0));
+  });
+
+  test('nothing is counted before the bin is scanned', () async {
+    await open(scanned: false);
+    expect(await c.handleScan('K/X1'), ScanTone.error);
+    expect((s().notice!.code, s().notice!.args['item'], s().rows.length), (NoticeCode.scanBinFirst, 'K', 0));
+    expect(await c.handleScan('MGS9'), ScanTone.error);
+    expect((s().notice!.code, s().binConfirmed), (NoticeCode.wrongBin, false));
+    expect(await c.handleScan('MGS1'), ScanTone.success);
+    expect(await c.handleScan('K/X1'), ScanTone.success);
+    expect(s().rows.length, 1);
+  });
+
+  test('another bin of the document is handed to the page, once', () async {
+    await open();
+    await c.handleScan('MGS2');
+    expect((c.takeNextBin(), c.takeNextBin()), ('MGS2', null));
+    await c.handleScan('MGS9');
+    expect(c.takeNextBin(), isNull);
+  });
+
+  test('scans of one batch are one card with its total and containers, the latest last', () async {
+    await open();
+    for (final code in ['K/X1', 'K/X2', 'K/X1', 'K/X1']) {
+      await c.handleScan(code);
+    }
+    expect([for (final g in s().groups) (g.batch, g.quantity, g.containers)], [('X2', 1, 1), ('X1', 3, 3)]);
+    c.addEntered(2, 4);
+    expect((s().groups.last.quantity, s().groups.last.containers), (4, null));
+    expect(s().total, '8 Kg');
+  });
+
+  test('a container count is not made up for a quantity saved earlier', () async {
+    countings.lines = const [
+      CountLine(lineNum: 1, itemCode: 'K', binCode: 'MGS1', expectedQty: 5, countedQty: 2, batches: {'X1': 2}),
+    ];
+    await open();
+    await c.handleScan('K/X1');
+    expect((s().groups.single.quantity, s().groups.single.containers), (3, null));
+  });
+
+  test('only a count that differs from SAP is unsaved', () async {
+    countings.lines = const [
+      CountLine(
+          lineNum: 1, itemCode: 'K', binCode: 'MGS1', expectedQty: 5, countedQty: 6, batches: {'X1': 2, 'X2': 3}),
+      CountLine(lineNum: 2, itemCode: 'P', binCode: 'MGS1', expectedQty: 3, countedQty: 0),
+      CountLine(lineNum: 4, itemCode: 'N', binCode: 'MGS1', expectedQty: 3),
+    ];
+    await open();
+    expect((s().dirty, s().hasSaved), (false, true));
+    await c.handleScan('K/X1');
+    expect(s().dirty, isTrue);
+    c.removeRow(s().rows.last.id);
+    expect(s().dirty, isFalse);
+    // Same total, other batches.
+    c.setRowQty(s().rows[0].id, 3);
+    c.setRowQty(s().rows[1].id, 2);
+    expect((s().countedOf(1), s().dirty), (6, true));
+    c.setRowQty(s().rows[0].id, 2);
+    c.setRowQty(s().rows[1].id, 3);
+    expect(s().dirty, isFalse);
+    c.clearCount(2);
+    expect(s().dirty, isTrue);
+    c.clearAll();
+    expect((s().dirty, s().hasSaved, s().countedBefore), (true, false, true));
   });
 }
