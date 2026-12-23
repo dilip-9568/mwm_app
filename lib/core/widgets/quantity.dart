@@ -197,12 +197,13 @@ class _KeypadSheetState extends State<_KeypadSheet> {
   void _press(String k) {
     HapticFeedback.selectionClick();
     setState(() {
-      if (_fresh) {
-        _input = '';
-        _fresh = false;
-      }
+      // The first digit replaces the quantity shown; ⌫ takes its last digit
+      // off, so 25 becomes 2 and is not cleared.
+      if (_fresh && k != '⌫') _input = '';
+      _fresh = false;
       if (k == '⌫') {
         if (_input.isNotEmpty) _input = _input.substring(0, _input.length - 1);
+        if (_input.endsWith('.')) _input = _input.substring(0, _input.length - 1);
       } else if (k == '.') {
         if (widget.allowDecimal && !_input.contains('.')) _input = _input.isEmpty ? '0.' : '$_input.';
       } else if (_input.contains('.') && _input.length - _input.indexOf('.') > _maxDecimals) {

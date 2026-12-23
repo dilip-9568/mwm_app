@@ -1,5 +1,3 @@
-import 'dart:math';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,6 +18,7 @@ import '../../../core/widgets/status_badge.dart';
 import '../../../core/widgets/surfaces.dart';
 import '../../../core/widgets/workflow_scaffold.dart';
 import '../../../shared/models/documents.dart';
+import '../../../shared/models/item.dart';
 import '../../../shared/models/location.dart';
 import '../../../shared/state/data_providers.dart';
 import '../../../shared/state/session_controller.dart';
@@ -36,6 +35,13 @@ class TransferFromRequestPage extends ConsumerStatefulWidget {
 
 class _TransferFromRequestPageState extends ConsumerState<TransferFromRequestPage> {
   final _scanKey = GlobalKey<ScanPanelState>();
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
 
   TransferFromRequestController get _ctrl => ref.read(transferFromRequestProvider(widget.docEntry).notifier);
 
@@ -62,15 +68,61 @@ class _TransferFromRequestPageState extends ConsumerState<TransferFromRequestPag
     if (loc?.binCode != null) await _ctrl.setSourceBin(line.lineNum, loc!.binCode!);
   }
 
+  /// A quantity typed on a line: a new row, up to what the line still needs
+  /// and its source bin holds.
+  Future<void> _enterQty(TfrState s, TransferRequestLine line) async {
+    _ctrl.select(line.lineNum);
+    // Batch- and serial-managed items are scanned; their rows can be edited.
+    if (_ctrl.needsScan(line.lineNum)) {
+      _ctrl.sayScanRequired(line.lineNum);
+      _scanKey.currentState?.focus();
+      return;
+    }
+    final max = _ctrl.maxEntry(line.lineNum);
+    if (max <= 0) return;
+    final item = s.items[line.itemCode];
+    final q = await showQuantityKeypad(
+      context,
+      title: line.itemCode,
+      subtitle: item?.description,
+      max: max,
+      uom: item?.uom ?? '',
+    );
+    if (q != null) _ctrl.addEntered(line.lineNum, q);
+    _scanKey.currentState?.focus();
+  }
+
+  /// Changes one scanned row only.
+  Future<void> _editRow(TfrState s, TransferRow row) async {
+    _ctrl.selectRow(row.id);
+    if (row.serial != null) return;
+    final code = s.line(row.lineNum).itemCode;
+    final q = await showQuantityKeypad(
+      context,
+      title: code,
+      subtitle: [row.fromBin, ?row.batch].join(' · '),
+      initial: row.quantity,
+      max: _ctrl.maxOf(row),
+      uom: s.items[code]?.uom ?? '',
+      step: row.step,
+    );
+    if (q != null) _ctrl.setRowQty(row.id, q);
+    _scanKey.currentState?.focus();
+  }
+
   Future<void> _removeAll() async {
     if (await confirmRemoveAll(context)) _ctrl.clearAll();
     _scanKey.currentState?.focus();
   }
 
+  /// The selected scanned row, else every row of the selected line.
   Future<void> _removeSelected(TfrState s) async {
-    final line = s.request.lines.where((x) => x.lineNum == s.selected).firstOrNull;
+    final row = s.row(s.selectedRow);
+    final line = s.request.lines.where((x) => x.lineNum == (row?.lineNum ?? s.selected)).firstOrNull;
     if (line == null) return;
-    if (await confirmRemoveSelected(context, line.itemCode)) _ctrl.setQty(line.lineNum, 0);
+    if (await confirmRemoveSelected(context, line.itemCode)) {
+      row == null ? _ctrl.clearLine(line.lineNum) : _ctrl.removeRow(row.id);
+    }
     _scanKey.currentState?.focus();
   }
 
@@ -86,23 +138,24 @@ class _TransferFromRequestPageState extends ConsumerState<TransferFromRequestPag
         facts: [
           ReviewFact(l.baseDocument, Fmt.doc(SapObject.transferRequest, s.request.docNum), icon: Icons.link_rounded, mono: true),
           ReviewFact(l.from, '${s.request.fromWarehouse} · ${whs[s.request.fromWarehouse]?.name ?? ''}', icon: Icons.logout_rounded),
-          ReviewFact(l.to, s.destination.label, icon: Icons.login_rounded, mono: true),
+          ReviewFact(l.to, s.destinationLabel, icon: Icons.login_rounded, mono: true),
           ReviewFact(l.postedBy, ref.read(currentUserNameProvider), icon: Icons.person_outline_rounded),
         ],
         lines: [
           for (final line in s.openLines)
-            if (s.qtyOf(line.lineNum) > 0)
+            for (final row in s.rowsOf(line.lineNum))
               ReviewLine(
                 code: line.itemCode,
                 description: s.items[line.itemCode]?.description ?? '',
-                quantity: s.qtyOf(line.lineNum),
+                quantity: row.quantity,
                 uom: s.items[line.itemCode]?.uom ?? '',
+                chips: _rowChips(row),
                 footer: LineLocations(
                   usesFrom: true,
                   usesTo: true,
-                  from: s.sourceBins[line.lineNum],
-                  to: s.destination.label,
-                  missing: l.noStock,
+                  from: row.fromBin,
+                  to: row.to?.label,
+                  missing: l.lineScanBin,
                 ),
               ),
         ],
@@ -116,10 +169,16 @@ class _TransferFromRequestPageState extends ConsumerState<TransferFromRequestPag
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
-    final p = context.palette;
     final async = ref.watch(transferFromRequestProvider(widget.docEntry));
     final whs = ref.watch(warehouseMapProvider);
     final s = async.value;
+    ref.listen(transferFromRequestProvider(widget.docEntry), (prev, next) {
+      final a = prev?.value, b = next.value;
+      if (a == null || b == null || !identical(a.request, b.request)) return;
+      if (b.rows.length > a.rows.length) scrollToLastRow(_scroll);
+    });
+    final row = s?.row(s.selectedRow);
+    final lineHasRows = s?.selected != null && s!.rowsOf(s.selected!).isNotEmpty;
 
     final keys = [
       FnKey(LogicalKeyboardKey.f1, 'F1', l.fnLocation, Icons.place_rounded, s == null ? null : () => _pickDestination(s)),
@@ -127,7 +186,11 @@ class _TransferFromRequestPageState extends ConsumerState<TransferFromRequestPag
       FnKey(LogicalKeyboardKey.f3, 'F3', l.fnPreview, Icons.fact_check_rounded,
           s == null || s.activeLines == 0 ? null : () => _preview(s)),
       FnKey(LogicalKeyboardKey.delete, 'Del', l.fnClearLine, Icons.backspace_outlined,
-          s?.selected == null ? null : () => _ctrl.setQty(s!.selected!, 0)),
+          row != null
+              ? () => _ctrl.removeRow(row.id)
+              : lineHasRows
+                  ? () => _ctrl.clearLine(s.selected!)
+                  : null),
     ];
 
     return FunctionKeyScope(
@@ -141,110 +204,70 @@ class _TransferFromRequestPageState extends ConsumerState<TransferFromRequestPag
         header: s == null
             ? null
             : LocationHeader(
-                // Source bins come per line from the request; ⊖ follows the selected line.
-                from: LocationRef(s.request.fromWarehouse, s.selected == null ? null : s.sourceBins[s.selected]),
+                // ⊖ follows the selected row or line.
+                from: LocationRef(
+                    s.request.fromWarehouse, row?.fromBin ?? (s.selected == null ? null : s.sourceBins[s.selected])),
                 to: s.destination,
                 usesFrom: true,
                 usesTo: true,
                 locked: s.destinationLocked,
                 onPickFrom: s.selected == null
                     ? null
-                    : () => _pickSource(s, s.request.lines.firstWhere((x) => x.lineNum == s.selected)),
+                    : () => _pickSource(s, s.line(s.selected!)),
                 onPickTo: () => _pickDestination(s),
                 onToggleLock: _ctrl.toggleLock,
               ),
         body: AsyncValueView(
           value: async,
           onRetry: () => ref.invalidate(transferFromRequestProvider(widget.docEntry)),
-          data: (s) => CustomScrollView(
-            slivers: [
-              SliverToBoxAdapter(
-                child: DocumentHeader(
-                  object: SapObject.transferRequest,
-                  docNum: s.request.docNum,
-                  title: '${whs[s.request.fromWarehouse]?.name ?? s.request.fromWarehouse} → ${whs[s.request.toWarehouse]?.name ?? s.request.toWarehouse}',
-                  subtitle: s.request.remarks.isEmpty ? s.request.requester : '${s.request.remarks} · ${s.request.requester}',
-                  progress: s.request.progress,
-                  badges: [DueBadge(due: s.request.dueDate)],
-                  meta: [(Icons.format_list_bulleted_rounded, l.linesCount(s.openLines.length))],
-                ),
-              ),
-              SliverToBoxAdapter(
-                child: ScanPanel(key: _scanKey, onScan: _ctrl.handleScan, notice: s.notice),
-              ),
-              SliverToBoxAdapter(
-                child: SectionHeader(
-                  title: l.requestLines,
-                  count: s.openLines.length,
-                  trailing: TextButton.icon(
-                    onPressed: _ctrl.fillAll,
-                    icon: const Icon(Icons.auto_fix_high_rounded, size: 18),
-                    label: Text(l.fillAvailable),
-                  ),
-                ),
-              ),
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(AppSpace.md, 0, AppSpace.md, AppSpace.lg),
-                sliver: SliverList.builder(
-                  itemCount: s.openLines.length,
-                  itemBuilder: (_, i) {
-                    final line = s.openLines[i];
-                    final now = s.qtyOf(line.lineNum);
-                    final avail = s.available[line.lineNum] ?? 0;
-                    final complete = now >= line.openQty;
-                    final item = s.items[line.itemCode];
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: AppSpace.xs),
-                      child: ItemLineTile(
-                        code: line.itemCode,
-                        description: item?.description ?? '',
-                        selected: s.selected == line.lineNum,
-                        statusColor: complete ? p.success : (now > 0 ? p.warning : null),
-                        onTap: () => _ctrl.select(line.lineNum),
-                        onLongPress: () => _pickSource(s, line),
-                        // ⊖ the source bin (tap to choose another), ⊕ the
-                        // destination, as on the legacy scan rows.
-                        footer: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () => _pickSource(s, line),
-                          child: LineLocations(
-                            usesFrom: true,
-                            usesTo: true,
-                            from: s.sourceBins[line.lineNum],
-                            to: s.destination.label,
-                            missing: l.noStock,
-                          ),
-                        ),
-                        chips: [
-                          LineChip(
-                            icon: Icons.inventory_2_outlined,
-                            text: l.availableShort(Fmt.qty(avail)),
-                            tone: avail < line.openQty ? Tone.warning : Tone.neutral,
-                          ),
-                          LineChip(icon: Icons.pending_outlined, text: l.openQty(Fmt.qty(line.openQty))),
-                        ],
-                        trailing: QuantityStepper(
-                          value: now,
-                          step: s.stepOf(line.lineNum),
-                          max: min(line.openQty, avail),
-                          onChanged: (q) => _ctrl.setQty(line.lineNum, q),
-                          onTapValue: () async {
-                            final q = await showQuantityKeypad(
-                              context,
-                              title: line.itemCode,
-                              subtitle: item?.description,
-                              initial: now,
-                              max: min(line.openQty, avail),
-                              uom: item?.uom ?? '',
-                              allowDecimal: !(item?.isSerial ?? false),
-                              step: s.stepOf(line.lineNum),
-                            );
-                            if (q != null) _ctrl.setQty(line.lineNum, q);
-                          },
-                        ),
+          data: (s) => Column(
+            children: [
+              // Fixed, so its message stays in sight while the rows scroll.
+              ScanPanel(key: _scanKey, onScan: _ctrl.handleScan, notice: s.notice),
+              Expanded(
+                child: ListView(
+                  controller: _scroll,
+                  padding: const EdgeInsets.only(bottom: AppSpace.lg),
+                  children: [
+                    DocumentHeader(
+                      object: SapObject.transferRequest,
+                      docNum: s.request.docNum,
+                      title: '${whs[s.request.fromWarehouse]?.name ?? s.request.fromWarehouse} → ${whs[s.request.toWarehouse]?.name ?? s.request.toWarehouse}',
+                      subtitle: s.request.remarks.isEmpty ? s.request.requester : '${s.request.remarks} · ${s.request.requester}',
+                      progress: s.request.progress,
+                      badges: [DueBadge(due: s.request.dueDate)],
+                      meta: [(Icons.format_list_bulleted_rounded, l.linesCount(s.openLines.length))],
+                    ),
+                    // As on the other document screens, a line disappears once
+                    // fully scanned; every scan is its own row below.
+                    SectionHeader(
+                      title: l.requestLines,
+                      count: s.toScanLines.length,
+                      trailing: TextButton.icon(
+                        onPressed: s.toScanLines.isEmpty ? null : _ctrl.fillAll,
+                        icon: const Icon(Icons.auto_fix_high_rounded, size: 18),
+                        label: Text(l.fillAvailable),
                       ),
-                    );
-                  },
+                    ),
+                    for (final line in s.toScanLines) _inset(_lineTile(s, line)),
+                    if (s.rows.isNotEmpty) ...[
+                      SectionHeader(title: l.scannedRows, count: s.rows.length),
+                      for (final row in s.rows)
+                        _inset(
+                          _TransferRowTile(
+                            row: row,
+                            code: s.line(row.lineNum).itemCode,
+                            item: s.items[s.line(row.lineNum).itemCode],
+                            selected: s.selectedRow == row.id,
+                            max: _ctrl.maxOf(row),
+                            onTap: () => _editRow(s, row),
+                            onQty: (q) => _ctrl.setRowQty(row.id, q),
+                            onRemove: () => _ctrl.removeRow(row.id),
+                          ),
+                          key: ValueKey('row-${row.id}'),
+                        ),
+                    ],
+                  ],
                 ),
               ),
             ],
@@ -259,8 +282,111 @@ class _TransferFromRequestPageState extends ConsumerState<TransferFromRequestPag
                 saveTooltip: l.previewTransfer,
                 onSave: s.activeLines == 0 ? null : () => _preview(s),
                 onRemoveAll: s.activeLines == 0 ? null : _removeAll,
-                onRemoveSelected: s.selected != null && s.qtyOf(s.selected!) > 0 ? () => _removeSelected(s) : null,
+                onRemoveSelected: row != null || lineHasRows ? () => _removeSelected(s) : null,
               ),
+      ),
+    );
+  }
+
+  Widget _inset(Widget tile, {Key? key}) =>
+      Padding(key: key, padding: const EdgeInsets.symmetric(horizontal: AppSpace.md), child: tile);
+
+  Widget _lineTile(TfrState s, TransferRequestLine line) {
+    final l = context.l10n;
+    final p = context.palette;
+    final now = s.qtyOf(line.lineNum);
+    final bin = s.sourceBins[line.lineNum];
+    final avail = bin == null ? 0.0 : s.stockIn(line.itemCode, bin);
+    final item = s.items[line.itemCode];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpace.xs),
+      child: ItemLineTile(
+        code: line.itemCode,
+        description: item?.description ?? '',
+        selected: s.selected == line.lineNum,
+        statusColor: now > 0 ? p.warning : null,
+        onTap: () => _enterQty(s, line),
+        onLongPress: () => _pickSource(s, line),
+        // ⊖ the bin the next scans come from (tap to choose another), ⊕ the
+        // destination, as on the legacy scan rows.
+        footer: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => _pickSource(s, line),
+          child: LineLocations(usesFrom: true, usesTo: true, from: bin, to: s.destination.label, missing: l.noStock),
+        ),
+        chips: [
+          LineChip(
+            icon: Icons.inventory_2_outlined,
+            text: l.availableShort(Fmt.qty(avail)),
+            tone: avail < line.openQty ? Tone.warning : Tone.neutral,
+          ),
+        ],
+        trailing: QtyProgressText(done: Fmt.qty(now), total: Fmt.qty(line.openQty), uom: item?.uom ?? ''),
+      ),
+    );
+  }
+}
+
+List<Widget> _rowChips(TransferRow row) => [
+      if (row.batch != null) LineChip(icon: Icons.layers_rounded, text: row.batch!),
+      if (row.serial != null) LineChip(icon: Icons.tag_rounded, text: row.serial!),
+    ];
+
+/// One scanned row: its own bins, batch or serial, and quantity.
+class _TransferRowTile extends StatelessWidget {
+  const _TransferRowTile({
+    required this.row,
+    required this.code,
+    required this.item,
+    required this.selected,
+    required this.max,
+    required this.onTap,
+    required this.onQty,
+    required this.onRemove,
+  });
+
+  final TransferRow row;
+  final String code;
+  final Item? item;
+  final bool selected;
+  final double max;
+  final VoidCallback onTap;
+  final ValueChanged<double> onQty;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpace.xs),
+      child: SwipeToRemove(
+        id: 'row-${row.id}',
+        onRemove: onRemove,
+        child: ItemLineTile(
+          code: code,
+          description: item?.description ?? '',
+          selected: selected,
+          statusColor: row.to == null ? p.warning : p.success,
+          onTap: onTap,
+          onLongPress: onTap,
+          footer: LineLocations(
+            usesFrom: true,
+            usesTo: true,
+            from: row.fromBin,
+            to: row.to?.label,
+            missing: context.l10n.lineScanBin,
+          ),
+          chips: _rowChips(row),
+          trailing: RowQuantity(
+            value: row.quantity,
+            step: row.step,
+            max: max,
+            uom: item?.uom ?? '',
+            fixed: row.serial != null,
+            onChanged: onQty,
+            onTapValue: onTap,
+          ),
+        ),
       ),
     );
   }

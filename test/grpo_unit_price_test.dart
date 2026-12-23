@@ -20,7 +20,7 @@ PurchaseOrder _po(List<PoLine> lines) => PurchaseOrder(
 
 List<ValidationIssue> _check(PurchaseOrder po, Map<int, double> qty) => DocumentValidators.goodsReceiptPo(
       po,
-      {for (final e in qty.entries) e.key: ReceiptLineDraft(quantity: e.value)},
+      [for (final e in qty.entries) (e.key, ReceiptLineDraft(quantity: e.value))],
       _items,
       hasBin: true,
     );

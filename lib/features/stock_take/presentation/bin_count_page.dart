@@ -20,6 +20,7 @@ import '../../../core/widgets/status_badge.dart';
 import '../../../core/widgets/surfaces.dart';
 import '../../../core/widgets/workflow_scaffold.dart';
 import '../../../shared/models/documents.dart';
+import '../../../shared/models/item.dart';
 import '../../../shared/models/location.dart';
 import '../application/stock_take_controller.dart';
 import 'counting_bins_page.dart';
@@ -36,24 +37,53 @@ class BinCountPage extends ConsumerStatefulWidget {
 
 class _BinCountPageState extends ConsumerState<BinCountPage> {
   final _scanKey = GlobalKey<ScanPanelState>();
+  final _scroll = ScrollController();
   bool _saving = false;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
 
   (int, String) get _arg => (widget.docEntry, widget.binCode);
   BinCountController get _ctrl => ref.read(binCountProvider(_arg).notifier);
 
-  Future<void> _edit(BinCountState s, CountLine line) async {
+  /// The count typed on a line that has none yet. Once counted, its rows
+  /// below are changed instead, so a count is never entered twice.
+  Future<void> _enterCount(BinCountState s, CountLine line) async {
     _ctrl.select(line.lineNum);
+    if (s.rowsOf(line.lineNum).isNotEmpty) return;
+    if (_ctrl.needsScan(line.itemCode)) {
+      _ctrl.sayScanRequired(line.itemCode);
+      _scanKey.currentState?.focus();
+      return;
+    }
     final item = s.items[line.itemCode];
-    final current = line.lineNum < 0 ? line.countedQty : s.counts[line.lineNum];
     final q = await showQuantityKeypad(
       context,
       title: line.itemCode,
       subtitle: item?.description,
-      initial: current ?? 0,
       uom: item?.uom ?? '',
-      allowDecimal: !(item?.isSerial ?? false),
     );
-    if (q != null) _ctrl.setCount(line.lineNum, q);
+    if (q != null) _ctrl.addEntered(line.lineNum, q);
+    _scanKey.currentState?.focus();
+  }
+
+  /// Changes one counted row only.
+  Future<void> _editRow(BinCountState s, CountRow row) async {
+    _ctrl.selectRow(row.id);
+    if (row.serial != null) return;
+    final item = s.items[row.itemCode];
+    final q = await showQuantityKeypad(
+      context,
+      title: row.itemCode,
+      subtitle: row.batch ?? item?.description,
+      initial: row.quantity,
+      uom: item?.uom ?? '',
+      step: row.step,
+    );
+    if (q != null) _ctrl.setRowQty(row.id, q);
     _scanKey.currentState?.focus();
   }
 
@@ -62,16 +92,20 @@ class _BinCountPageState extends ConsumerState<BinCountPage> {
     _scanKey.currentState?.focus();
   }
 
+  /// The selected counted row, else the whole count of the selected line.
   Future<void> _removeSelected(BinCountState s) async {
-    final line = [...s.lines, ...s.unexpected].where((x) => x.lineNum == s.selected).firstOrNull;
+    final row = s.row(s.selectedRow);
+    final line = [...s.lines, ...s.found].where((x) => x.lineNum == (row?.lineNum ?? s.selected)).firstOrNull;
     if (line == null) return;
-    if (await confirmRemoveSelected(context, line.itemCode)) _ctrl.clearCount(line.lineNum);
+    if (await confirmRemoveSelected(context, line.itemCode)) {
+      row == null ? _ctrl.clearCount(line.lineNum) : _ctrl.removeRow(row.id);
+    }
     _scanKey.currentState?.focus();
   }
 
   Future<void> _save(BinCountState s) async {
     final l = context.l10n;
-    final uncounted = s.lines.where((x) => s.counts[x.lineNum] == null).length;
+    final uncounted = s.lines.where((x) => s.countedOf(x.lineNum) == null).length;
     final ok = await showConfirmDialog(
       context,
       title: l.saveCountTitle,
@@ -89,18 +123,16 @@ class _BinCountPageState extends ConsumerState<BinCountPage> {
     context.pop();
   }
 
-  bool _hasCount(BinCountState s, int? lineNum) {
-    if (lineNum == null) return false;
-    if (lineNum < 0) return s.unexpected.any((u) => u.lineNum == lineNum);
-    return s.counts[lineNum] != null;
-  }
-
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
-    final p = context.palette;
     final async = ref.watch(binCountProvider(_arg));
     final s = async.value;
+    ref.listen(binCountProvider(_arg), (prev, next) {
+      final a = prev?.value, b = next.value;
+      if (a == null || b == null || !identical(a.counting, b.counting)) return;
+      if (b.rows.length > a.rows.length) scrollToLastRow(_scroll);
+    });
 
     final keys = [
       FnKey(LogicalKeyboardKey.f1, 'F1', s?.blind ?? false ? l.showExpected : l.blindCount, Icons.visibility_rounded,
@@ -130,7 +162,7 @@ class _BinCountPageState extends ConsumerState<BinCountPage> {
           value: async,
           onRetry: () => ref.invalidate(binCountProvider(_arg)),
           data: (s) {
-            final all = [...s.lines, ...s.unexpected];
+            final all = [...s.lines, ...s.found];
             return Column(
               children: [
                 Padding(
@@ -157,62 +189,36 @@ class _BinCountPageState extends ConsumerState<BinCountPage> {
                             ],
                           ),
                         ),
-                        if (s.unexpected.isNotEmpty) StatusBadge(label: l.unexpectedCount(s.unexpected.length), tone: Tone.warning),
+                        if (s.unexpectedCount > 0) StatusBadge(label: l.unexpectedCount(s.unexpectedCount), tone: Tone.warning),
                       ],
                     ),
                   ),
                 ),
                 ScanPanel(key: _scanKey, onScan: _ctrl.handleScan, notice: s.notice),
-                SectionHeader(title: l.binContents, count: all.length),
                 Expanded(
-                  child: ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(AppSpace.md, 0, AppSpace.md, AppSpace.lg),
-                    itemCount: all.length,
-                    itemBuilder: (_, i) {
-                      final line = all[i];
-                      final counted = line.lineNum < 0 ? line.countedQty : s.counts[line.lineNum];
-                      final variance = counted == null ? null : counted - line.expectedQty;
-                      final item = s.items[line.itemCode];
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: AppSpace.xs),
-                        child: ItemLineTile(
-                          code: line.itemCode,
-                          description: item?.description ?? '',
-                          selected: s.selected == line.lineNum,
-                          statusColor: counted == null
-                              ? p.borderStrong
-                              : (line.unexpected || (variance ?? 0) != 0 ? p.warning : p.success),
-                          onTap: () => _edit(s, line),
-                          onLongPress: counted == null ? null : () => _ctrl.clearCount(line.lineNum),
-                          footer: LineLocations(usesFrom: true, from: line.binCode, missing: l.lineScanBin),
-                          chips: [
-                            if (line.batch != null) LineChip(icon: Icons.layers_rounded, text: line.batch!),
-                            if (line.unexpected) LineChip(icon: Icons.new_releases_outlined, text: l.unexpected, tone: Tone.warning),
-                            if (counted == null) LineChip(icon: Icons.radio_button_unchecked_rounded, text: l.notCounted),
-                            if (variance != null && variance != 0 && !s.blind)
-                              LineChip(
-                                icon: Icons.difference_rounded,
-                                text: '${variance > 0 ? '+' : ''}${Fmt.qty(variance)}',
-                                tone: variance > 0 ? Tone.info : Tone.danger,
-                              ),
-                          ],
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (!s.blind && !line.unexpected) ...[
-                                CountFigure(label: l.expected, value: Fmt.qty(line.expectedQty)),
-                                const SizedBox(width: AppSpace.sm),
-                              ],
-                              CountFigure(
-                                label: l.counted,
-                                value: counted == null ? '–' : Fmt.qty(counted),
-                                color: counted == null ? p.textTertiary : p.accent,
-                              ),
-                            ],
+                  child: ListView(
+                    controller: _scroll,
+                    padding: const EdgeInsets.only(bottom: AppSpace.lg),
+                    children: [
+                      SectionHeader(title: l.binContents, count: all.length),
+                      for (final line in all) _inset(_lineTile(s, line)),
+                      // Every scan is its own row (old app), the latest last.
+                      if (s.rows.isNotEmpty) ...[
+                        SectionHeader(title: l.scannedRows, count: s.rows.length),
+                        for (final row in s.rows)
+                          _inset(
+                            _CountRowTile(
+                              row: row,
+                              item: s.items[row.itemCode],
+                              selected: s.selectedRow == row.id,
+                              onTap: () => _editRow(s, row),
+                              onQty: (q) => _ctrl.setRowQty(row.id, q),
+                              onRemove: () => _ctrl.removeRow(row.id),
+                            ),
+                            key: ValueKey('row-${row.id}'),
                           ),
-                        ),
-                      );
-                    },
+                      ],
+                    ],
                   ),
                 ),
               ],
@@ -229,8 +235,107 @@ class _BinCountPageState extends ConsumerState<BinCountPage> {
                 saving: _saving,
                 onSave: () => _save(s),
                 onRemoveAll: s.countedLines == 0 ? null : _removeAll,
-                onRemoveSelected: _hasCount(s, s.selected) ? () => _removeSelected(s) : null,
+                onRemoveSelected: s.row(s.selectedRow) != null || (s.selected != null && s.countedOf(s.selected!) != null)
+                    ? () => _removeSelected(s)
+                    : null,
               ),
+      ),
+    );
+  }
+
+  Widget _inset(Widget tile, {Key? key}) =>
+      Padding(key: key, padding: const EdgeInsets.fromLTRB(AppSpace.md, 0, AppSpace.md, AppSpace.xs), child: tile);
+
+  Widget _lineTile(BinCountState s, CountLine line) {
+    final l = context.l10n;
+    final p = context.palette;
+    final counted = s.countedOf(line.lineNum);
+    final variance = counted == null ? null : counted - line.expectedQty;
+    return ItemLineTile(
+      code: line.itemCode,
+      description: s.items[line.itemCode]?.description ?? '',
+      selected: s.selected == line.lineNum && s.selectedRow == null,
+      statusColor: counted == null
+          ? p.borderStrong
+          : (line.unexpected || (variance ?? 0) != 0 ? p.warning : p.success),
+      onTap: () => _enterCount(s, line),
+      onLongPress: counted == null ? null : () => _ctrl.clearCount(line.lineNum),
+      footer: LineLocations(usesFrom: true, from: line.binCode, missing: l.lineScanBin),
+      chips: [
+        if (line.unexpected) LineChip(icon: Icons.new_releases_outlined, text: l.unexpected, tone: Tone.warning),
+        if (counted == null) LineChip(icon: Icons.radio_button_unchecked_rounded, text: l.notCounted),
+        if (variance != null && variance != 0 && !s.blind)
+          LineChip(
+            icon: Icons.difference_rounded,
+            text: '${variance > 0 ? '+' : ''}${Fmt.qty(variance)}',
+            tone: variance > 0 ? Tone.info : Tone.danger,
+          ),
+      ],
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (!s.blind && !line.unexpected) ...[
+            CountFigure(label: l.expected, value: Fmt.qty(line.expectedQty)),
+            const SizedBox(width: AppSpace.sm),
+          ],
+          CountFigure(
+            label: l.counted,
+            value: counted == null ? '–' : Fmt.qty(counted),
+            color: counted == null ? p.textTertiary : p.accent,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// One counted row: its own batch or serial, and quantity.
+class _CountRowTile extends StatelessWidget {
+  const _CountRowTile({
+    required this.row,
+    required this.item,
+    required this.selected,
+    required this.onTap,
+    required this.onQty,
+    required this.onRemove,
+  });
+
+  final CountRow row;
+  final Item? item;
+  final bool selected;
+  final VoidCallback onTap;
+  final ValueChanged<double> onQty;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    // Only a count saved by an earlier app version has no batch.
+    final missingBatch = (item?.isBatch ?? false) && row.batch == null;
+    return SwipeToRemove(
+      id: 'row-${row.id}',
+      onRemove: onRemove,
+      child: ItemLineTile(
+        code: row.itemCode,
+        description: item?.description ?? '',
+        selected: selected,
+        statusColor: missingBatch ? p.danger : p.success,
+        onTap: onTap,
+        onLongPress: onTap,
+        chips: [
+          if (row.batch != null) LineChip(icon: Icons.layers_rounded, text: row.batch!),
+          if (missingBatch) LineChip(icon: Icons.layers_rounded, text: context.l10n.batchMissing, tone: Tone.danger),
+          if (row.serial != null) LineChip(icon: Icons.tag_rounded, text: row.serial!),
+          if (row.expiry != null) LineChip(icon: Icons.event_rounded, text: Fmt.shortDate(row.expiry!)),
+        ],
+        trailing: RowQuantity(
+          value: row.quantity,
+          step: row.step,
+          uom: item?.uom ?? '',
+          fixed: row.serial != null,
+          onChanged: onQty,
+          onTapValue: onTap,
+        ),
       ),
     );
   }

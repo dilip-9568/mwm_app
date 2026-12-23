@@ -12,10 +12,12 @@ import 'package:mwm_app/shared/repositories/document_repositories.dart';
 import 'package:mwm_app/shared/repositories/inventory_repository.dart';
 import 'package:mwm_app/shared/repositories/providers.dart';
 import 'package:mwm_app/shared/state/settings_controller.dart';
+import 'package:mwm_app/shared/validation/validators.dart';
 
 const _items = {
   'A': Item(code: 'A', description: 'A', group: '', uom: 'Kg', gtin: ''),
   'B': Item(code: 'B', description: 'B', group: '', uom: 'Kg', gtin: ''),
+  'K': Item(code: 'K', description: 'K', group: '', uom: 'Kg', gtin: '', management: ItemManagement.batch),
 };
 
 /// Codes starting with MGS / FGS / RMS are bins of that warehouse; anything
@@ -71,6 +73,11 @@ class _Inventory implements InventoryRepository {
 /// received in full by an earlier receipt.
 class _Orders implements PurchaseOrderRepository {
   List<ReceiptLineInput>? posted;
+  List<PoLine> lines = const [
+    PoLine(lineNum: 0, itemCode: 'A', orderedQty: 5, warehouseCode: 'MGS'),
+    PoLine(lineNum: 1, itemCode: 'B', orderedQty: 5, warehouseCode: 'FGS'),
+    PoLine(lineNum: 2, itemCode: 'A', orderedQty: 3, receivedQty: 3, warehouseCode: 'MGS'),
+  ];
 
   @override
   Future<PurchaseOrder> order(int docEntry) async => PurchaseOrder(
@@ -80,11 +87,7 @@ class _Orders implements PurchaseOrderRepository {
         docDate: DateTime(2026),
         dueDate: DateTime(2026),
         warehouseCode: 'MGS',
-        lines: const [
-          PoLine(lineNum: 0, itemCode: 'A', orderedQty: 5, warehouseCode: 'MGS'),
-          PoLine(lineNum: 1, itemCode: 'B', orderedQty: 5, warehouseCode: 'FGS'),
-          PoLine(lineNum: 2, itemCode: 'A', orderedQty: 3, receivedQty: 3, warehouseCode: 'MGS'),
-        ],
+        lines: lines,
       );
 
   @override
@@ -103,6 +106,7 @@ void main() {
   late _Orders orders;
   late GrpoController c;
   late GrpoState Function() s;
+  late Future<void> Function() reload;
 
   setUp(() async {
     inventory = _Inventory();
@@ -118,6 +122,11 @@ void main() {
     await container.read(provider.future);
     c = container.read(provider.notifier);
     s = () => container.read(provider).requireValue;
+    reload = () async {
+      container.invalidate(provider);
+      await container.read(provider.future);
+      c = container.read(provider.notifier);
+    };
   });
 
   test('a PO with MGS and FGS lines receives each line in its own warehouse', () async {
@@ -129,16 +138,20 @@ void main() {
     expect(s().destination, const LocationRef('FGS', 'FGS-SYSTEM-BIN-LOCATION'));
     expect(inventory.costChecked, ['A|MGS', 'B|FGS']);
 
-    // An FGS bin is not "location must be in warehouse MGS": it becomes the
-    // FGS bin, and the MGS line keeps its own.
+    // An FGS bin is not "location must be in warehouse MGS": with no bin
+    // locked it is for the last scan, and the MGS row keeps its own.
     expect(await c.handleScan('FGS-90-9-9'), ScanTone.success);
+    expect(s().notice!.code, NoticeCode.rowLocationSet);
     expect(await c.handleScan('B'), ScanTone.success);
 
     await c.post();
-    final byLine = {for (final l in orders.posted!) l.lineNum: l};
-    expect(byLine[0]!.to, const LocationRef('MGS', 'MGS-REC'));
-    expect(byLine[1]!.to, const LocationRef('FGS', 'FGS-90-9-9'));
-    expect(byLine[1]!.quantity, 2);
+    expect([for (final l in orders.posted!) (l.lineNum, l.to)], const [
+      (0, LocationRef('MGS', 'MGS-REC')),
+      (1, LocationRef('FGS', 'FGS-90-9-9')),
+      (1, LocationRef('FGS', 'FGS-SYSTEM-BIN-LOCATION')),
+    ]);
+    // Each scan is its own row; the posting adds them up per PO line.
+    expect([for (final l in orders.posted!) if (l.lineNum == 1) l.quantity], [1, 1]);
   });
 
   test('as in the old app, received lines are not listed and a fully scanned line disappears', () async {
@@ -152,7 +165,7 @@ void main() {
 
     await c.handleScan('A');
     expect(nums(s().toScanLines), [1]);
-    expect(s().draftFor(0).quantity, 5, reason: 'still received');
+    expect(s().quantityOf(0), 5, reason: 'still received');
 
     // Tab walks the lines still to scan only.
     c.selectNext();
@@ -175,9 +188,93 @@ void main() {
 
   test('a label batch is not kept for an item that is not batch-managed', () async {
     expect(await c.handleScan('A/X1'), ScanTone.success);
-    expect(s().draftFor(0).batch, isNull);
+    expect(s().rowsOf(0).single.draft.batch, isNull);
     await c.post();
     expect(orders.posted!.single.batch, isNull);
+  });
+
+  group('every scan is its own row (old app)', () {
+    test('lowering or removing one row keeps the others', () async {
+      for (var i = 0; i < 3; i++) {
+        await c.handleScan('A');
+      }
+      expect(s().rowsOf(0), hasLength(3));
+
+      final first = s().rows.first;
+      c.updateRow(first.id, first.draft.copyWith(quantity: 0.5));
+      expect([for (final r in s().rows) r.draft.quantity], [0.5, 1, 1]);
+      c.updateRow(first.id, first.draft.copyWith(quantity: 999));
+      expect([for (final r in s().rows) r.draft.quantity], [3, 1, 1], reason: 'never past the open quantity');
+      c.removeRow(s().rows.last.id);
+      expect([for (final r in s().rows) r.draft.quantity], [3, 1]);
+    });
+
+    test('a fully scanned line is listed again once a row is lowered', () async {
+      for (var i = 0; i < 5; i++) {
+        await c.handleScan('A');
+      }
+      expect(s().toScanLines.map((l) => l.lineNum), [1]);
+      expect(await c.handleScan('A'), ScanTone.error);
+      c.updateRow(s().rows.first.id, const ReceiptLineDraft());
+      expect(s().toScanLines.map((l) => l.lineNum), [0, 1]);
+    });
+
+    test('one line takes two scanned batches, each posted with its own quantity', () async {
+      orders.lines = const [PoLine(lineNum: 0, itemCode: 'K', orderedQty: 5, warehouseCode: 'MGS')];
+      await reload();
+      expect(await c.handleScan('K/X1'), ScanTone.success);
+      expect(await c.handleScan('K/X2'), ScanTone.success);
+      expect(await c.handleScan('K/X2'), ScanTone.success);
+      expect(c.validate(), isEmpty);
+
+      await c.post();
+      expect([for (final l in orders.posted!) (l.lineNum, l.batch, l.quantity)], [(0, 'X1', 1), (0, 'X2', 1), (0, 'X2', 1)]);
+    });
+  });
+
+  group('each scan keeps its own bin (old app)', () {
+    List<String?> bins() => [for (final r in s().rows) s().destinationOf(r).binCode];
+
+    test('one line is received into two bins', () async {
+      await c.handleScan('MGS-01');
+      await c.handleScan('A');
+      await c.handleScan('A');
+      await c.handleScan('MGS-02');
+      await c.handleScan('A');
+      expect(bins(), ['MGS-01', 'MGS-01', 'MGS-02']);
+      expect(s().destinationLabel, 'MGS-01, MGS-02');
+
+      // Changing a quantity does not touch the bin.
+      c.updateRow(s().rows.first.id, const ReceiptLineDraft(quantity: 2));
+      expect(bins(), ['MGS-01', 'MGS-01', 'MGS-02']);
+
+      await c.post();
+      expect([for (final l in orders.posted!) (l.quantity, l.to!.binCode)], [(2, 'MGS-01'), (1, 'MGS-01'), (1, 'MGS-02')]);
+    });
+
+    test('with no bin locked, a bin goes to the last scan, and the next one is locked', () async {
+      await c.handleScan('A');
+      await c.handleScan('A');
+      await c.handleScan('MGS-01');
+      expect(bins(), ['MGS-REC', 'MGS-01']);
+      expect(s().destinationLocked, isFalse);
+
+      await c.handleScan('MGS-02');
+      expect(bins(), ['MGS-REC', 'MGS-01']);
+      expect((s().destination.binCode, s().destinationLocked), ('MGS-02', true));
+      await c.handleScan('A');
+      expect(bins(), ['MGS-REC', 'MGS-01', 'MGS-02']);
+    });
+
+    test('releasing the bin does not move the last scan to the next bin', () async {
+      await c.handleScan('MGS-01');
+      await c.handleScan('A');
+      await c.handleScan('MGS-01');
+      expect(s().destinationLocked, isFalse);
+      await c.handleScan('MGS-02');
+      expect(bins(), ['MGS-01']);
+      expect(s().destination.binCode, 'MGS-02');
+    });
   });
 
   test('a bin of a warehouse no line uses is refused', () async {

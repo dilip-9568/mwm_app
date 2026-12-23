@@ -505,6 +505,7 @@
   "searchPickLists": "Search customer, order or item",
   "noPickLists": "No open pick lists",
   "noPickListsHint": "All pick lists are picked. New lists appear when sales orders are released.",
+  "scannedRows": "Scanned",
   "pickLines": "Pick lines",
   "requiredQty": "Required {qty}",
   "@requiredQty": {"placeholders": {"qty": {"type": "String"}}},

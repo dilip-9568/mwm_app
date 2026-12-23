@@ -346,7 +346,8 @@ class CountLine {
     required this.binCode,
     required this.expectedQty,
     this.countedQty,
-    this.batch,
+    this.batches = const {},
+    this.serials = const [],
     this.unexpected = false,
   });
 
@@ -355,7 +356,10 @@ class CountLine {
   final String binCode;
   final double expectedQty;
   final double? countedQty;
-  final String? batch;
+
+  /// Counted quantity per batch, and the serials counted, as SAP holds them.
+  final Map<String, double> batches;
+  final List<String> serials;
 
   /// Found during counting but not part of the expected bin content.
   final bool unexpected;
@@ -369,7 +373,8 @@ class CountLine {
         binCode: binCode,
         expectedQty: expectedQty,
         countedQty: clearCount ? null : (countedQty ?? this.countedQty),
-        batch: batch,
+        batches: batches,
+        serials: serials,
         unexpected: unexpected,
       );
 }

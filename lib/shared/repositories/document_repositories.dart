@@ -25,8 +25,8 @@ class ReceiptLineInput {
   final List<String> serials;
   final DateTime? expiry;
 
-  /// Where the line is received (its warehouse's bin); null = the
-  /// receipt's destination.
+  /// Bin this quantity is received into; a line may go into several. Null =
+  /// the receipt's destination.
   final LocationRef? to;
 }
 
@@ -80,12 +80,29 @@ abstract interface class DeliveryRepository {
   Future<PostingResult> postDelivery(int absEntry, {required String user});
 }
 
+/// One scanned quantity of a request line; a line may have several, in
+/// different batches and bins.
 @immutable
 class RequestTransferInput {
-  const RequestTransferInput({required this.lineNum, required this.quantity, required this.fromBin});
+  const RequestTransferInput({
+    required this.lineNum,
+    required this.quantity,
+    required this.fromBin,
+    this.toBin,
+    this.batch,
+    this.serial,
+  });
   final int lineNum;
   final double quantity;
   final String fromBin;
+
+  /// Null = the transfer's destination bin.
+  final String? toBin;
+
+  /// Null on a batch- or serial-managed item = taken from the bin's stock,
+  /// earliest expiry first.
+  final String? batch;
+  final String? serial;
 }
 
 /// Inventory transfer requests (OWTQ) and transfers based on them (OWTR).
@@ -97,11 +114,35 @@ abstract interface class TransferRequestRepository {
       {required String user});
 }
 
+/// What was counted of one item in a bin.
+@immutable
+class CountInput {
+  const CountInput({
+    this.lineNum,
+    required this.itemCode,
+    required this.quantity,
+    this.batches = const {},
+    this.expiry = const {},
+    this.serials = const [],
+  });
+
+  /// The counting document's line; null for an item found in the bin that
+  /// the document does not list, which gets a line of its own.
+  final int? lineNum;
+  final String itemCode;
+  final double quantity;
+
+  /// Counted quantity per batch, and the expiry read from its label.
+  final Map<String, double> batches;
+  final Map<String, DateTime> expiry;
+  final List<String> serials;
+}
+
 /// Inventory counting (OINC).
 abstract interface class CountingRepository {
   Future<List<InventoryCounting>> countings();
   Future<InventoryCounting> counting(int docEntry);
-  Future<void> saveBinCount(int docEntry, String binCode, Map<int, double> counts, List<CountLine> unexpected);
+  Future<void> saveBinCount(int docEntry, String binCode, List<CountInput> counts);
   Future<PostingResult> complete(int docEntry, {required String user});
 }
 

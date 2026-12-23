@@ -91,13 +91,13 @@ void main() {
     expect(s().totalNow, 0);
 
     expect(await c.handleScan('B'), ScanTone.success);
-    expect(s().draftFor(1).quantity, 1);
+    expect(s().quantityOf(1), 1);
   });
 
   test('GRPO: a PO line with a unit price is received', () async {
     final (c, s) = await _open(_Inventory(), _Orders(priceA: 2.5));
     expect(await c.handleScan('A'), ScanTone.success);
-    expect(s().draftFor(0).quantity, 1);
+    expect(s().quantityOf(0), 1);
   });
 
   test('GRPO: an item without cost in the receiving warehouse is refused at the scan', () async {
@@ -120,6 +120,6 @@ void main() {
     expect(s().totalNow, 0);
 
     expect(await c.handleScan('B'), ScanTone.success);
-    expect(s().draftFor(1).quantity, 1);
+    expect(s().quantityOf(1), 1);
   });
 }

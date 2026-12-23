@@ -1476,6 +1476,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'All pick lists are picked. New lists appear when sales orders are released.';
 
   @override
+  String get scannedRows => 'Scanned';
+
+  @override
   String get pickLines => 'Pick lines';
 
   @override

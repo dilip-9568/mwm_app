@@ -2488,6 +2488,12 @@ abstract class AppLocalizations {
   /// **'All pick lists are picked. New lists appear when sales orders are released.'**
   String get noPickListsHint;
 
+  /// No description provided for @scannedRows.
+  ///
+  /// In en, this message translates to:
+  /// **'Scanned'**
+  String get scannedRows;
+
   /// No description provided for @pickLines.
   ///
   /// In en, this message translates to:

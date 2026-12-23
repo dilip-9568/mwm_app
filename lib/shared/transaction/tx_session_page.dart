@@ -78,7 +78,7 @@ class _TxSessionPageState extends ConsumerState<TxSessionPage> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (_) => _LineEditorSheet(line: line, kind: widget.kind, source: line.from ?? s.from, available: s.available[line.id]),
+      builder: (_) => _LineEditorSheet(line: line, kind: widget.kind, source: line.from ?? s.from, available: s.roomFor(line)),
     );
     if (updated == null || !mounted) return;
     if (updated.remove) {
@@ -247,6 +247,7 @@ class _TxSessionPageState extends ConsumerState<TxSessionPage> {
                           to: s.lines[i].to ?? s.to,
                           selected: s.selectedId == s.lines[i].id,
                           available: s.available[s.lines[i].id],
+                          room: s.roomFor(s.lines[i]),
                           onTap: () {
                             if (s.selectedId != s.lines[i].id) _ctrl.select(s.lines[i].id);
                             _editLine(s.lines[i]);
@@ -256,6 +257,7 @@ class _TxSessionPageState extends ConsumerState<TxSessionPage> {
                           onRemove: () => _ctrl.remove(s.lines[i].id),
                           onKeypad: () async {
                             final line = s.lines[i];
+                            final room = s.roomFor(line);
                             final q = await showQuantityKeypad(
                               context,
                               title: line.item.code,
@@ -263,8 +265,8 @@ class _TxSessionPageState extends ConsumerState<TxSessionPage> {
                               initial: line.quantity,
                               uom: line.item.uom,
                               allowDecimal: !line.item.isSerial,
-                              max: s.available[line.id],
-                              maxLabel: s.available[line.id] == null ? null : l.availableAtSource(Fmt.qty(s.available[line.id]!)),
+                              max: room,
+                              maxLabel: room == null ? null : l.availableAtSource(Fmt.qty(room)),
                               step: line.step,
                             );
                             if (q != null) _ctrl.updateQty(line.id, q);
@@ -304,6 +306,7 @@ class _TxLineTile extends StatelessWidget {
     required this.to,
     required this.selected,
     required this.available,
+    required this.room,
     required this.onTap,
     required this.onLongPress,
     required this.onQty,
@@ -317,6 +320,9 @@ class _TxLineTile extends StatelessWidget {
   final LocationRef? to;
   final bool selected;
   final double? available;
+
+  /// [available] less what the other rows take of the same stock.
+  final double? room;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
   final ValueChanged<double> onQty;
@@ -331,23 +337,16 @@ class _TxLineTile extends StatelessWidget {
     final tracked = kind != TxKind.transferRequest;
     final missingBatch = tracked && item.isBatch && line.batch == null;
     final missingSerial = tracked && item.isSerial && line.serial == null;
-    final overStock = available != null && line.quantity > available!;
+    final overStock = room != null && line.quantity > room! + 1e-9;
     final hasError = missingBatch || missingSerial || overStock || line.quantity <= 0;
     final missingBin = (kind.usesSource && from == null) || (kind.usesTarget && to == null);
     final serialLocked = item.isSerial && line.serial != null;
 
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpace.xs),
-      child: Dismissible(
-        key: ValueKey('dismiss-${line.id}'),
-        direction: DismissDirection.endToStart,
-        onDismissed: (_) => onRemove(),
-        background: Container(
-          alignment: Alignment.centerRight,
-          padding: const EdgeInsets.only(right: AppSpace.lg),
-          decoration: BoxDecoration(color: p.dangerSoft, borderRadius: BorderRadius.circular(AppRadius.md)),
-          child: Icon(Icons.delete_outline_rounded, color: p.danger),
-        ),
+      child: SwipeToRemove(
+        id: line.id,
+        onRemove: onRemove,
         child: ItemLineTile(
           code: item.code,
           description: item.description,

@@ -297,7 +297,8 @@ void main() {
     final counting = SlCountingRepository(session, activity, inv);
     final c = await counting.counting((doc['DocumentEntry'] as num).toInt());
     final l = c.lines.single;
-    await counting.saveBinCount(c.docEntry, a.binCode!, {l.lineNum: l.expectedQty - 1}, const []);
+    await counting.saveBinCount(
+        c.docEntry, a.binCode!, [CountInput(lineNum: l.lineNum, itemCode: l.itemCode, quantity: l.expectedQty - 1)]);
     expect((await counting.counting(c.docEntry)).countedBins, contains(a.binCode));
     final done = await counting.complete(c.docEntry, user: 'test');
     expect(done.docNum, c.docNum);

@@ -1448,6 +1448,9 @@ class AppLocalizationsHu extends AppLocalizations {
       'Minden lista kiszedve. Új listák a vevői rendelések kiadásával jelennek meg.';
 
   @override
+  String get scannedRows => 'Szkennelve';
+
+  @override
   String get pickLines => 'Szedési sorok';
 
   @override

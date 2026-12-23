@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../app/theme/tokens.dart';
 import '../utilities/context_ext.dart';
+import '../utilities/formatters.dart';
+import 'quantity.dart';
 import 'status_badge.dart';
 
 /// Small inline attribute chip (batch, serial, bin, expiry…).
@@ -177,4 +179,82 @@ class QtyProgressText extends StatelessWidget {
       ],
     );
   }
+}
+
+/// Swipe left to remove a scanned row.
+class SwipeToRemove extends StatelessWidget {
+  const SwipeToRemove({super.key, required this.id, required this.onRemove, required this.child});
+  final String id;
+  final VoidCallback onRemove;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.palette;
+    return Dismissible(
+      key: ValueKey('dismiss-$id'),
+      direction: DismissDirection.endToStart,
+      onDismissed: (_) => onRemove(),
+      background: Container(
+        alignment: Alignment.centerRight,
+        padding: const EdgeInsets.only(right: AppSpace.lg),
+        decoration: BoxDecoration(color: p.dangerSoft, borderRadius: BorderRadius.circular(AppRadius.md)),
+        child: Icon(Icons.delete_outline_rounded, color: p.danger),
+      ),
+      child: child,
+    );
+  }
+}
+
+/// Quantity of one scanned row of a document, with its unit below. +/− stop
+/// above 0 (a row is removed by swiping, Del or typing 0); [fixed] shows a
+/// serial's 1.
+class RowQuantity extends StatelessWidget {
+  const RowQuantity({
+    super.key,
+    required this.value,
+    required this.onChanged,
+    required this.onTapValue,
+    this.step = 1,
+    this.max,
+    this.uom = '',
+    this.fixed = false,
+  });
+
+  final double value;
+  final double step;
+  final double? max;
+  final String uom;
+  final bool fixed;
+  final ValueChanged<double> onChanged;
+  final VoidCallback onTapValue;
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          if (fixed)
+            Text(Fmt.qty(value), style: context.text.titleMedium)
+          else
+            QuantityStepper(
+              value: value, step: step, min: 0.001, max: max, onChanged: onChanged, onTapValue: onTapValue),
+          const SizedBox(height: 2),
+          Text(uom, style: context.text.bodySmall?.copyWith(fontSize: 11)),
+        ],
+      );
+}
+
+/// Scrolls a document's list to its end, where the row just scanned is (the
+/// old app's `ScrollTo(last, End)`). Rows not built yet have an estimated
+/// height, so the end is checked again once reached.
+void scrollToLastRow(ScrollController controller) {
+  WidgetsBinding.instance.addPostFrameCallback((_) async {
+    if (!controller.hasClients) return;
+    await controller.animateTo(
+      controller.position.maxScrollExtent,
+      duration: AppDurations.fast,
+      curve: Curves.easeOut,
+    );
+    if (controller.hasClients) controller.jumpTo(controller.position.maxScrollExtent);
+  });
 }

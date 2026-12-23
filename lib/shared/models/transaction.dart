@@ -59,6 +59,10 @@ class TxLine {
   /// A location this kind needs is still missing (legacy orange ⚠).
   bool missingLocation(TxKind kind) => (kind.usesSource && from == null) || (kind.usesTarget && to == null);
 
+  /// Takes from the same stock as [other]: item, batch/serial and ⊖ source.
+  bool sameStock(TxLine other) =>
+      item.code == other.item.code && batch == other.batch && serial == other.serial && from == other.from;
+
   TxLine copyWith({
     double? quantity,
     String? batch,

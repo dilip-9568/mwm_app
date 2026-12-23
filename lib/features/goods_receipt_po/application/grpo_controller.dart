@@ -21,16 +21,36 @@ final openPurchaseOrdersProvider = FutureProvider.autoDispose<List<PurchaseOrder
   return ref.watch(purchaseOrderRepositoryProvider).openOrders();
 });
 
+/// One scan (or one typed receipt) of a PO line, its own row as in the old
+/// app: changing or removing it never touches another scan, and one line can
+/// be received in several batches and into several bins.
+@immutable
+class ReceiptRow {
+  const ReceiptRow({required this.id, required this.lineNum, required this.draft, this.to});
+  final int id;
+  final int lineNum;
+  final ReceiptLineDraft draft;
+
+  /// The bin the header showed at the scan; another bin scanned later is for
+  /// the next scans. Null while the line's warehouse had no bin yet: the next
+  /// bin set there fills it.
+  final LocationRef? to;
+
+  ReceiptRow copyWith({ReceiptLineDraft? draft, LocationRef? to}) =>
+      ReceiptRow(id: id, lineNum: lineNum, draft: draft ?? this.draft, to: to ?? this.to);
+}
+
 @immutable
 class GrpoState {
   const GrpoState({
     required this.po,
     required this.items,
-    required this.receipt,
+    this.rows = const [],
     required this.destination,
     this.destinations = const {},
-    this.destinationLocked = true,
+    this.destinationLocked = false,
     this.selected,
+    this.selectedRow,
     this.notice,
     this.scannedCodes = const {},
   });
@@ -38,8 +58,9 @@ class GrpoState {
   final PurchaseOrder po;
   final Map<String, Item> items;
 
-  /// Line number → quantity being received now.
-  final Map<int, ReceiptLineDraft> receipt;
+  /// What is being received now, oldest scan first.
+  final List<ReceiptRow> rows;
+
   /// Bin shown in the header: the one the last scan or selected line uses.
   final LocationRef destination;
 
@@ -47,52 +68,76 @@ class GrpoState {
   /// (MGS and FGS), as in the old app: each line is received into the bin of
   /// its own warehouse, and a scanned bin becomes its warehouse's bin.
   final Map<String, LocationRef> destinations;
+
+  /// Set by scanning (or choosing) a bin, as in the old app. While it is off,
+  /// a scanned bin goes to the selected row only.
   final bool destinationLocked;
   final int? selected;
+
+  /// Row last scanned or tapped; target of "Remove selected row".
+  final int? selectedRow;
   final ScanNotice? notice;
   final Set<String> scannedCodes;
 
-  ReceiptLineDraft draftFor(int lineNum) => receipt[lineNum] ?? const ReceiptLineDraft();
+  Iterable<ReceiptRow> rowsOf(int lineNum) => rows.where((r) => r.lineNum == lineNum);
+  ReceiptRow? row(int? id) => rows.where((r) => r.id == id).firstOrNull;
+
+  /// Quantity of [lineNum] being received now, over all its rows.
+  double quantityOf(int lineNum) => rowsOf(lineNum).fold(0, (s, r) => s + r.draft.quantity);
+
+  /// What [line] can still take.
+  double openOf(PoLine line) {
+    final open = line.openQty - quantityOf(line.lineNum);
+    return open > 1e-9 ? open : 0;
+  }
 
   /// Lines listed on the scan screen: open, and not yet scanned in full.
   List<PoLine> get toScanLines =>
-      [for (final l in po.lines) if (l.openQty > 0 && draftFor(l.lineNum).quantity < l.openQty) l];
+      [for (final l in po.lines) if (openOf(l) > 0) l];
 
-  /// Bin [line] is received into.
+  PoLine line(int lineNum) => po.lines.firstWhere((l) => l.lineNum == lineNum);
+
+  /// Bin the next scan of [line] is received into.
   LocationRef destinationFor(PoLine line) => destinations[po.warehouseOf(line)] ?? destination;
 
+  /// Bin [row] is received into.
+  LocationRef destinationOf(ReceiptRow row) => row.to ?? destinationFor(line(row.lineNum));
+
   /// Lines being received now (quantity > 0).
-  Iterable<PoLine> get activePoLines => po.lines.where((l) => draftFor(l.lineNum).quantity > 0);
+  Iterable<PoLine> get activePoLines => po.lines.where((l) => quantityOf(l.lineNum) > 0);
 
   /// The bins this receipt goes to, for display ("MGS-REC, FGS-90-9-9").
   String get destinationLabel {
-    final used = {for (final l in activePoLines) destinationFor(l).label};
+    final used = {for (final r in rows) destinationOf(r).label};
     return used.isEmpty ? destination.label : used.join(', ');
   }
 
-  /// Every line being received has a bin where its warehouse needs one.
-  bool get allHaveBins => activePoLines.every((l) => destinationFor(l).hasBin);
-  double get totalNow => receipt.values.fold(0, (s, d) => s + d.quantity);
-  int get activeLines => receipt.values.where((d) => d.quantity > 0).length;
-  int get serialCount => receipt.values.fold(0, (s, d) => s + d.serials.length);
+  /// Every row has a bin where its warehouse needs one.
+  bool get allHaveBins => rows.every((r) => destinationOf(r).hasBin);
+  double get totalNow => rows.fold(0, (s, r) => s + r.draft.quantity);
+  int get activeLines => activePoLines.length;
+  int get serialCount => rows.fold(0, (s, r) => s + r.draft.serials.length);
 
   GrpoState copyWith({
-    Map<int, ReceiptLineDraft>? receipt,
+    List<ReceiptRow>? rows,
     LocationRef? destination,
     Map<String, LocationRef>? destinations,
     bool? destinationLocked,
     int? selected,
+    int? selectedRow,
+    bool clearSelectedRow = false,
     ScanNotice? notice,
     Set<String>? scannedCodes,
   }) =>
       GrpoState(
         po: po,
         items: items,
-        receipt: receipt ?? this.receipt,
+        rows: rows ?? this.rows,
         destination: destination ?? this.destination,
         destinations: destinations ?? this.destinations,
         destinationLocked: destinationLocked ?? this.destinationLocked,
         selected: selected ?? this.selected,
+        selectedRow: clearSelectedRow ? null : (selectedRow ?? this.selectedRow),
         notice: notice ?? this.notice,
         scannedCodes: scannedCodes ?? this.scannedCodes,
       );
@@ -101,6 +146,7 @@ class GrpoState {
 class GrpoController extends AsyncNotifier<GrpoState> {
   GrpoController(this.docEntry);
   final int docEntry;
+  int _seq = 0;
 
   @override
   Future<GrpoState> build() async {
@@ -118,7 +164,6 @@ class GrpoController extends AsyncNotifier<GrpoState> {
     return GrpoState(
       po: po,
       items: items,
-      receipt: const {},
       destination: destinations[po.warehouseCode]!,
       destinations: destinations,
       notice: ScanNotice(ScanTone.info, NoticeCode.ready),
@@ -133,7 +178,13 @@ class GrpoController extends AsyncNotifier<GrpoState> {
     return tone;
   }
 
-  void _setDraft(int lineNum, ReceiptLineDraft d) => _emit(_s.copyWith(receipt: {..._s.receipt, lineNum: d}, selected: lineNum));
+  /// Adds [d] as a row of its own on [lineNum], in the line's current bin.
+  void addRow(int lineNum, ReceiptLineDraft d) {
+    if (d.quantity <= 0) return;
+    final to = _s.destinationFor(_s.line(lineNum));
+    final row = ReceiptRow(id: ++_seq, lineNum: lineNum, draft: d, to: to.hasBin ? to : null);
+    _emit(_s.copyWith(rows: [..._s.rows, row], selected: lineNum, selectedRow: row.id));
+  }
 
   Future<ScanTone> handleScan(String raw) async {
     final scanned = await ref.read(inventoryRepositoryProvider).resolve(raw, ref.read(barcodeParserProvider));
@@ -154,12 +205,23 @@ class GrpoController extends AsyncNotifier<GrpoState> {
         final bin = LocationRef(res.bin!.warehouseCode, res.bin!.code);
         if (s.destinationLocked && s.destination == bin) {
           // Scanning the locked bin again releases it, as on the legacy terminal.
-          _emit(s.copyWith(destinationLocked: false));
+          _emit(s.copyWith(destinationLocked: false, clearSelectedRow: true));
           return _say(ScanTone.info, NoticeCode.locationUnlocked, {'location': bin.label});
         }
+        // Legacy rule: with no bin locked and a scanned row selected (the last
+        // scan, or one tapped), the bin is for that row, which is then
+        // released so that the next bin is locked in the header.
+        final row = s.destinationLocked ? null : s.row(s.selectedRow);
+        if (row != null && s.po.warehouseOf(s.line(row.lineNum)) == bin.warehouseCode) {
+          _emit(s.copyWith(
+            rows: [for (final r in s.rows) r.id == row.id ? r.copyWith(to: bin) : r],
+            clearSelectedRow: true,
+          ));
+          return _say(ScanTone.success, NoticeCode.rowLocationSet,
+              {'item': _itemCode(row.lineNum), 'location': bin.label});
+        }
         // Any other bin replaces the locked one and is locked in its place.
-        _emit(s.copyWith(
-            destination: bin, destinations: {...s.destinations, bin.warehouseCode: bin}, destinationLocked: true));
+        _lockBin(bin);
         return _say(ScanTone.success, NoticeCode.targetSet, {'location': res.bin!.code});
       case ScanTarget.warehouse:
         final code = res.warehouse!.code;
@@ -187,7 +249,7 @@ class GrpoController extends AsyncNotifier<GrpoState> {
       return _say(ScanTone.error, NoticeCode.itemNotOnDocument, {'item': item.code});
     }
     final line =
-        candidates.firstWhere((l) => _s.draftFor(l.lineNum).quantity < l.openQty, orElse: () => candidates.first);
+        candidates.firstWhere((l) => _s.openOf(l) > 0, orElse: () => candidates.first);
     // A PO line without a unit price cannot be received: SAP refuses the
     // GR from Order, so the scan is refused straight away.
     if (line.unitPrice != null && line.unitPrice! <= 0) {
@@ -205,46 +267,42 @@ class GrpoController extends AsyncNotifier<GrpoState> {
     // The header shows where this line goes.
     _emit(_s.copyWith(destination: _s.destinationFor(line)));
     final s = _s;
-    final d = s.draftFor(line.lineNum);
     final qty = res.quantity ?? 1;
-    if (d.quantity + qty > line.openQty) {
+    if (qty > s.openOf(line) + 1e-9) {
       return _say(ScanTone.error, NoticeCode.exceedsOpen, {'item': item.code, 'open': Fmt.qty(line.openQty)});
     }
 
     if (item.isSerial) {
       final serial = res.serial;
       if (serial == null) return _say(ScanTone.warning, NoticeCode.serialRequired, {'item': item.code});
-      final allSerials = s.receipt.values.expand((r) => r.serials);
+      final allSerials = s.rows.expand((r) => r.draft.serials);
       if (allSerials.contains(serial) || res.serialRecord != null) {
         return _say(ScanTone.error, NoticeCode.duplicateSerial, {'serial': serial});
       }
-      _setDraft(line.lineNum, d.copyWith(quantity: d.quantity + 1, serials: [...d.serials, serial]));
-      return _progressNotice(line, d.quantity + 1, item);
+      addRow(line.lineNum, ReceiptLineDraft(quantity: 1, serials: [serial]));
+      return _progressNotice(line, item);
     }
 
-    if (item.isBatch && res.batch != null && d.batch != null && d.batch != res.batch && d.quantity > 0) {
-      return _say(ScanTone.warning, NoticeCode.wrongBatch, {'expected': d.batch!});
-    }
-    // A label's batch and expiry are kept only for a batch-managed item.
-    _setDraft(
+    // A label's batch and expiry are kept only for a batch-managed item. The
+    // rows of a line may hold different batches (old app).
+    addRow(
       line.lineNum,
-      item.isBatch
-          ? d.copyWith(
-              quantity: d.quantity + qty,
-              batch: res.batch ?? d.batch,
-              expiry: res.expiry ?? d.expiry,
-              step: res.packQuantity,
-            )
-          : d.copyWith(quantity: d.quantity + qty, step: res.packQuantity),
+      ReceiptLineDraft(
+        quantity: qty,
+        batch: item.isBatch ? res.batch : null,
+        expiry: item.isBatch ? res.expiry : null,
+        step: res.packQuantity ?? 1,
+      ),
     );
-    if (item.isBatch && (res.batch ?? d.batch) == null) {
+    if (item.isBatch && res.batch == null) {
       return _say(ScanTone.warning, NoticeCode.batchRequired, {'item': item.code});
     }
-    return _progressNotice(line, d.quantity + qty, item);
+    return _progressNotice(line, item);
   }
 
-  ScanTone _progressNotice(PoLine line, double now, Item item) {
-    if (now >= line.openQty) return _say(ScanTone.success, NoticeCode.lineComplete, {'item': item.code});
+  ScanTone _progressNotice(PoLine line, Item item) {
+    final now = _s.quantityOf(line.lineNum);
+    if (_s.openOf(line) <= 0) return _say(ScanTone.success, NoticeCode.lineComplete, {'item': item.code});
     return _say(ScanTone.success, NoticeCode.qtyIncreased, {'item': item.code, 'qty': Fmt.qty(now)});
   }
 
@@ -270,7 +328,8 @@ class GrpoController extends AsyncNotifier<GrpoState> {
 
   void select(int lineNum) => _emit(_s.copyWith(
         selected: lineNum,
-        destination: _s.destinationFor(_s.po.lines.firstWhere((l) => l.lineNum == lineNum)),
+        clearSelectedRow: true,
+        destination: _s.destinationFor(_s.line(lineNum)),
       ));
 
   /// Tab: the next listed line (still to scan).
@@ -281,45 +340,88 @@ class GrpoController extends AsyncNotifier<GrpoState> {
     select(lines[(idx + 1) % lines.length].lineNum);
   }
 
-  void updateDraft(int lineNum, ReceiptLineDraft d) => _setDraft(lineNum, d);
+  /// Selects a scanned row, for "Remove selected row".
+  void selectRow(int id) => _emit(_s.copyWith(selectedRow: id));
 
+  /// The most a row may be set to: what it has plus what its line can take.
+  double maxOf(ReceiptRow row) =>
+      row.draft.quantity + _s.openOf(_s.line(row.lineNum));
+
+  /// Changes one row, up or down; all other rows stay. 0 removes it.
+  void updateRow(int id, ReceiptLineDraft d) {
+    final row = _s.row(id);
+    if (row == null) return;
+    if (d.quantity <= 0) return removeRow(id);
+    final max = maxOf(row);
+    final next = row.copyWith(draft: d.quantity > max ? d.copyWith(quantity: max) : d);
+    _emit(_s.copyWith(rows: [for (final r in _s.rows) r.id == id ? next : r], selectedRow: id));
+  }
+
+  void removeRow(int id) {
+    final row = _s.row(id);
+    if (row == null) return;
+    _emit(_s.copyWith(
+      rows: [for (final r in _s.rows) if (r.id != id) r],
+      clearSelectedRow: true,
+      notice: ScanNotice(ScanTone.info, NoticeCode.lineRemoved, {'item': _itemCode(row.lineNum)}),
+    ));
+  }
+
+  /// Removes every row of the line.
   void clearLine(int lineNum) {
-    final next = {..._s.receipt}..remove(lineNum);
-    _emit(_s.copyWith(receipt: next, notice: ScanNotice(ScanTone.info, NoticeCode.lineRemoved, {'item': _itemCode(lineNum)})));
+    final next = [for (final r in _s.rows) if (r.lineNum != lineNum) r];
+    _emit(_s.copyWith(rows: next, clearSelectedRow: true, notice: ScanNotice(ScanTone.info, NoticeCode.lineRemoved, {'item': _itemCode(lineNum)})));
   }
 
   /// "Remove all": discards everything received on this screen.
   void clearAll() => _emit(_s.copyWith(
-        receipt: const {},
+        rows: const [],
+        clearSelectedRow: true,
         scannedCodes: const {},
         notice: ScanNotice(ScanTone.info, NoticeCode.listCleared),
       ));
 
-  String _itemCode(int lineNum) => _s.po.lines.firstWhere((l) => l.lineNum == lineNum).itemCode;
+  String _itemCode(int lineNum) => _s.line(lineNum).itemCode;
 
-  void setDestination(LocationRef loc) => _emit(_s.copyWith(
+  /// Locks [loc] in the header for the next scans in its warehouse. Rows
+  /// already scanned keep their own bin; those without one get it.
+  void _lockBin(LocationRef loc) => _emit(_s.copyWith(
+        rows: [
+          for (final r in _s.rows)
+            r.to == null && _s.po.warehouseOf(_s.line(r.lineNum)) == loc.warehouseCode ? r.copyWith(to: loc) : r,
+        ],
         destination: loc,
         destinations: {..._s.destinations, loc.warehouseCode: loc},
         destinationLocked: true,
-        notice: ScanNotice(ScanTone.success, NoticeCode.targetSet, {'location': loc.label}),
       ));
 
-  void toggleLock() => _emit(_s.copyWith(destinationLocked: !_s.destinationLocked));
+  void setDestination(LocationRef loc) {
+    _lockBin(loc);
+    _say(ScanTone.success, NoticeCode.targetSet, {'location': loc.label});
+  }
+
+  /// Unlocking releases the selected row too, so the next bin scanned does
+  /// not move a row that already has its bin.
+  void toggleLock() => _emit(_s.copyWith(
+        destinationLocked: !_s.destinationLocked,
+        clearSelectedRow: _s.destinationLocked,
+      ));
 
   List<ValidationIssue> validate() =>
-      DocumentValidators.goodsReceiptPo(_s.po, _s.receipt, _s.items, hasBin: _s.allHaveBins);
+      DocumentValidators.goodsReceiptPo(
+      _s.po, [for (final r in _s.rows) (r.lineNum, r.draft)], _s.items, hasBin: _s.allHaveBins);
 
   Future<PostingResult> post() async {
     final s = _s;
     final inputs = [
-      for (final e in s.receipt.entries.where((e) => e.value.quantity > 0))
+      for (final r in s.rows)
         ReceiptLineInput(
-          lineNum: e.key,
-          quantity: e.value.quantity,
-          batch: e.value.batch,
-          serials: e.value.serials,
-          expiry: e.value.expiry,
-          to: s.destinationFor(s.po.lines.firstWhere((l) => l.lineNum == e.key)),
+          lineNum: r.lineNum,
+          quantity: r.draft.quantity,
+          batch: r.draft.batch,
+          serials: r.draft.serials,
+          expiry: r.draft.expiry,
+          to: s.destinationOf(r),
         ),
     ];
     final result = await ref

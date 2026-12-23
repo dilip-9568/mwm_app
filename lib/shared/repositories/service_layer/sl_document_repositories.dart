@@ -34,6 +34,14 @@ class _Docs {
     return {'U_stType': 'I'};
   }
 
+  /// Goods issue type UDF (OIGE.U_GItype): always 'A' (Stock Adjustments),
+  /// as the old CIT_EWS sent and "Updating Mandatory fields" v2.1, II asks.
+  /// Empty when the company lacks the UDF.
+  Future<Json> goodsIssueType() async {
+    if (!await session.hasUserField('OIGE', 'GItype')) return const {};
+    return {'U_GItype': 'A'};
+  }
+
   /// OWTR.U_stType of a transfer based on a request of [requestType], see
   /// [transferTypeFor]. Empty when the company lacks the UDF or the request
   /// has no value (SAP then keeps the field's default).
@@ -85,6 +93,8 @@ class _Docs {
 
   /// Batches, serials and bin allocations of one document line. [to] is the
   /// receiving (or, for issues, the issuing) location; transfers pass both.
+  /// A part with its own bin ([_Part.from], [_Part.to]) goes there instead:
+  /// a batch split over bins gives one batch row and one row per bin.
   /// Serials taken [from] a location are existing ones of [itemCode] and go
   /// with their system number; received serials are new and have none.
   Future<Json> details(List<_Part> parts,
@@ -93,39 +103,49 @@ class _Docs {
     // A batch read from a label (GS1 AI 10) is not sent for an item that is
     // not batch-managed: its quantity goes as plain stock.
     final batchManaged = (await md.item(itemCode))?.isBatch ?? true;
-    final batches = <String, ({double qty, DateTime? expiry})>{};
+    final batches = <String, List<_Part>>{};
     final serials = <String>[];
-    var plain = 0.0;
+    final bySerial = <_Part>[];
+    final plain = <_Part>[];
     for (final p in parts) {
       if (p.serial != null) {
         serials.add(p.serial!);
+        bySerial.add(p);
       } else if (p.batch != null && batchManaged) {
-        final prev = batches[p.batch!];
-        batches[p.batch!] = (qty: (prev?.qty ?? 0) + p.qty, expiry: prev?.expiry ?? p.expiry);
-      } else {
-        plain += p.qty;
+        batches.putIfAbsent(p.batch!, () => []).add(p);
+      } else if (p.qty > 0) {
+        plain.add(p);
       }
     }
     final sys = from == null ? const <String, int>{} : await sysNumbers(itemCode, serials);
-    final entries = <({int baseLine, double qty})>[
-      for (final (i, b) in batches.values.indexed) (baseLine: i, qty: b.qty),
-      for (var i = 0; i < serials.length; i++) (baseLine: i, qty: 1),
-      if (plain > 0) (baseLine: -1, qty: plain),
+    final entries = <({int baseLine, List<_Part> parts})>[
+      for (final (i, b) in batches.values.indexed) (baseLine: i, parts: b),
+      for (final (i, p) in bySerial.indexed) (baseLine: i, parts: [p]),
+      if (plain.isNotEmpty) (baseLine: -1, parts: plain),
     ];
-    final toAbs = to == null ? null : await md.binAbs(to.warehouseCode, to.binCode);
-    final fromAbs = from == null ? null : await md.binAbs(from.warehouseCode, from.binCode);
-    List<Json> alloc(int? abs, String? action) {
-      if (abs == null) return const [];
-      return [
-        for (final e in entries)
-          {
+    Future<List<Json>> alloc(LocationRef? Function(_Part) at, String? action) async {
+      final out = <Json>[];
+      for (final e in entries) {
+        final byBin = <int, double>{};
+        for (final p in e.parts) {
+          final loc = at(p);
+          final abs = loc == null ? null : await md.binAbs(loc.warehouseCode, loc.binCode);
+          if (abs != null) byBin[abs] = (byBin[abs] ?? 0) + p.qty;
+        }
+        for (final MapEntry(key: abs, value: qty) in byBin.entries) {
+          out.add({
             'BinAbsEntry': abs,
-            'Quantity': e.qty,
+            'Quantity': qty,
             'SerialAndBatchNumbersBaseLine': e.baseLine,
             'BinActionType': ?action,
-          },
-      ];
+          });
+        }
+      }
+      return out;
     }
+
+    LocationRef? source(_Part p) => p.from ?? from;
+    LocationRef? target(_Part p) => p.to ?? to;
 
     return {
       if (batches.isNotEmpty)
@@ -133,8 +153,8 @@ class _Docs {
           for (final e in batches.entries)
             {
               'BatchNumber': e.key,
-              'Quantity': e.value.qty,
-              if (e.value.expiry != null) 'ExpiryDate': sapDate(e.value.expiry!),
+              'Quantity': e.value.fold<double>(0, (s, p) => s + p.qty),
+              if (e.value.map((p) => p.expiry).nonNulls.firstOrNull case final expiry?) 'ExpiryDate': sapDate(expiry),
             },
         ],
       if (serials.isNotEmpty)
@@ -142,9 +162,12 @@ class _Docs {
           for (final s in serials) serialRow(s, sys),
         ],
       if (transfer)
-        'StockTransferLinesBinAllocations': [...alloc(fromAbs, 'batFromWarehouse'), ...alloc(toAbs, 'batToWarehouse')]
+        'StockTransferLinesBinAllocations': [
+          ...await alloc(source, 'batFromWarehouse'),
+          ...await alloc(target, 'batToWarehouse'),
+        ]
       else
-        'DocumentLinesBinAllocations': alloc(to != null ? toAbs : fromAbs, null),
+        'DocumentLinesBinAllocations': await alloc(to != null ? target : source, null),
     };
   }
 
@@ -190,11 +213,15 @@ class _Docs {
 }
 
 class _Part {
-  const _Part(this.qty, {this.batch, this.serial, this.expiry});
+  const _Part(this.qty, {this.batch, this.serial, this.expiry, this.from, this.to});
   final double qty;
   final String? batch;
   final String? serial;
   final DateTime? expiry;
+
+  /// This part's own bins; null = those of its document line.
+  final LocationRef? from;
+  final LocationRef? to;
 }
 
 /// One picked quantity of a pick list line: its bin (null when the
@@ -644,13 +671,15 @@ class SlPurchaseOrderRepository implements PurchaseOrderRepository {
       }
     }
     final byLine = <int, List<_Part>>{};
-    // Each line goes to its own warehouse's bin (a PO may mix MGS and FGS).
+    // Each line stays in its own warehouse (a PO may mix MGS and FGS); its
+    // scans may go into several bins there.
     final toByLine = <int, LocationRef>{};
     for (final input in lines) {
-      toByLine.putIfAbsent(input.lineNum, () => input.to ?? destination);
+      final to = input.to ?? destination;
+      toByLine.putIfAbsent(input.lineNum, () => to);
       byLine.putIfAbsent(input.lineNum, () => []).addAll(input.serials.isNotEmpty
-          ? [for (final s in input.serials) _Part(1, serial: s)]
-          : [_Part(input.quantity, batch: input.batch, expiry: input.expiry)]);
+          ? [for (final s in input.serials) _Part(1, serial: s, to: to)]
+          : [_Part(input.quantity, batch: input.batch, expiry: input.expiry, to: to)]);
     }
     final docLines = <Json>[
       for (final e in byLine.entries)
@@ -1095,10 +1124,6 @@ class SlTransferRequestRepository implements TransferRequestRepository {
 
   @override
   Future<PostingResult> create(TxDraft draft, {required String user}) async {
-    final totals = <String, double>{};
-    for (final l in draft.lines) {
-      totals[l.item.code] = (totals[l.item.code] ?? 0) + l.quantity;
-    }
     final from = draft.lines.firstOrNull?.from ?? draft.from!;
     final to = draft.lines.firstOrNull?.to ?? draft.to!;
     final res = await _d.sl.post('InventoryTransferRequests', {
@@ -1108,16 +1133,17 @@ class SlTransferRequestRepository implements TransferRequestRepository {
       'DueDate': ?(draft.dueDate == null ? null : sapDate(draft.dueDate!)),
       'Comments': _comments(['CIT MWM', draft.remarks]),
       'StockTransferLines': [
-        for (final e in totals.entries)
+        // One line per scanned row, as the old backend posted them.
+        for (final l in draft.lines)
           {
-            'ItemCode': e.key,
-            'Quantity': e.value,
+            'ItemCode': l.item.code,
+            'Quantity': l.quantity,
             'FromWarehouseCode': from.warehouseCode,
             'WarehouseCode': to.warehouseCode,
           },
       ],
     });
-    return _d.record(SapObject.transferRequest, _int(res['DocNum']), totals.values,
+    return _d.record(SapObject.transferRequest, _int(res['DocNum']), [for (final l in draft.lines) l.quantity],
         '${from.warehouseCode} → ${to.warehouseCode}', user);
   }
 
@@ -1135,20 +1161,49 @@ class SlTransferRequestRepository implements TransferRequestRepository {
       for (final l in _list(raw['StockTransferLines'])) _int(l['LineNum']): '${l['U_dWhsCode'] ?? ''}'.trim(),
     };
     final to = LocationRef(req.toWarehouse, destinationBin.isEmpty ? null : destinationBin);
+    LocationRef fromOf(RequestTransferInput i) =>
+        LocationRef(req.fromWarehouse, i.fromBin.isEmpty ? null : i.fromBin);
+    String itemOf(RequestTransferInput i) => req.lines.firstWhere((l) => l.lineNum == i.lineNum).itemCode;
+    // Batches the scans name are not handed out again to those without one.
+    final taken = <(String, LocationRef), Map<String, double>>{};
+    void take(String item, LocationRef from, String batch, double qty) {
+      final m = taken.putIfAbsent((item, from), () => {});
+      m[batch] = (m[batch] ?? 0) + qty;
+    }
+
+    final byLine = <int, List<RequestTransferInput>>{};
+    for (final i in lines) {
+      byLine.putIfAbsent(i.lineNum, () => []).add(i);
+      if (i.batch case final batch?) take(itemOf(i), fromOf(i), batch, i.quantity);
+    }
+    // One document line per request line, with every scan's batch and bins.
     final docLines = <Json>[];
-    for (final input in lines) {
-      final line = req.lines.firstWhere((l) => l.lineNum == input.lineNum);
-      final from = LocationRef(req.fromWarehouse, input.fromBin.isEmpty ? null : input.fromBin);
-      final parts = await _d.allocate(line.itemCode, from, input.quantity);
+    for (final MapEntry(key: lineNum, value: inputs) in byLine.entries) {
+      final itemCode = itemOf(inputs.first);
+      final parts = <_Part>[];
+      for (final i in inputs) {
+        final from = fromOf(i);
+        final target = i.toBin == null ? to : LocationRef(req.toWarehouse, i.toBin);
+        if (i.batch != null || i.serial != null) {
+          parts.add(_Part(i.quantity, batch: i.batch, serial: i.serial, from: from, to: target));
+          continue;
+        }
+        final found =
+            await _d.allocate(itemCode, from, i.quantity, taken: taken[(itemCode, from)] ?? const {});
+        for (final p in found) {
+          if (p.batch case final batch?) take(itemCode, from, batch, p.qty);
+          parts.add(_Part(p.qty, batch: p.batch, serial: p.serial, from: from, to: target));
+        }
+      }
       docLines.add({
-        'ItemCode': line.itemCode,
-        'Quantity': input.quantity,
+        'ItemCode': itemCode,
+        'Quantity': inputs.fold<double>(0, (s, i) => s + i.quantity),
         'FromWarehouseCode': req.fromWarehouse,
         'WarehouseCode': req.toWarehouse,
         'BaseType': 'InventoryTransferRequest',
         'BaseEntry': docEntry,
-        'BaseLine': input.lineNum,
-        ...await _d.details(parts, itemCode: line.itemCode, from: from, to: to, transfer: true),
+        'BaseLine': lineNum,
+        ...await _d.details(parts, itemCode: itemCode, from: fromOf(inputs.first), to: to, transfer: true),
       });
     }
     final transfer = {
@@ -1166,13 +1221,14 @@ class SlTransferRequestRepository implements TransferRequestRepository {
             type: gitType,
             gitWarehouse: req.toWarehouse,
             transferLines: docLines,
-            destinations: {for (final (i, input) in lines.indexed) i: destByLine[input.lineNum] ?? ''},
+            destinations: {for (final (i, lineNum) in byLine.keys.indexed) i: destByLine[lineNum] ?? ''},
             comments: _comments(['CIT MWM', 'GIT', 'Request ${req.docNum}']),
             dates: _d.dates,
             withType: hasType,
           );
-    final summary = 'OWTQ ${req.docNum} · ${req.fromWarehouse} → ${to.label}';
-    final quantities = [for (final l in lines) l.quantity];
+    final targets = {for (final i in lines) i.toBin ?? to.label};
+    final summary = 'OWTQ ${req.docNum} · ${req.fromWarehouse} → ${targets.join(', ')}';
+    final quantities = [for (final l in docLines) _num(l['Quantity'])];
     if (git == null) {
       final res = await _d.sl.post('StockTransfers', transfer);
       return _d.record(SapObject.stockTransfer, _int(res['DocNum']), quantities, summary, user);
@@ -1233,6 +1289,18 @@ class SlCountingRepository implements CountingRepository {
     ]);
   }
 
+  static Map<String, double> _countedBatches(Json line) {
+    final out = <String, double>{};
+    for (final b in _list(line['InventoryCountingBatchNumbers'])) {
+      if (b['BatchNumber'] case final String no) out[no] = (out[no] ?? 0) + _num(b['Quantity']);
+    }
+    return out..removeWhere((_, q) => q <= 0);
+  }
+
+  static List<String> _countedSerials(Json line) => [
+        for (final s in _list(line['InventoryCountingSerialNumbers'])) ?s['InternalSerialNumber'] as String?,
+      ];
+
   InventoryCounting _model(Json j, SlMasterData md) {
     final lines = <CountLine>[];
     final countedByBin = <String, bool>{};
@@ -1252,7 +1320,8 @@ class SlCountingRepository implements CountingRepository {
         binCode: bin,
         expectedQty: expected,
         countedQty: counted ? _num(l['CountedQuantity']) : null,
-        batch: _list(l['InventoryCountingBatchNumbers']).map((b) => b['BatchNumber'] as String?).nonNulls.firstOrNull,
+        batches: _countedBatches(l),
+        serials: _countedSerials(l),
         unexpected: counted && expected == 0,
       ));
     }
@@ -1271,26 +1340,98 @@ class SlCountingRepository implements CountingRepository {
   }
 
   @override
-  Future<void> saveBinCount(int docEntry, String binCode, Map<int, double> counts, List<CountLine> unexpected) async {
-    final c = await counting(docEntry);
-    final abs = await _d.session.master.binAbs(c.warehouseCode, binCode);
-    await _d.sl.patch('InventoryCountings($docEntry)', {
-      'InventoryCountingLines': [
-        for (final e in counts.entries) {'LineNumber': e.key, 'CountedQuantity': e.value, 'Counted': 'tYES'},
-        for (final u in unexpected)
-          {
-            'ItemCode': u.itemCode,
-            'WarehouseCode': c.warehouseCode,
-            'BinEntry': ?abs,
-            'CountedQuantity': u.countedQty ?? 0,
-            'Counted': 'tYES',
-            if (u.batch != null)
-              'InventoryCountingBatchNumbers': [
-                {'BatchNumber': u.batch, 'Quantity': u.countedQty ?? 0},
-              ],
-          },
-      ],
+  Future<void> saveBinCount(int docEntry, String binCode, List<CountInput> counts) async {
+    final raw = await _d.sl.get('InventoryCountings($docEntry)');
+    final stored = {for (final l in _list(raw['InventoryCountingLines'])) _int(l['LineNumber']): l};
+    final inBin = counts.map((c) => stored[c.lineNum]).nonNulls.firstOrNull ?? stored.values.firstOrNull;
+    final whs = '${inBin?['WarehouseCode'] ?? ''}';
+    final abs = await _d.session.master.binAbs(whs, binCode);
+
+    bool sameDetails(CountInput c, Json l) =>
+        mapEquals(c.batches, _countedBatches(l)) && setEquals(c.serials.toSet(), _countedSerials(l).toSet());
+    Json details(CountInput c, {bool always = false}) => {
+          if (always || c.batches.isNotEmpty)
+            'InventoryCountingBatchNumbers': [
+              for (final b in c.batches.entries)
+                {
+                  'BatchNumber': b.key,
+                  'Quantity': b.value,
+                  'ExpiryDate': ?(c.expiry[b.key] == null ? null : sapDate(c.expiry[b.key]!)),
+                },
+            ],
+          if (always || c.serials.isNotEmpty)
+            'InventoryCountingSerialNumbers': [
+              for (final s in c.serials) {'InternalSerialNumber': s, 'Quantity': 1},
+            ],
+        };
+    Json count(CountInput c) =>
+        {'LineNumber': ?c.lineNum, 'CountedQuantity': c.quantity, 'Counted': 'tYES'};
+    final added = [
+      for (final c in counts)
+        if (c.lineNum == null)
+          {'ItemCode': c.itemCode, 'WarehouseCode': whs, 'BinEntry': ?abs, ...count(c), ...details(c)},
+    ];
+    final known = {for (final c in counts) ?c.lineNum: c};
+
+    // A line whose batches or serials SAP already holds is counted again with
+    // others: a plain PATCH would add the new ones to the old. Only then the
+    // collections are replaced, which needs every line of the document.
+    final recount = known.entries.any((e) {
+      final l = stored[e.key];
+      return l != null &&
+          (_countedBatches(l).isNotEmpty || _countedSerials(l).isNotEmpty) &&
+          !sameDetails(e.value, l);
     });
+    if (!recount) {
+      await _d.sl.patch('InventoryCountings($docEntry)', {
+        'InventoryCountingLines': [
+          for (final MapEntry(key: n, value: c) in known.entries)
+            {...count(c), if (stored[n] == null || !sameDetails(c, stored[n]!)) ...details(c)},
+          ...added,
+        ],
+      });
+      return;
+    }
+    // The other lines go as they are.
+    Json kept(Json l) => {
+          'LineNumber': l['LineNumber'],
+          if (l['Counted'] == 'tYES') ...{'CountedQuantity': l['CountedQuantity'], 'Counted': 'tYES'},
+          for (final key in ['InventoryCountingBatchNumbers', 'InventoryCountingSerialNumbers'])
+            key: [
+              for (final d in _list(l[key])) {for (final e in d.entries) e.key: ?e.value},
+            ],
+        };
+    await _d.sl.patch(
+      'InventoryCountings($docEntry)',
+      {
+        'InventoryCountingLines': [
+          for (final MapEntry(key: n, value: l) in stored.entries)
+            if (known[n] case final c?) {...count(c), ...details(c, always: true)} else kept(l),
+          ...added,
+        ],
+      },
+      replaceCollections: true,
+    );
+    // Replacing is all or nothing: read back that SAP holds what was counted.
+    final after = {
+      for (final l in _list((await _d.sl.get('InventoryCountings($docEntry)'))['InventoryCountingLines']))
+        _int(l['LineNumber']): l,
+    };
+    bool asSent(int n, Json was) {
+      final now = after[n];
+      if (now == null) return false;
+      final c = known[n];
+      return c != null
+          ? _num(now['CountedQuantity']) == c.quantity && sameDetails(c, now)
+          : _num(now['CountedQuantity']) == _num(was['CountedQuantity']) &&
+              mapEquals(_countedBatches(now), _countedBatches(was));
+    }
+
+    final wrong = {for (final e in stored.entries) if (!asSent(e.key, e.value)) '${e.value['ItemCode']}'};
+    if (wrong.isNotEmpty) {
+      throw SapException('SAP did not store the new count of ${wrong.join(', ')} as sent. '
+          'Check inventory counting ${_int(raw['DocumentNumber'])} in SAP before posting it.');
+    }
   }
 
   @override
@@ -1431,7 +1572,10 @@ class SlTransactionRepository implements TransactionRepository {
     final comments = _comments(['CIT MWM', draft.reference, draft.reason, draft.remarks]);
     final (path, body) = switch (draft.kind) {
       TxKind.goodsReceipt => ('InventoryGenEntries', {..._d.dates, 'Comments': comments, 'DocumentLines': docLines}),
-      TxKind.goodsIssue => ('InventoryGenExits', {..._d.dates, 'Comments': comments, 'DocumentLines': docLines}),
+      TxKind.goodsIssue => (
+          'InventoryGenExits',
+          {..._d.dates, 'Comments': comments, ...await _d.goodsIssueType(), 'DocumentLines': docLines}
+        ),
       TxKind.stockTransfer => (
           'StockTransfers',
           {

@@ -416,6 +416,7 @@
   "searchPickLists": "Vevő, rendelés vagy cikk keresése",
   "noPickLists": "Nincs nyitott szedési lista",
   "noPickListsHint": "Minden lista kiszedve. Új listák a vevői rendelések kiadásával jelennek meg.",
+  "scannedRows": "Szkennelve",
   "pickLines": "Szedési sorok",
   "requiredQty": "Igény {qty}",
   "savePick": "Szedés mentése",

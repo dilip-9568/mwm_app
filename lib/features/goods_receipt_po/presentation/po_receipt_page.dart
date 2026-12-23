@@ -38,18 +38,32 @@ class PoReceiptPage extends ConsumerStatefulWidget {
 
 class _PoReceiptPageState extends ConsumerState<PoReceiptPage> {
   final _scanKey = GlobalKey<ScanPanelState>();
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
 
   GrpoController get _ctrl => ref.read(grpoControllerProvider(widget.docEntry).notifier);
 
-  Future<void> _editLine(GrpoState s, PoLine line) async {
+  /// Changes [row], or receives a new row on [line] when none is given.
+  Future<void> _editRow(GrpoState s, PoLine line, [ReceiptRow? row]) async {
     final item = s.items[line.itemCode]!;
     final result = await showModalBottomSheet<ReceiptLineDraft>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (_) => _ReceiptLineSheet(line: line, item: item, draft: s.draftFor(line.lineNum)),
+      builder: (_) => _ReceiptLineSheet(
+        line: line,
+        item: item,
+        draft: row?.draft ?? const ReceiptLineDraft(),
+        max: row == null ? s.openOf(line) : _ctrl.maxOf(row),
+        otherSerials: {for (final r in s.rows) if (r.id != row?.id) ...r.draft.serials},
+      ),
     );
-    if (result != null) _ctrl.updateDraft(line.lineNum, result);
+    if (result != null) row == null ? _ctrl.addRow(line.lineNum, result) : _ctrl.updateRow(row.id, result);
     _scanKey.currentState?.focus();
   }
 
@@ -71,9 +85,12 @@ class _PoReceiptPageState extends ConsumerState<PoReceiptPage> {
   }
 
   Future<void> _removeSelected(GrpoState s) async {
-    final line = s.po.lines.where((x) => x.lineNum == s.selected).firstOrNull;
+    final row = s.row(s.selectedRow);
+    final line = s.po.lines.where((x) => x.lineNum == (row?.lineNum ?? s.selected)).firstOrNull;
     if (line == null) return;
-    if (await confirmRemoveSelected(context, line.itemCode)) _ctrl.clearLine(line.lineNum);
+    if (await confirmRemoveSelected(context, line.itemCode)) {
+      row == null ? _ctrl.clearLine(line.lineNum) : _ctrl.removeRow(row.id);
+    }
     _scanKey.currentState?.focus();
   }
 
@@ -93,20 +110,19 @@ class _PoReceiptPageState extends ConsumerState<PoReceiptPage> {
         ],
         lines: [
           for (final line in s.po.lines)
-            if (s.draftFor(line.lineNum).quantity > 0)
+            for (final row in s.rowsOf(line.lineNum))
               ReviewLine(
                 code: line.itemCode,
                 description: s.items[line.itemCode]?.description ?? '',
-                quantity: s.draftFor(line.lineNum).quantity,
+                quantity: row.draft.quantity,
                 uom: s.items[line.itemCode]?.uom ?? '',
                 chips: [
-                  if (s.draftFor(line.lineNum).batch != null)
-                    LineChip(icon: Icons.layers_rounded, text: s.draftFor(line.lineNum).batch!),
-                  for (final serial in s.draftFor(line.lineNum).serials) LineChip(icon: Icons.tag_rounded, text: serial),
+                  if (row.draft.batch != null) LineChip(icon: Icons.layers_rounded, text: row.draft.batch!),
+                  for (final serial in row.draft.serials) LineChip(icon: Icons.tag_rounded, text: serial),
                   LineChip(icon: Icons.pending_outlined, text: l.openQty(Fmt.qty(line.openQty))),
                 ],
-                // The ⊕ bin the line is received into (one per warehouse).
-                footer: LineLocations(usesTo: true, to: s.destinationFor(line).label, missing: l.lineScanBin),
+                // The ⊕ bin this scan is received into.
+                footer: LineLocations(usesTo: true, to: s.destinationOf(row).label, missing: l.lineScanBin),
               ),
         ],
         returnTo: '/goods-receipt-po',
@@ -120,20 +136,48 @@ class _PoReceiptPageState extends ConsumerState<PoReceiptPage> {
         line: line,
         to: s.destinationFor(line),
         item: s.items[line.itemCode],
-        draft: s.draftFor(line.lineNum),
+        now: s.quantityOf(line.lineNum),
         selected: s.selected == line.lineNum,
         onTap: () {
           if (s.selected != line.lineNum) _ctrl.select(line.lineNum);
-          _editLine(s, line);
+          _editRow(s, line);
         },
-        onLongPress: () => _editLine(s, line),
+        onLongPress: () => _editRow(s, line),
       );
+
+  Widget _inset(Widget tile, {Key? key}) =>
+      Padding(key: key, padding: const EdgeInsets.symmetric(horizontal: AppSpace.md), child: tile);
+
+  Widget _rowTile(GrpoState s, ReceiptRow row) {
+    final line = s.line(row.lineNum);
+    void edit() {
+      _ctrl.selectRow(row.id);
+      _editRow(s, line, row);
+    }
+
+    return _ReceiptRowTile(
+      row: row,
+      code: line.itemCode,
+      item: s.items[line.itemCode],
+      to: s.destinationOf(row),
+      selected: s.selectedRow == row.id,
+      max: _ctrl.maxOf(row),
+      onTap: edit,
+      onQty: (q) => _ctrl.updateRow(row.id, row.draft.copyWith(quantity: q)),
+      onRemove: () => _ctrl.removeRow(row.id),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
     final async = ref.watch(grpoControllerProvider(widget.docEntry));
     final s = async.value;
+    ref.listen(grpoControllerProvider(widget.docEntry), (prev, next) {
+      final a = prev?.value, b = next.value;
+      if (a == null || b == null || !identical(a.po, b.po)) return;
+      if (b.rows.length > a.rows.length) scrollToLastRow(_scroll);
+    });
     // A fully scanned line is hidden: Del and "Remove selected" act only on
     // a line the operator can see.
     final listedSelection = s?.toScanLines.any((x) => x.lineNum == s.selected) ?? false;
@@ -144,7 +188,11 @@ class _PoReceiptPageState extends ConsumerState<PoReceiptPage> {
       FnKey(LogicalKeyboardKey.f3, 'F3', l.fnPreview, Icons.fact_check_rounded,
           s == null || s.activeLines == 0 ? null : () => _preview(s)),
       FnKey(LogicalKeyboardKey.delete, 'Del', l.fnClearLine, Icons.backspace_outlined,
-          !listedSelection ? null : () => _ctrl.clearLine(s!.selected!)),
+          s?.row(s.selectedRow) != null
+              ? () => _ctrl.removeRow(s!.selectedRow!)
+              : !listedSelection
+                  ? null
+                  : () => _ctrl.clearLine(s!.selected!)),
       FnKey(LogicalKeyboardKey.tab, 'Tab', l.fnNext, Icons.keyboard_tab_rounded, s == null ? null : _ctrl.selectNext),
     ];
 
@@ -170,32 +218,40 @@ class _PoReceiptPageState extends ConsumerState<PoReceiptPage> {
           onRetry: () => ref.invalidate(grpoControllerProvider(widget.docEntry)),
           data: (s) => Column(
             children: [
-              DocumentHeader(
-                object: SapObject.purchaseOrder,
-                docNum: s.po.docNum,
-                title: s.po.vendor.name,
-                subtitle: s.po.vendorRef == null ? s.po.vendor.cardCode : '${s.po.vendor.cardCode} · ${l.vendorRef}: ${s.po.vendorRef}',
-                progress: s.po.progress,
-                badges: [DueBadge(due: s.po.dueDate)],
-                meta: [
-                  (Icons.format_list_bulleted_rounded, l.linesCount(s.po.lines.length)),
-                  (Icons.event_rounded, Fmt.date(s.po.dueDate)),
-                ],
-              ),
+              // Fixed, so its message stays in sight while the rows scroll.
               ScanPanel(
                 key: _scanKey,
                 onScan: _ctrl.handleScan,
                 notice: s.notice,
               ),
-              // As the legacy terminal: lines received in full before are
-              // not listed (CIT_EWS GetPurchaseOrder drops OpenQty 0), and a
-              // line disappears once fully scanned (its template row is
-              // removed). What was scanned is still posted and in Preview.
-              SectionHeader(title: l.orderLines, count: s.toScanLines.length),
               Expanded(
                 child: ListView(
-                  padding: const EdgeInsets.fromLTRB(AppSpace.md, 0, AppSpace.md, AppSpace.lg),
-                  children: [for (final line in s.toScanLines) _tile(s, line)],
+                  controller: _scroll,
+                  padding: const EdgeInsets.only(bottom: AppSpace.lg),
+                  children: [
+                    DocumentHeader(
+                      object: SapObject.purchaseOrder,
+                      docNum: s.po.docNum,
+                      title: s.po.vendor.name,
+                      subtitle: s.po.vendorRef == null ? s.po.vendor.cardCode : '${s.po.vendor.cardCode} · ${l.vendorRef}: ${s.po.vendorRef}',
+                      progress: s.po.progress,
+                      badges: [DueBadge(due: s.po.dueDate)],
+                      meta: [
+                        (Icons.format_list_bulleted_rounded, l.linesCount(s.po.lines.length)),
+                        (Icons.event_rounded, Fmt.date(s.po.dueDate)),
+                      ],
+                    ),
+                    // As the legacy terminal: lines received in full before are
+                    // not listed (CIT_EWS GetPurchaseOrder drops OpenQty 0), and a
+                    // line disappears once fully scanned (its template row is
+                    // removed). Every scan is its own row below, the latest last.
+                    SectionHeader(title: l.orderLines, count: s.toScanLines.length),
+                    for (final line in s.toScanLines) _inset(_tile(s, line)),
+                    if (s.rows.isNotEmpty) ...[
+                      SectionHeader(title: l.scannedRows, count: s.rows.length),
+                      for (final row in s.rows) _inset(_rowTile(s, row), key: ValueKey('row-${row.id}')),
+                    ],
+                  ],
                 ),
               ),
             ],
@@ -209,8 +265,10 @@ class _PoReceiptPageState extends ConsumerState<PoReceiptPage> {
                 detail: l.linesCount(s.activeLines),
                 saveTooltip: l.previewPosting,
                 onSave: s.activeLines == 0 ? null : () => _preview(s),
-                onRemoveAll: s.receipt.isEmpty ? null : _removeAll,
-                onRemoveSelected: listedSelection && s.receipt.containsKey(s.selected) ? () => _removeSelected(s) : null,
+                onRemoveAll: s.rows.isEmpty ? null : _removeAll,
+                onRemoveSelected: s.row(s.selectedRow) != null || (listedSelection && s.rowsOf(s.selected!).isNotEmpty)
+                    ? () => _removeSelected(s)
+                    : null,
               ),
       ),
     );
@@ -222,7 +280,7 @@ class _PoLineTile extends StatelessWidget {
     required this.line,
     required this.to,
     required this.item,
-    required this.draft,
+    required this.now,
     required this.selected,
     required this.onTap,
     required this.onLongPress,
@@ -230,7 +288,9 @@ class _PoLineTile extends StatelessWidget {
 
   final PoLine line;
   final Item? item;
-  final ReceiptLineDraft draft;
+
+  /// Quantity being received now, over all its rows.
+  final double now;
 
   /// Where the line is received: its warehouse's receiving bin.
   final LocationRef to;
@@ -242,15 +302,12 @@ class _PoLineTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = context.l10n;
     final p = context.palette;
-    final complete = draft.quantity >= line.openQty;
-    final missingBatch = (item?.isBatch ?? false) && draft.quantity > 0 && draft.batch == null;
-    final color = missingBatch
-        ? p.danger
-        : complete
-            ? p.success
-            : draft.quantity > 0
-                ? p.warning
-                : null;
+    final complete = now >= line.openQty;
+    final color = complete
+        ? p.success
+        : now > 0
+            ? p.warning
+            : null;
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpace.xs),
       child: ItemLineTile(
@@ -263,15 +320,11 @@ class _PoLineTile extends StatelessWidget {
         chips: [
           if (item != null && item!.management != ItemManagement.none)
             LineChip(icon: item!.isBatch ? Icons.layers_rounded : Icons.tag_rounded, text: item!.management.label(l), tone: Tone.info),
-          if (draft.batch != null) LineChip(icon: Icons.layers_rounded, text: draft.batch!),
-          if (missingBatch) LineChip(icon: Icons.layers_rounded, text: l.batchMissing, tone: Tone.danger),
-          if (draft.serials.isNotEmpty) LineChip(icon: Icons.tag_rounded, text: l.serialsCount(draft.serials.length)),
-          if (draft.expiry != null) LineChip(icon: Icons.event_rounded, text: Fmt.shortDate(draft.expiry!)),
         ],
         // Received so far plus scanned now, against the ordered quantity:
         // a line received 1 of 10 earlier shows 1 / 10 before any scan.
         trailing: QtyProgressText(
-          done: Fmt.qty(line.receivedQty + draft.quantity),
+          done: Fmt.qty(line.receivedQty + now),
           total: Fmt.qty(line.orderedQty),
           uom: item?.uom ?? '',
           color: complete ? p.success : null,
@@ -282,7 +335,7 @@ class _PoLineTile extends StatelessWidget {
             LineLocations(usesTo: true, to: to.label, missing: l.lineScanBin),
             const SizedBox(height: AppSpace.xs),
             ThinProgress(
-              value: line.orderedQty == 0 ? 0 : (line.receivedQty + draft.quantity) / line.orderedQty,
+              value: line.orderedQty == 0 ? 0 : (line.receivedQty + now) / line.orderedQty,
               height: 4,
             ),
           ],
@@ -292,11 +345,87 @@ class _PoLineTile extends StatelessWidget {
   }
 }
 
+/// One scanned row: its own bin, batch or serial, and quantity.
+class _ReceiptRowTile extends StatelessWidget {
+  const _ReceiptRowTile({
+    required this.row,
+    required this.code,
+    required this.item,
+    required this.to,
+    required this.selected,
+    required this.max,
+    required this.onTap,
+    required this.onQty,
+    required this.onRemove,
+  });
+
+  final ReceiptRow row;
+  final String code;
+  final Item? item;
+  final LocationRef to;
+  final bool selected;
+  final double max;
+  final VoidCallback onTap;
+  final ValueChanged<double> onQty;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    final p = context.palette;
+    final draft = row.draft;
+    final missingBatch = (item?.isBatch ?? false) && draft.batch == null;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpace.xs),
+      child: SwipeToRemove(
+        id: 'row-${row.id}',
+        onRemove: onRemove,
+        child: ItemLineTile(
+          code: code,
+          description: item?.description ?? '',
+          selected: selected,
+          statusColor: missingBatch ? p.danger : p.success,
+          onTap: onTap,
+          onLongPress: onTap,
+          footer: LineLocations(usesTo: true, to: to.label, missing: l.lineScanBin),
+          chips: [
+            if (draft.batch != null) LineChip(icon: Icons.layers_rounded, text: draft.batch!),
+            if (missingBatch) LineChip(icon: Icons.layers_rounded, text: l.batchMissing, tone: Tone.danger),
+            for (final serial in draft.serials) LineChip(icon: Icons.tag_rounded, text: serial),
+            if (draft.expiry != null) LineChip(icon: Icons.event_rounded, text: Fmt.shortDate(draft.expiry!)),
+          ],
+          trailing: RowQuantity(
+            value: draft.quantity,
+            step: draft.step,
+            max: max,
+            uom: item?.uom ?? '',
+            fixed: item?.isSerial ?? false,
+            onChanged: onQty,
+            onTapValue: onTap,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _ReceiptLineSheet extends StatefulWidget {
-  const _ReceiptLineSheet({required this.line, required this.item, required this.draft});
+  const _ReceiptLineSheet({
+    required this.line,
+    required this.item,
+    required this.draft,
+    required this.max,
+    required this.otherSerials,
+  });
   final PoLine line;
   final Item item;
   final ReceiptLineDraft draft;
+
+  /// The most this row may hold: the line's open quantity less its other rows.
+  final double max;
+
+  /// Serials of the other rows, not to be entered twice.
+  final Set<String> otherSerials;
 
   @override
   State<_ReceiptLineSheet> createState() => _ReceiptLineSheetState();
@@ -318,11 +447,11 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
   void _addSerial() {
     final v = _serial.text.trim().toUpperCase();
     if (v.isEmpty) return;
-    if (_d.serials.contains(v)) {
+    if (_d.serials.contains(v) || widget.otherSerials.contains(v)) {
       setState(() => _serialError = context.l10n.noticeDuplicateSerial(v));
       return;
     }
-    if (_d.serials.length >= widget.line.openQty) {
+    if (_d.serials.length >= widget.max) {
       setState(() => _serialError = context.l10n.noticeExceedsOpen(widget.item.code, Fmt.qty(widget.line.openQty)));
       return;
     }
@@ -347,7 +476,7 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
         warehouseCode: '',
         lines: [widget.line],
       ),
-      {widget.line.lineNum: _d},
+      [(widget.line.lineNum, _d)],
       {item.code: item},
       hasBin: true,
     ).where((i) => i.code != IssueCode.noLines).toList();
@@ -379,15 +508,15 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
                   QuantityStepper(
                     value: _d.quantity,
                     step: _d.step,
-                    max: widget.line.openQty,
+                    max: widget.max,
                     onChanged: (q) => setState(() => _d = _d.copyWith(quantity: q)),
                     onTapValue: () async {
                       final q = await showQuantityKeypad(
                         context,
                         title: item.code,
                         initial: _d.quantity,
-                        max: widget.line.openQty,
-                        maxLabel: l.openQty(Fmt.qty(widget.line.openQty)),
+                        max: widget.max,
+                        maxLabel: l.openQty(Fmt.qty(widget.max)),
                         uom: item.uom,
                         allowDecimal: !item.isSerial,
                         step: _d.step,
@@ -401,7 +530,7 @@ class _ReceiptLineSheetState extends State<_ReceiptLineSheet> {
               Align(
                 alignment: Alignment.centerRight,
                 child: TextButton(
-                  onPressed: () => setState(() => _d = _d.copyWith(quantity: widget.line.openQty)),
+                  onPressed: () => setState(() => _d = _d.copyWith(quantity: widget.max)),
                   child: Text(l.receiveFullOpen),
                 ),
               ),

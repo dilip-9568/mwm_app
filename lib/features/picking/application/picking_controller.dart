@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -23,46 +21,95 @@ final openPickListsProvider = FutureProvider.autoDispose<List<PickList>>((ref) {
   return ref.watch(pickListRepositoryProvider).openPickLists();
 });
 
+/// One scan (or one quantity typed on a line), its own row as in the old
+/// app: changing or removing it never touches what another scan picked.
+@immutable
+class Pick {
+  const Pick({
+    required this.id,
+    required this.lineNum,
+    required this.bin,
+    required this.quantity,
+    this.batch,
+    this.serial,
+    this.step = 1,
+    this.waiting = false,
+    this.saved = false,
+  });
+
+  final int id;
+  final int lineNum;
+  final String bin;
+  final double quantity;
+  final String? batch;
+  final String? serial;
+
+  /// What +/− adds or takes away: the scanned label's quantity (a 2.5 kg
+  /// tin steps by 2.5), else 1.
+  final double step;
+
+  /// Picked with the lock off before a bin was scanned: it sits on the
+  /// line's planned bin until the picker scans or chooses the bin it really
+  /// came from, which then takes it.
+  final bool waiting;
+
+  /// Already on the pick list in SAP when it was opened. As in the old app it
+  /// counts for what the line still needs but is not listed with the scans,
+  /// and it can't be lowered or removed here: a save only adds to it.
+  final bool saved;
+
+  Pick copyWith({String? bin, double? quantity, bool? waiting}) => Pick(
+        id: id,
+        lineNum: lineNum,
+        bin: bin ?? this.bin,
+        quantity: quantity ?? this.quantity,
+        batch: batch,
+        serial: serial,
+        step: step,
+        waiting: waiting ?? this.waiting,
+        saved: saved,
+      );
+}
+
 @immutable
 class PickingState {
   const PickingState({
     required this.pickList,
     required this.items,
-    required this.pickedByBin,
-    this.batches = const {},
-    required this.serials,
+    this.picks = const [],
+    this.selectedPick,
     required this.bins,
     required this.current,
     this.binConfirmed = false,
     this.locked = false,
-    this.unscannedQty = 0,
-    this.unscannedBatches = const {},
     this.sourceBin,
     this.sourceWarehouse,
     this.notice,
-    this.steps = const {},
   });
 
   final PickList pickList;
   final Map<String, Item> items;
 
-  /// Quantity picked per line and source bin. A line can be picked from
-  /// several bins: scanning another bin mid-line moves its next picks there.
-  final Map<int, Map<String, double>> pickedByBin;
+  /// What SAP already holds ([Pick.saved]), then every scan, oldest first. A
+  /// line can be picked from several bins and in several batches (any batch of
+  /// the item may be picked): scanning another bin mid-line moves its next
+  /// picks there.
+  final List<Pick> picks;
 
-  /// Batches picked per line and bin (line -> bin -> batch -> quantity), as
-  /// scanned: any batch of the item may be picked. A bin's quantity beyond
-  /// its batches (entered by hand) gets batches from stock when saved.
-  final Map<int, Map<String, Map<String, double>>> batches;
-  final Map<int, List<String>> serials;
+  /// The rows scanned (or typed) since the list was opened.
+  List<Pick> get scans => [for (final p in picks) if (!p.saved) p];
+
+  /// Whether [lineNum] was picked since the list was opened.
+  bool scannedOn(int? lineNum) => picks.any((p) => !p.saved && p.lineNum == lineNum);
+
+  /// Row last scanned or tapped; target of "Remove selected row".
+  final int? selectedPick;
 
   /// Bin the next picks of each line come from (may be changed by the picker).
   final Map<int, String> bins;
 
   /// Quantity picked per line, over all its bins.
-  Map<int, double> get picked => {
-        for (final e in pickedByBin.entries) e.key: e.value.values.fold(0.0, (s, q) => s + q),
-      };
+  Map<int, double> get picked => {for (final l in pickList.lines) l.lineNum: pickedOf(l.lineNum)};
   final int? current;
 
   /// The current line's bin was scanned (or chosen) by the picker.
@@ -72,13 +119,8 @@ class PickingState {
   /// bin as it is. Scanning or choosing a bin never switches it on.
   final bool locked;
 
-  /// Quantity of the current line picked with the lock off before a bin was
-  /// scanned for it. It sits on the line's planned bin until the picker
-  /// scans or chooses the bin it really came from, which then takes it.
-  final double unscannedQty;
-
-  /// The batches within [unscannedQty]; they move with it to the bin.
-  final Map<String, double> unscannedBatches;
+  /// Quantity of the current line still waiting for its bin ([Pick.waiting]).
+  double get unscannedQty => picks.where((p) => p.waiting).fold(0, (s, p) => s + p.quantity);
 
   /// Old app lock-on (⊖): a bin scanned with no line selected. Every item
   /// scanned next is picked from it, whatever its line, until the same bin
@@ -89,35 +131,50 @@ class PickingState {
   final String? sourceWarehouse;
   final ScanNotice? notice;
 
-  /// Line → the quantity on its last scanned 2D label (a 2.5 kg tin), which
+  /// The quantity on [lineNum]'s last scanned 2D label (a 2.5 kg tin), which
   /// the keypad's quick-add chips step by.
-  final Map<int, double> steps;
-  double stepOf(int lineNum) => steps[lineNum] ?? 1;
+  double stepOf(int lineNum) => picksOf(lineNum).lastOrNull?.step ?? 1;
+
+  /// The rows picked on [lineNum], oldest first.
+  Iterable<Pick> picksOf(int lineNum) => picks.where((p) => p.lineNum == lineNum);
+  Pick? pick(int? id) => picks.where((p) => p.id == id).firstOrNull;
+
+  /// What [lineNum] still needs.
+  double openOf(int lineNum) {
+    final open = line(lineNum).requiredQty - pickedOf(lineNum);
+    return open > 1e-9 ? open : 0;
+  }
 
   PickLine line(int lineNum) => pickList.lines.firstWhere((l) => l.lineNum == lineNum);
 
   /// Warehouse [lineNum] is picked in (lines may come from several).
   String warehouseOf(int lineNum) => pickList.warehouseOf(line(lineNum));
   PickLine? get currentLine => current == null ? null : line(current!);
-  double pickedOf(int lineNum) => (pickedByBin[lineNum] ?? const {}).values.fold(0, (s, q) => s + q);
+  double pickedOf(int lineNum) => picksOf(lineNum).fold(0, (s, p) => s + p.quantity);
 
-  /// Bins [lineNum] was picked from (quantity > 0), in scan order.
-  Map<String, double> pickedBins(int lineNum) => {
-        for (final e in (pickedByBin[lineNum] ?? const <String, double>{}).entries)
-          if (e.value > 0) e.key: e.value,
-      };
-  /// Batches [lineNum] was picked in (quantity > 0) per bin.
-  Map<String, Map<String, double>> pickedBatches(int lineNum) => {
-        for (final e in (batches[lineNum] ?? const <String, Map<String, double>>{}).entries)
-          if (e.value.values.any((q) => q > 0)) e.key: {for (final b in e.value.entries) if (b.value > 0) b.key: b.value},
-      };
+  /// What was scanned on [lineNum] since the list was opened.
+  double scannedOf(int lineNum) => picksOf(lineNum).where((p) => !p.saved).fold(0, (s, p) => s + p.quantity);
 
-  /// Batches [lineNum] was picked in, over all its bins.
-  Map<String, double> batchesOf(int lineNum) {
+  /// Serials picked on [lineNum].
+  List<String> serialsOf(int lineNum) => [for (final p in picksOf(lineNum)) ?p.serial];
+
+  /// Bins [lineNum] was picked from, in scan order.
+  Map<String, double> pickedBins(int lineNum) {
     final out = <String, double>{};
-    for (final m in pickedBatches(lineNum).values) {
-      for (final e in m.entries) {
-        out[e.key] = (out[e.key] ?? 0) + e.value;
+    for (final p in picksOf(lineNum)) {
+      out[p.bin] = (out[p.bin] ?? 0) + p.quantity;
+    }
+    return out;
+  }
+
+  /// Batches [lineNum] was picked in per bin. A quantity without a batch is
+  /// left out; it gets batches from stock when saved.
+  Map<String, Map<String, double>> pickedBatches(int lineNum) {
+    final out = <String, Map<String, double>>{};
+    for (final p in picksOf(lineNum)) {
+      if (p.batch case final batch?) {
+        final inBin = out.putIfAbsent(p.bin, () => {});
+        inBin[batch] = (inBin[batch] ?? 0) + p.quantity;
       }
     }
     return out;
@@ -130,67 +187,58 @@ class PickingState {
   List<PickLine> get shownLines => pickList.lines.where((l) => !isDone(l)).toList();
   int get doneLines => pickList.lines.where(isDone).length;
   double get progress => pickList.lines.isEmpty ? 0 : doneLines / pickList.lines.length;
-  double get pickedTotal => picked.values.fold(0, (s, q) => s + q);
-  bool get changed => pickList.lines.any((l) =>
-      pickedOf(l.lineNum) != l.pickedQty ||
-      bins[l.lineNum] != l.binCode ||
-      !mapEquals(pickedBins(l.lineNum), savedBins(l)) ||
-      !_sameBatches(pickedBatches(l.lineNum), l.batchesByBin));
+  double get scannedTotal => scans.fold(0, (s, p) => s + p.quantity);
 
-  static bool _sameBatches(Map<String, Map<String, double>> a, Map<String, Map<String, double>> b) {
-    bool sub(Map<String, Map<String, double>> x, Map<String, Map<String, double>> y) =>
-        x.entries.every((e) => e.value.isEmpty || mapEquals(e.value, y[e.key]));
-    return sub(a, b) && sub(b, a);
-  }
+  /// Something new to save: what SAP holds is never changed here.
+  bool get changed => picks.any((p) => !p.saved);
 
   /// Bins and quantities [l] holds on the pick list in SAP.
   static Map<String, double> savedBins(PickLine l) =>
       l.pickedByBin.isNotEmpty ? l.pickedByBin : {if (l.pickedQty > 0) l.binCode: l.pickedQty};
 
   PickingState copyWith({
-    Map<int, Map<String, double>>? pickedByBin,
-    Map<int, Map<String, Map<String, double>>>? batches,
-    Map<int, List<String>>? serials,
+    List<Pick>? picks,
+    int? selectedPick,
+    bool clearSelectedPick = false,
     Map<int, String>? bins,
     int? current,
     bool clearCurrent = false,
     bool? binConfirmed,
     bool? locked,
-    double? unscannedQty,
-    Map<String, double>? unscannedBatches,
     String? sourceBin,
     String? sourceWarehouse,
     bool clearSourceBin = false,
     ScanNotice? notice,
-    Map<int, double>? steps,
   }) {
     final next = clearCurrent ? null : (current ?? this.current);
-    final sameLine = next == this.current;
-    final unscanned = unscannedQty ?? (sameLine ? this.unscannedQty : 0);
+    var rows = picks ?? this.picks;
+    // Waiting picks belong to the current line: they stay where they are
+    // once another line is selected.
+    if (next != this.current) rows = settled(rows);
     return PickingState(
       pickList: pickList,
       items: items,
-      pickedByBin: pickedByBin ?? this.pickedByBin,
-      batches: batches ?? this.batches,
-      serials: serials ?? this.serials,
+      picks: rows,
+      selectedPick: clearSelectedPick ? null : (selectedPick ?? this.selectedPick),
       bins: bins ?? this.bins,
       current: next,
       binConfirmed: binConfirmed ?? this.binConfirmed,
       locked: locked ?? this.locked,
-      // Unscanned picks belong to the current line: another line starts at 0.
-      unscannedQty: unscanned,
-      unscannedBatches: unscanned <= 0 ? const {} : unscannedBatches ?? (sameLine ? this.unscannedBatches : const {}),
       sourceBin: clearSourceBin ? null : sourceBin ?? this.sourceBin,
       sourceWarehouse: clearSourceBin ? null : sourceWarehouse ?? this.sourceWarehouse,
       notice: notice ?? this.notice,
-      steps: steps ?? this.steps,
     );
   }
+
+  /// [picks] with none waiting for a bin any more.
+  static List<Pick> settled(List<Pick> picks) =>
+      picks.any((p) => p.waiting) ? [for (final p in picks) p.waiting ? p.copyWith(waiting: false) : p] : picks;
 }
 
 class PickingController extends AsyncNotifier<PickingState> {
   PickingController(this.absEntry);
   final int absEntry;
+  int _seq = 0;
 
   /// On-hand stock per "item|bin", looked up once per session so scanning
   /// in a bin that has enough stays as fast as before.
@@ -211,16 +259,35 @@ class PickingController extends AsyncNotifier<PickingState> {
       pickList: pl,
       items: items,
       // A line saved from several bins comes back as 4 + 4 + 2, not 10 in one.
-      pickedByBin: {for (final l in pl.lines) l.lineNum: {...PickingState.savedBins(l)}},
-      batches: {
-        for (final l in pl.lines) l.lineNum: {for (final e in l.batchesByBin.entries) e.key: {...e.value}},
-      },
-      serials: {for (final l in pl.lines) l.lineNum: l.serials},
+      picks: [for (final l in pl.lines) ..._savedPicks(l)],
       bins: {for (final l in pl.lines) l.lineNum: l.binCode},
       // No line is selected until the picker taps one or scans a bin/item.
       current: null,
       notice: ScanNotice(ScanTone.info, NoticeCode.ready),
     );
+  }
+
+  /// What SAP already holds for [l]: one per bin and batch, one per serial.
+  List<Pick> _savedPicks(PickLine l) {
+    Pick row(String bin, double qty, {String? batch, String? serial}) =>
+        Pick(id: ++_seq, lineNum: l.lineNum, bin: bin, quantity: qty, batch: batch, serial: serial, saved: true);
+    final serials = [...l.serials];
+    final out = <Pick>[];
+    for (final MapEntry(key: bin, value: qty) in PickingState.savedBins(l).entries) {
+      var left = qty;
+      while (serials.isNotEmpty && left >= 1) {
+        out.add(row(bin, 1, serial: serials.removeAt(0)));
+        left -= 1;
+      }
+      for (final MapEntry(key: batch, value: q) in (l.batchesByBin[bin] ?? const <String, double>{}).entries) {
+        final take = q < left ? q : left;
+        if (take <= 1e-9) continue;
+        out.add(row(bin, take, batch: batch));
+        left -= take;
+      }
+      if (left > 1e-9) out.add(row(bin, left));
+    }
+    return out;
   }
 
   PickingState get _s => state.requireValue;
@@ -234,9 +301,9 @@ class PickingController extends AsyncNotifier<PickingState> {
   String binOf(int lineNum) => _s.bins[lineNum]!;
 
   /// Quantity of [itemCode] this list takes from [bin], over all its lines.
-  double _takenFrom(String itemCode, String bin) => _s.pickList.lines
-      .where((l) => l.itemCode == itemCode)
-      .fold(0.0, (s, l) => s + (_s.pickedByBin[l.lineNum]?[bin] ?? 0));
+  double _takenFrom(String itemCode, String bin) => _s.picks
+      .where((p) => p.bin == bin && _s.line(p.lineNum).itemCode == itemCode)
+      .fold(0.0, (s, p) => s + p.quantity);
 
   /// Whether SAP holds [batch] of [itemCode] in warehouse [whs] (the
   /// line's), in any bin: SAP refuses to save a batch it does not hold
@@ -433,12 +500,10 @@ class PickingController extends AsyncNotifier<PickingState> {
     if (item.isSerial) {
       final serial = res.serial;
       if (serial == null) return _say(ScanTone.warning, NoticeCode.serialRequired, {'item': item.code});
-      final all = _s.serials.values.expand((s) => s);
-      if (all.contains(serial)) return _say(ScanTone.error, NoticeCode.duplicateSerial, {'serial': serial});
+      if (_s.picks.any((p) => p.serial == serial)) return _say(ScanTone.error, NoticeCode.duplicateSerial, {'serial': serial});
       if (res.serialRecord == null || res.serialRecord!.binCode != bin) {
         return _say(ScanTone.error, NoticeCode.serialNotInSource, {'serial': serial, 'location': bin});
       }
-      _emit(_s.copyWith(serials: {..._s.serials, line.lineNum: [...?_s.serials[line.lineNum], serial]}));
     }
     final qty = item.isSerial ? 1.0 : (res.quantity ?? 1);
     if (qty > open) return _say(ScanTone.error, NoticeCode.exceedsOpen, {'item': item.code, 'open': Fmt.qty(open)});
@@ -449,33 +514,37 @@ class PickingController extends AsyncNotifier<PickingState> {
       final short = await _lacksStock(line, bin, qty);
       if (short != null) return short;
     }
-    return _addPicked(line, qty, batch, step: res.packQuantity);
+    return _addPick(line, qty, batch: batch, serial: item.isSerial ? res.serial : null, step: res.packQuantity);
   }
 
-  /// [step] is the scanned label's own quantity; the line keeps the latest.
-  ScanTone _addPicked(PickLine line, double qty, String? batch, {double? step}) {
-    final next = _s.pickedOf(line.lineNum) + qty;
+  /// Adds the scan as a row of its own. [step] is the label's own quantity.
+  ScanTone _addPick(PickLine line, double qty, {String? batch, String? serial, double? step}) {
     final bin = binOf(line.lineNum);
-    final byBin = {...?_s.pickedByBin[line.lineNum]};
-    byBin[bin] = (byBin[bin] ?? 0) + qty;
-    final lineBatches = {...?_s.batches[line.lineNum]};
-    if (batch != null) lineBatches[bin] = _plus(lineBatches[bin], batch, qty);
     // Lock off and no bin scanned: the pick waits for the bin scanned next.
     // A serial was already checked against its bin, so it never waits.
-    final unscanned = !_s.locked && !_s.binConfirmed && !(_s.items[line.itemCode]?.isSerial ?? false);
+    final unscanned = !_s.locked && !_s.binConfirmed && serial == null;
+    final row = Pick(
+      id: ++_seq,
+      lineNum: line.lineNum,
+      bin: bin,
+      quantity: qty,
+      batch: batch,
+      serial: serial,
+      step: step ?? 1,
+      waiting: unscanned,
+    );
     _emit(_s.copyWith(
-      pickedByBin: {..._s.pickedByBin, line.lineNum: byBin},
-      batches: {..._s.batches, line.lineNum: lineBatches},
-      unscannedQty: unscanned ? _s.unscannedQty + qty : 0,
-      unscannedBatches: unscanned && batch != null ? _plus(_s.unscannedBatches, batch, qty) : null,
-      steps: step == null ? null : {..._s.steps, line.lineNum: step},
+      picks: [...unscanned ? _s.picks : PickingState.settled(_s.picks), row],
+      selectedPick: row.id,
     ));
+    final next = _s.pickedOf(line.lineNum);
     if (next >= line.requiredQty) {
       // The line stays selected until its bin is scanned.
       if (unscanned) return _say(ScanTone.success, NoticeCode.lineComplete, {'item': line.itemCode});
       return _advance(bin);
     }
-    return _say(ScanTone.success, NoticeCode.qtyIncreased, {'item': line.itemCode, 'qty': Fmt.qty(next)});
+    return _say(ScanTone.success, NoticeCode.qtyIncreased,
+        {'item': line.itemCode, 'qty': Fmt.qty(_s.scannedOf(line.lineNum))});
   }
 
   /// Moves to the next open line once the current one is complete; the bin
@@ -497,8 +566,12 @@ class PickingController extends AsyncNotifier<PickingState> {
   void select(int lineNum) {
     final current = _s.current;
     final keepLock = _s.binConfirmed && current != null && (current == lineNum || binOf(current) == binOf(lineNum));
-    _emit(_s.copyWith(current: lineNum, binConfirmed: keepLock));
+    _emit(_s.copyWith(current: lineNum, binConfirmed: keepLock, clearSelectedPick: true));
   }
+
+  /// Selects a scanned row, for "Remove selected row". The line (and bin) the
+  /// next scans go to stay as they are.
+  void selectPick(int id) => _emit(_s.copyWith(selectedPick: id));
 
   void skip() {
     final lines = _s.pickList.lines;
@@ -512,72 +585,61 @@ class PickingController extends AsyncNotifier<PickingState> {
     }
   }
 
-  /// A batch-managed line with no batch scanned yet: every pick of it names
-  /// its batch, so the first one is scanned, not entered (old app: a line
-  /// has no quantity to edit until a row of it was scanned).
-  bool needsBatchScan(int lineNum) {
-    final line = _s.line(lineNum);
-    return (_s.items[line.itemCode]?.isBatch ?? false) && _s.batchesOf(lineNum).isEmpty;
+  /// Every pick of a batch- or serial-managed line names its batch or
+  /// serial, so it is scanned, not typed; its scanned rows can be changed.
+  bool needsScan(int lineNum) {
+    final item = _s.items[_s.line(lineNum).itemCode];
+    return item != null && (item.isBatch || item.isSerial);
   }
 
-  /// Says that [lineNum]'s first batch must be scanned.
-  void sayBatchRequired(int lineNum) =>
-      _say(ScanTone.warning, NoticeCode.batchRequired, {'item': _s.line(lineNum).itemCode});
+  /// Says that [lineNum] is picked by scanning its batch or serial.
+  void sayScanRequired(int lineNum) {
+    final code = _s.line(lineNum).itemCode;
+    final serial = _s.items[code]?.isSerial ?? false;
+    _say(ScanTone.warning, serial ? NoticeCode.serialRequired : NoticeCode.batchRequired, {'item': code});
+  }
 
-  /// The most [setPicked] takes for the line: its required quantity, as in
-  /// the old app (a scanned row's quantity may be typed up to what the
-  /// document still needs). A batch-managed line with no batch scanned can
-  /// only stay at what it has.
-  double maxEntered(int lineNum) =>
-      needsBatchScan(lineNum) ? _s.pickedOf(lineNum) : _s.line(lineNum).requiredQty;
+  /// A quantity typed on a line is a row of its own, like a scan, up to what
+  /// the line still needs.
+  void addEntered(int lineNum, double qty) {
+    if (needsScan(lineNum)) return;
+    final add = qty.clamp(0, _s.openOf(lineNum)).toDouble();
+    if (add <= 0) return;
+    final row = Pick(
+      id: ++_seq,
+      lineNum: lineNum,
+      bin: binOf(lineNum),
+      quantity: add,
+      step: _s.stepOf(lineNum),
+      // Lock off and no bin scanned: an entered quantity waits for its bin too.
+      waiting: lineNum == _s.current && !_s.locked && !_s.binConfirmed,
+    );
+    _emit(_s.copyWith(picks: [..._s.picks, row], selectedPick: row.id));
+  }
 
-  /// Sets the line's total; the difference goes to (or comes off) its
-  /// current bin, and other bins are cleared only if that is not enough.
-  /// Raised by hand, a batch-managed line puts the extra on its last
-  /// scanned batch, as the old app did when the scanned row's quantity was
-  /// typed over; with no batch in the current bin, on the bin of the last
-  /// one scanned.
-  void setPicked(int lineNum, double qty) {
-    final clamped = qty.clamp(0, maxEntered(lineNum)).toDouble();
-    final old = _s.batches[lineNum] ?? const <String, Map<String, double>>{};
-    final lineBin = binOf(lineNum);
-    var bin = lineBin;
-    String? topUp;
-    if ((_s.items[_s.line(lineNum).itemCode]?.isBatch ?? false) && clamped > _s.pickedOf(lineNum)) {
-      final scanned = _s.pickedBatches(lineNum);
-      final src = scanned.containsKey(bin) ? bin : scanned.keys.lastOrNull;
-      if (src != null) {
-        bin = src;
-        topUp = scanned[src]!.keys.last;
-      }
-    }
-    final others = {..._s.pickedBins(lineNum)}..remove(bin);
-    final otherQty = others.values.fold(0.0, (s, q) => s + q);
-    final byBin = clamped >= otherQty ? {...others, bin: clamped - otherQty} : {bin: clamped};
-    // A bin keeps its scanned batches up to its new quantity; any more is
-    // entered by hand: on a batch-managed line it goes on [topUp], else the
-    // item has no batches.
-    final lineBatches = {for (final e in byBin.entries) e.key: _fit(old[e.key] ?? const {}, e.value)};
-    var gap = 0.0;
-    if (topUp != null) {
-      gap = (byBin[bin] ?? 0) - (lineBatches[bin] ?? const <String, double>{}).values.fold(0.0, (s, q) => s + q);
-      if (gap > 1e-9) lineBatches[bin] = _plus(lineBatches[bin], topUp, gap);
-    }
-    // Lock off and no bin scanned: an entered quantity waits for its bin too.
-    final waits = lineNum == _s.current && !_s.locked && !_s.binConfirmed && bin == lineBin;
-    final unscanned = math.min(math.max(0.0, _s.unscannedQty + clamped - _s.pickedOf(lineNum)), byBin[bin] ?? 0.0);
-    final inBin = lineBatches[bin] ?? const <String, double>{};
-    final waitingBatches = topUp != null && gap > 1e-9 ? _plus(_s.unscannedBatches, topUp, gap) : _s.unscannedBatches;
+  /// The most a row may be set to: what it has plus what its line still
+  /// needs. A serial stays 1.
+  double maxOf(Pick pick) => pick.serial != null ? 1 : pick.quantity + _s.openOf(pick.lineNum);
+
+  /// Changes one scanned row, up or down. Its bin and batch stay, and so do
+  /// all other rows (old app); 0 removes it.
+  void setPickQty(int id, double qty) {
+    final pick = _s.pick(id);
+    if (pick == null || pick.saved) return;
+    if (qty <= 0) return removePick(id);
+    if (pick.serial != null) return;
+    final next = pick.copyWith(quantity: qty.clamp(0, maxOf(pick)).toDouble());
+    _emit(_s.copyWith(picks: [for (final p in _s.picks) p.id == id ? next : p], selectedPick: id));
+  }
+
+  /// Removes one scanned row.
+  void removePick(int id) {
+    final pick = _s.pick(id);
+    if (pick == null || pick.saved) return;
     _emit(_s.copyWith(
-      pickedByBin: {..._s.pickedByBin, lineNum: byBin},
-      batches: {..._s.batches, lineNum: lineBatches},
-      unscannedQty: waits ? unscanned : null,
-      unscannedBatches: waits
-          ? {
-              for (final e in _fit(waitingBatches, unscanned).entries)
-                if ((inBin[e.key] ?? 0) > 0) e.key: math.min(e.value, inBin[e.key]!),
-            }
-          : null,
+      picks: [for (final p in _s.picks) if (p.id != id) p],
+      clearSelectedPick: true,
+      notice: ScanNotice(ScanTone.info, NoticeCode.lineRemoved, {'item': _s.line(pick.lineNum).itemCode}),
     ));
   }
 
@@ -587,47 +649,26 @@ class PickingController extends AsyncNotifier<PickingState> {
   void changeBin(int lineNum, String bin) {
     final s = _s;
     final from = binOf(lineNum);
-    final moved = lineNum == s.current && from != bin ? s.unscannedQty : 0.0;
-    var byBin = s.pickedByBin[lineNum] ?? const <String, double>{};
-    if (moved > 0) {
-      byBin = {...byBin};
-      final left = (byBin[from] ?? 0) - moved;
-      if (left > 0) {
-        byBin[from] = left;
-      } else {
-        byBin.remove(from);
-      }
-      byBin[bin] = (byBin[bin] ?? 0) + moved;
-    }
-    // The batches of those picks move with them.
-    var lineBatches = s.batches[lineNum] ?? const <String, Map<String, double>>{};
-    if (moved > 0 && s.unscannedBatches.isNotEmpty) {
-      final fromB = {...?lineBatches[from]};
-      var toB = lineBatches[bin] ?? const <String, double>{};
-      for (final e in s.unscannedBatches.entries) {
-        final left = (fromB[e.key] ?? 0) - e.value;
-        left > 1e-9 ? fromB[e.key] = left : fromB.remove(e.key);
-        toB = _plus(toB, e.key, e.value);
-      }
-      lineBatches = {...lineBatches, from: fromB, bin: toB};
-    }
+    // Each waiting pick moves with its own batch.
+    bool moves(Pick p) => p.waiting && p.lineNum == lineNum && lineNum == s.current && from != bin;
+    final moved = s.picks.any(moves);
+    final wasWaiting = s.unscannedQty > 0;
+    final picks = PickingState.settled([for (final p in s.picks) moves(p) ? p.copyWith(bin: bin) : p]);
     final line = s.line(lineNum);
     _emit(s.copyWith(
       bins: {...s.bins, lineNum: bin},
-      pickedByBin: {...s.pickedByBin, lineNum: byBin},
-      batches: {...s.batches, lineNum: lineBatches},
+      picks: picks,
       // A bin chosen while one is locked becomes the locked bin.
       sourceBin: s.sourceBin == null ? null : bin,
       sourceWarehouse: s.sourceBin == null ? null : s.warehouseOf(lineNum),
       current: lineNum,
       binConfirmed: true,
-      unscannedQty: 0,
-      notice: moved > 0
+      notice: moved
           ? ScanNotice(ScanTone.success, NoticeCode.rowLocationSet, {'item': line.itemCode, 'location': bin})
           : ScanNotice(ScanTone.success, NoticeCode.binConfirmed, {'bin': bin}),
     ));
     // A line completed before its bin was scanned moves on now.
-    if (s.unscannedQty > 0 && _s.isDone(line)) {
+    if (wasWaiting && _s.isDone(line)) {
       final notice = _s.notice;
       _advance(bin);
       _emit(_s.copyWith(notice: notice));
@@ -644,31 +685,35 @@ class PickingController extends AsyncNotifier<PickingState> {
       return;
     }
     final lock = !_s.locked;
-    _emit(_s.copyWith(locked: lock, binConfirmed: lock, unscannedQty: 0));
+    _emit(_s.copyWith(locked: lock, binConfirmed: lock, picks: PickingState.settled(_s.picks)));
   }
 
-  void resetLine(int lineNum) => _emit(_s.copyWith(
-        pickedByBin: {..._s.pickedByBin, lineNum: const {}},
-        batches: {..._s.batches, lineNum: const {}},
-        serials: {..._s.serials, lineNum: const []},
-        unscannedQty: lineNum == _s.current ? 0 : null,
-        notice: ScanNotice(ScanTone.info, NoticeCode.lineRemoved, {'item': _s.line(lineNum).itemCode}),
-      ));
+  /// Removes every row scanned on the line; what SAP holds stays.
+  void resetLine(int lineNum) {
+    if (!_s.scannedOn(lineNum)) return;
+    _emit(_s.copyWith(
+      picks: [for (final p in _s.picks) if (p.saved || p.lineNum != lineNum) p],
+      clearSelectedPick: true,
+      notice: ScanNotice(ScanTone.info, NoticeCode.lineRemoved, {'item': _s.line(lineNum).itemCode}),
+    ));
+  }
 
-  /// "Remove all": clears every picked quantity and serial on this list.
+  /// "Remove all": clears every row scanned on this list; what SAP holds
+  /// stays.
   void resetAll() {
     _pallets.clear();
     _emit(_s.copyWith(
-      pickedByBin: {for (final l in _s.pickList.lines) l.lineNum: const {}},
-      batches: {for (final l in _s.pickList.lines) l.lineNum: const {}},
-      serials: {for (final l in _s.pickList.lines) l.lineNum: const []},
-      unscannedQty: 0,
+      picks: [for (final p in _s.picks) if (p.saved) p],
+      clearSelectedPick: true,
       notice: ScanNotice(ScanTone.info, NoticeCode.listCleared),
     ));
   }
 
-  List<ValidationIssue> validate() => DocumentValidators.picking(_s.pickList, _s.picked, _s.serials, _s.items);
+  List<ValidationIssue> validate() => DocumentValidators.picking(
+      _s.pickList, _s.picked, {for (final l in _s.pickList.lines) l.lineNum: _s.serialsOf(l.lineNum)}, _s.items);
 
+  /// Sends each line's whole pick, what SAP held plus the new scans: the
+  /// save replaces the line's bin and batch rows, so nothing saved is lost.
   Future<PostingResult> save() async {
     final s = _s;
     final picks = [
@@ -679,7 +724,7 @@ class PickingController extends AsyncNotifier<PickingState> {
           binCode: s.bins[l.lineNum]!,
           byBin: s.pickedBins(l.lineNum),
           batchesByBin: s.pickedBatches(l.lineNum),
-          serials: s.serials[l.lineNum] ?? const [],
+          serials: s.serialsOf(l.lineNum),
         ),
     ];
     final result = await ref.read(pickListRepositoryProvider).savePick(absEntry, picks, user: ref.read(currentUserNameProvider));
@@ -697,22 +742,6 @@ class PickingController extends AsyncNotifier<PickingState> {
       partial: partial,
     );
   }
-}
-
-/// [m] with [qty] more of [batch].
-Map<String, double> _plus(Map<String, double>? m, String batch, double qty) => {...?m, batch: (m?[batch] ?? 0) + qty};
-
-/// [batches] cut down to [qty] in all; the last scanned go first.
-Map<String, double> _fit(Map<String, double> batches, double qty) {
-  final out = <String, double>{};
-  var left = qty;
-  for (final e in batches.entries) {
-    if (left <= 1e-9) break;
-    final q = math.min(e.value, left);
-    if (q > 0) out[e.key] = q;
-    left -= q;
-  }
-  return out;
 }
 
 final pickingControllerProvider =

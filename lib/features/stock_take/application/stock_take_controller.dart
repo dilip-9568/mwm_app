@@ -7,6 +7,7 @@ import '../../../shared/models/documents.dart';
 import '../../../shared/models/item.dart';
 import '../../../shared/models/scan_resolution.dart';
 import '../../../shared/models/transaction.dart';
+import '../../../shared/repositories/document_repositories.dart';
 import '../../../shared/repositories/providers.dart';
 import '../../../shared/state/data_providers.dart';
 import '../../../shared/state/session_controller.dart';
@@ -31,6 +32,47 @@ Future<PostingResult> completeCounting(WidgetRef ref, int docEntry) async {
   return result;
 }
 
+/// One scan (or one typed count), its own row as in the old app: its batch or
+/// serial and quantity. Changing or removing it never touches another row.
+@immutable
+class CountRow {
+  const CountRow({
+    required this.id,
+    required this.lineNum,
+    required this.itemCode,
+    required this.quantity,
+    this.batch,
+    this.serial,
+    this.expiry,
+    this.step = 1,
+  });
+
+  final int id;
+
+  /// The counting line it belongs to; negative for an item the document does
+  /// not list (all rows of that item share the number).
+  final int lineNum;
+  final String itemCode;
+  final double quantity;
+  final String? batch;
+  final String? serial;
+  final DateTime? expiry;
+
+  /// What +/− steps by: the scanned label's quantity, else 1.
+  final double step;
+
+  CountRow withQuantity(double quantity) => CountRow(
+        id: id,
+        lineNum: lineNum,
+        itemCode: itemCode,
+        quantity: quantity,
+        batch: batch,
+        serial: serial,
+        expiry: expiry,
+        step: step,
+      );
+}
+
 @immutable
 class BinCountState {
   const BinCountState({
@@ -38,10 +80,11 @@ class BinCountState {
     required this.bin,
     required this.items,
     required this.lines,
-    required this.counts,
-    this.unexpected = const [],
+    this.rows = const [],
+    this.zeros = const {},
     this.blind = false,
     this.selected,
+    this.selectedRow,
     this.notice,
   });
 
@@ -49,42 +92,74 @@ class BinCountState {
   final String bin;
   final Map<String, Item> items;
 
-  /// Expected lines in this bin.
+  /// The document's lines in this bin.
   final List<CountLine> lines;
 
-  /// Line number → counted quantity (null = not counted yet).
-  final Map<int, double?> counts;
+  /// Everything counted in this bin, oldest first: what SAP already holds,
+  /// then the scans.
+  final List<CountRow> rows;
 
-  /// Items found in the bin that were not expected.
-  final List<CountLine> unexpected;
+  /// Lines counted as 0, which have no row.
+  final Set<int> zeros;
 
   /// Hide expected quantities to avoid biased counting.
   final bool blind;
 
-  /// Line last counted or tapped; target of "Remove selected row".
+  /// Line last counted or tapped.
   final int? selected;
+
+  /// Row last scanned or tapped; target of "Remove selected row".
+  final int? selectedRow;
   final ScanNotice? notice;
 
-  int get countedLines => counts.values.where((c) => c != null).length + unexpected.length;
-  int get totalLines => lines.length + unexpected.length;
+  Iterable<CountRow> rowsOf(int lineNum) => rows.where((r) => r.lineNum == lineNum);
+  CountRow? row(int? id) => rows.where((r) => r.id == id).firstOrNull;
+
+  /// Counted quantity of a line over all its rows; null = not counted yet.
+  double? countedOf(int lineNum) {
+    final own = rowsOf(lineNum);
+    if (own.isEmpty) return zeros.contains(lineNum) ? 0 : null;
+    return own.fold<double>(0, (s, r) => s + r.quantity);
+  }
+
+  /// Items found in the bin that the document does not list, one per item.
+  List<CountLine> get found => [
+        for (final n in {for (final r in rows) if (r.lineNum < 0) r.lineNum})
+          CountLine(
+            lineNum: n,
+            itemCode: rowsOf(n).first.itemCode,
+            binCode: bin,
+            expectedQty: 0,
+            countedQty: countedOf(n),
+            unexpected: true,
+          ),
+      ];
+
+  int get unexpectedCount => lines.where((l) => l.unexpected).length + found.length;
+  int get countedLines => lines.where((l) => countedOf(l.lineNum) != null).length + found.length;
+  int get totalLines => lines.length + found.length;
 
   BinCountState copyWith({
-    Map<int, double?>? counts,
-    List<CountLine>? unexpected,
+    Map<String, Item>? items,
+    List<CountRow>? rows,
+    Set<int>? zeros,
     bool? blind,
     int? selected,
+    int? selectedRow,
     bool clearSelection = false,
+    bool clearSelectedRow = false,
     ScanNotice? notice,
   }) =>
       BinCountState(
         counting: counting,
         bin: bin,
-        items: items,
+        items: items ?? this.items,
         lines: lines,
-        counts: counts ?? this.counts,
-        unexpected: unexpected ?? this.unexpected,
+        rows: rows ?? this.rows,
+        zeros: zeros ?? this.zeros,
         blind: blind ?? this.blind,
         selected: clearSelection ? null : (selected ?? this.selected),
+        selectedRow: clearSelection || clearSelectedRow ? null : (selectedRow ?? this.selectedRow),
         notice: notice ?? this.notice,
       );
 }
@@ -92,6 +167,7 @@ class BinCountState {
 class BinCountController extends AsyncNotifier<BinCountState> {
   BinCountController(this.arg);
   final (int, String) arg;
+  int _seq = 0;
 
   @override
   Future<BinCountState> build() async {
@@ -99,16 +175,30 @@ class BinCountController extends AsyncNotifier<BinCountState> {
     final (docEntry, bin) = arg;
     final counting = await ref.read(countingRepositoryProvider).counting(docEntry);
     final items = await ref.read(inventoryRepositoryProvider).items(counting.lines.map((l) => l.itemCode));
-    final lines = counting.lines.where((l) => l.binCode == bin && !l.unexpected).toList();
+    final lines = counting.lines.where((l) => l.binCode == bin).toList();
     return BinCountState(
       counting: counting,
       bin: bin,
       items: items,
       lines: lines,
-      counts: {for (final l in lines) l.lineNum: l.countedQty},
-      unexpected: counting.lines.where((l) => l.binCode == bin && l.unexpected).toList(),
+      rows: [for (final l in lines) ..._savedRows(l)],
+      zeros: {for (final l in lines) if (l.countedQty == 0) l.lineNum},
       notice: ScanNotice(ScanTone.info, NoticeCode.ready),
     );
+  }
+
+  /// What SAP already holds for [l], as in the old app: one row per batch or
+  /// serial, and one for a quantity saved without either.
+  List<CountRow> _savedRows(CountLine l) {
+    CountRow row(double qty, {String? batch, String? serial}) => CountRow(
+        id: ++_seq, lineNum: l.lineNum, itemCode: l.itemCode, quantity: qty, batch: batch, serial: serial);
+    if (l.countedQty == null) return const [];
+    final out = [
+      for (final s in l.serials) row(1, serial: s),
+      for (final b in l.batches.entries) row(b.value, batch: b.key),
+    ];
+    final left = l.countedQty! - out.fold<double>(0, (s, r) => s + r.quantity);
+    return [...out, if (left > 1e-9) row(left)];
   }
 
   BinCountState get _s => state.requireValue;
@@ -164,70 +254,111 @@ class BinCountController extends AsyncNotifier<BinCountState> {
 
   ScanTone _count(ScanResolution res) {
     final item = res.item!;
-    final qty = res.quantity ?? 1;
-    // A label's batch only counts for a batch-managed item.
+    // As in the old app, each scan names its own batch or serial.
     final batch = item.isBatch ? res.batch : null;
-    final match = _s.lines
-        .where((l) => l.itemCode == item.code && (batch == null || l.batch == null || l.batch == batch))
-        .firstOrNull;
-    if (match != null) {
-      final next = (_s.counts[match.lineNum] ?? 0) + qty;
-      _emit(_s.copyWith(counts: {..._s.counts, match.lineNum: next}, selected: match.lineNum));
-      return _say(ScanTone.success, NoticeCode.counted, {'item': item.code, 'qty': Fmt.qty(next)});
+    final serial = item.isSerial ? res.serial : null;
+    if (item.isBatch && batch == null) return _say(ScanTone.error, NoticeCode.batchRequired, {'item': item.code});
+    if (item.isSerial) {
+      if (serial == null) return _say(ScanTone.warning, NoticeCode.serialRequired, {'item': item.code});
+      if (_s.rows.any((r) => r.itemCode == item.code && r.serial == serial)) {
+        return _say(ScanTone.error, NoticeCode.duplicateSerial, {'serial': serial});
+      }
     }
-    final existing = _s.unexpected.indexWhere((l) => l.itemCode == item.code && l.batch == batch);
-    if (existing >= 0) {
-      final u = _s.unexpected[existing];
-      final next = (u.countedQty ?? 0) + qty;
-      final list = [..._s.unexpected]..[existing] = u.copyWith(countedQty: next);
-      _emit(_s.copyWith(unexpected: list, selected: u.lineNum));
-      return _say(ScanTone.warning, NoticeCode.counted, {'item': item.code, 'qty': Fmt.qty(next)});
+    final own = _s.lines.where((l) => l.itemCode == item.code);
+    final line = own.where((l) => _s.rowsOf(l.lineNum).any((r) => r.batch == batch)).firstOrNull ?? own.firstOrNull;
+    final earlier = _s.rows.where((r) => r.lineNum < 0 && r.itemCode == item.code).firstOrNull;
+    final lineNum = line?.lineNum ?? earlier?.lineNum ?? _nextFound();
+    _addRow(CountRow(
+      id: ++_seq,
+      lineNum: lineNum,
+      itemCode: item.code,
+      quantity: item.isSerial ? 1 : (res.quantity ?? 1),
+      batch: batch,
+      serial: serial,
+      expiry: batch == null ? null : res.expiry,
+      step: res.packQuantity ?? 1,
+    ));
+    _emit(_s.copyWith(items: {..._s.items, item.code: item}));
+    if (line == null && earlier == null) {
+      return _say(ScanTone.warning, NoticeCode.unexpectedItem, {'item': item.code});
     }
-    final newLineNum = -(_s.unexpected.length + 1);
-    _emit(_s.copyWith(selected: newLineNum, unexpected: [
-      ..._s.unexpected,
-      CountLine(
-        lineNum: newLineNum,
-        itemCode: item.code,
-        binCode: _s.bin,
-        expectedQty: 0,
-        countedQty: qty,
-        batch: batch,
-        unexpected: true,
-      ),
-    ]));
-    return _say(ScanTone.warning, NoticeCode.unexpectedItem, {'item': item.code});
+    return _say(line == null ? ScanTone.warning : ScanTone.success, NoticeCode.counted,
+        {'item': item.code, 'qty': Fmt.qty(_s.countedOf(lineNum)!)});
   }
 
-  void setCount(int lineNum, double qty) {
-    if (lineNum < 0) {
-      final list = [
-        for (final u in _s.unexpected) u.lineNum == lineNum ? u.copyWith(countedQty: qty) : u,
-      ];
-      _emit(_s.copyWith(unexpected: list, selected: lineNum));
-    } else {
-      _emit(_s.copyWith(counts: {..._s.counts, lineNum: qty}, selected: lineNum));
+  /// Number for the next item the document does not list.
+  int _nextFound() => _s.rows.fold(0, (m, r) => r.lineNum < m ? r.lineNum : m) - 1;
+
+  void _addRow(CountRow row) => _emit(_s.copyWith(
+        rows: [..._s.rows, row],
+        zeros: {..._s.zeros}..remove(row.lineNum),
+        selected: row.lineNum,
+        selectedRow: row.id,
+      ));
+
+  /// Every row of a batch- or serial-managed item names its batch or serial,
+  /// so it is scanned, not typed; its rows can be changed.
+  bool needsScan(String itemCode) {
+    final item = _s.items[itemCode];
+    return item != null && (item.isBatch || item.isSerial);
+  }
+
+  void sayScanRequired(String itemCode) {
+    final serial = _s.items[itemCode]?.isSerial ?? false;
+    _say(ScanTone.warning, serial ? NoticeCode.serialRequired : NoticeCode.batchRequired, {'item': itemCode});
+  }
+
+  /// The count typed on a line not counted yet: a row of its own, or a count
+  /// of 0.
+  void addEntered(int lineNum, double qty) {
+    final line = _s.lines.where((l) => l.lineNum == lineNum).firstOrNull;
+    if (line == null || _s.rowsOf(lineNum).isNotEmpty) return;
+    if (qty <= 0) {
+      _emit(_s.copyWith(zeros: {..._s.zeros, lineNum}, selected: lineNum, clearSelectedRow: true));
+    } else if (!needsScan(line.itemCode)) {
+      _addRow(CountRow(id: ++_seq, lineNum: lineNum, itemCode: line.itemCode, quantity: qty));
     }
   }
 
-  void clearCount(int lineNum) {
-    final clear = _s.selected == lineNum;
-    if (lineNum < 0) {
-      _emit(_s.copyWith(unexpected: _s.unexpected.where((u) => u.lineNum != lineNum).toList(), clearSelection: clear));
-    } else {
-      _emit(_s.copyWith(counts: {..._s.counts, lineNum: null}, clearSelection: clear));
-    }
+  /// Changes one row, up or down; all other rows stay. 0 removes it.
+  void setRowQty(int id, double qty) {
+    final row = _s.row(id);
+    if (row == null) return;
+    if (qty <= 0) return removeRow(id);
+    if (row.serial != null) return;
+    _emit(_s.copyWith(
+      rows: [for (final r in _s.rows) r.id == id ? row.withQuantity(qty) : r],
+      selected: row.lineNum,
+      selectedRow: id,
+    ));
   }
 
-  void select(int lineNum) => _emit(_s.copyWith(selected: lineNum));
+  void removeRow(int id) {
+    final row = _s.row(id);
+    if (row == null) return;
+    _emit(_s.copyWith(
+      rows: [for (final r in _s.rows) if (r.id != id) r],
+      clearSelection: true,
+      notice: ScanNotice(ScanTone.info, NoticeCode.lineRemoved, {'item': row.itemCode}),
+    ));
+  }
 
-  /// "Remove all": discards every count entered on this screen. Unexpected
-  /// items saved earlier stay; new ones are dropped.
+  /// Makes a line not counted again: removes every row of it.
+  void clearCount(int lineNum) => _emit(_s.copyWith(
+        rows: [for (final r in _s.rows) if (r.lineNum != lineNum) r],
+        zeros: {..._s.zeros}..remove(lineNum),
+        clearSelection: true,
+      ));
+
+  void select(int lineNum) => _emit(_s.copyWith(selected: lineNum, clearSelectedRow: true));
+  void selectRow(int id) => _emit(_s.copyWith(selected: _s.row(id)?.lineNum, selectedRow: id));
+
+  /// "Remove all": discards every count of this bin.
   void clearAll() {
     _pallets.clear();
     _emit(_s.copyWith(
-      counts: {for (final l in _s.lines) l.lineNum: null},
-      unexpected: _s.unexpected.where((u) => u.lineNum >= 0).toList(),
+      rows: const [],
+      zeros: const {},
       clearSelection: true,
       notice: ScanNotice(ScanTone.info, NoticeCode.listCleared),
     ));
@@ -235,12 +366,33 @@ class BinCountController extends AsyncNotifier<BinCountState> {
 
   void toggleBlind() => _emit(_s.copyWith(blind: !_s.blind));
 
-  /// Saves the bin; uncounted lines are recorded as zero.
+  /// Saves the bin: one count per line with the quantity of each batch, and
+  /// a new line per item the document does not list. Uncounted lines are
+  /// recorded as zero.
   Future<void> save() async {
     final s = _s;
-    final counts = {for (final l in s.lines) l.lineNum: s.counts[l.lineNum] ?? 0.0};
-    final newUnexpected = s.unexpected.where((u) => u.lineNum < 0).toList();
-    await ref.read(countingRepositoryProvider).saveBinCount(s.counting.docEntry, s.bin, counts, newUnexpected);
+    CountInput input(CountLine l) {
+      final batches = <String, double>{};
+      final expiry = <String, DateTime>{};
+      for (final r in s.rowsOf(l.lineNum)) {
+        if (r.batch case final b?) {
+          batches[b] = (batches[b] ?? 0) + r.quantity;
+          if (r.expiry != null) expiry[b] ??= r.expiry!;
+        }
+      }
+      return CountInput(
+        lineNum: l.lineNum < 0 ? null : l.lineNum,
+        itemCode: l.itemCode,
+        quantity: s.countedOf(l.lineNum) ?? 0,
+        batches: batches,
+        expiry: expiry,
+        serials: [for (final r in s.rowsOf(l.lineNum)) ?r.serial],
+      );
+    }
+
+    await ref
+        .read(countingRepositoryProvider)
+        .saveBinCount(s.counting.docEntry, s.bin, [for (final l in [...s.lines, ...s.found]) input(l)]);
     ref.read(dataRevisionProvider.notifier).bump();
   }
 }

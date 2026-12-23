@@ -416,6 +416,7 @@
   "searchPickLists": "Kunde, Auftrag oder Artikel suchen",
   "noPickLists": "Keine offenen Picklisten",
   "noPickListsHint": "Alle Picklisten sind gepickt. Neue Listen erscheinen, sobald Aufträge freigegeben werden.",
+  "scannedRows": "Gescannt",
   "pickLines": "Pickzeilen",
   "requiredQty": "Soll {qty}",
   "savePick": "Pick speichern",

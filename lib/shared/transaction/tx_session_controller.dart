@@ -53,6 +53,15 @@ class TxSessionState {
   final Map<String, double> available;
 
   double get totalQty => lines.fold(0, (s, l) => s + l.quantity);
+
+  /// The most [line] may hold: the stock at its source less what the other
+  /// rows take of it (every scan is its own row). Null when not checked.
+  double? roomFor(TxLine line) {
+    final stock = available[line.id];
+    if (stock == null) return null;
+    final others = lines.where((l) => l.id != line.id && l.sameStock(line)).fold<double>(0, (s, l) => s + l.quantity);
+    return others >= stock ? 0 : stock - others;
+  }
   TxLine? get selected => lines.where((l) => l.id == selectedId).firstOrNull;
 
   /// Header lock: any location this workflow uses is locked.
@@ -365,7 +374,7 @@ class TxSessionController extends Notifier<TxSessionState> {
 
     // Transfer requests are item-level: no batch/serial handling.
     if (kind == TxKind.transferRequest) {
-      return _addOrMerge(item, qty, from: loc.from, to: loc.to, step: res.packQuantity);
+      return _addRow(item, qty, from: loc.from, to: loc.to, step: res.packQuantity);
     }
 
     if (item.isSerial || res.serial != null) {
@@ -399,14 +408,14 @@ class TxSessionController extends Notifier<TxSessionState> {
       if (already + qty > avail) {
         return _say(ScanTone.error, NoticeCode.insufficientStock, {'item': item.code, 'available': Fmt.qty(avail)});
       }
-      final tone = _addOrMerge(item, qty, from: from, to: loc.to, batch: batch, expiry: expiry, step: res.packQuantity);
+      final tone = _addRow(item, qty, from: from, to: loc.to, batch: batch, expiry: expiry, step: res.packQuantity);
       await _refreshAvailability();
       // A batch picked for the operator (first expiry) is shown on the row's
       // chip only, with no separate notice (client request 2026-12-15).
       return tone;
     }
 
-    final tone = _addOrMerge(item, qty, from: from, to: loc.to, batch: batch, expiry: expiry, step: res.packQuantity);
+    final tone = _addRow(item, qty, from: from, to: loc.to, batch: batch, expiry: expiry, step: res.packQuantity);
     if (item.isBatch && batch == null) return _say(ScanTone.warning, NoticeCode.batchRequired, {'item': item.code});
     return tone;
   }
@@ -471,8 +480,10 @@ class TxSessionController extends Notifier<TxSessionState> {
     return tone;
   }
 
-  /// [step] is the scanned label's own quantity; a row keeps the latest one.
-  ScanTone _addOrMerge(
+  /// Every scan is its own row, as in the old app, also for the same item,
+  /// batch and bin: changing one row's quantity never touches another scan.
+  /// [step] is the scanned label's own quantity.
+  ScanTone _addRow(
     Item item,
     double qty, {
     LocationRef? from,
@@ -481,15 +492,6 @@ class TxSessionController extends Notifier<TxSessionState> {
     DateTime? expiry,
     double? step,
   }) {
-    final existing = state.lines
-        .where((l) => l.item.code == item.code && l.batch == batch && l.serial == null && l.from == from && l.to == to)
-        .firstOrNull;
-    if (existing != null && !item.isSerial) {
-      final next = existing.quantity + qty;
-      _replaceLine(existing.copyWith(quantity: next, step: step));
-      state = state.copyWith(selectedId: existing.id);
-      return _say(ScanTone.success, NoticeCode.qtyIncreased, {'item': item.code, 'qty': Fmt.qty(next)});
-    }
     _addLine(TxLine(
       id: _newId(),
       item: item,
@@ -521,11 +523,14 @@ class TxSessionController extends Notifier<TxSessionState> {
   Future<void> _refreshAvailability() async {
     if (!kind.checksStock) return;
     final map = <String, double>{};
+    // Rows of the same stock share one lookup.
+    final known = <(String, LocationRef, String?, String?), double>{};
     for (final l in state.lines) {
-      if (l.from == null) continue;
-      map[l.id] = await ref
+      final from = l.from;
+      if (from == null) continue;
+      map[l.id] = known[(l.item.code, from, l.batch, l.serial)] ??= await ref
           .read(inventoryRepositoryProvider)
-          .available(l.item.code, l.from!, batch: l.batch, serial: l.serial);
+          .available(l.item.code, from, batch: l.batch, serial: l.serial);
     }
     if (ref.mounted) state = state.copyWith(available: map);
   }

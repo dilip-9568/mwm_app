@@ -375,7 +375,7 @@ void main() {
     test('a line selected and given a quantity takes the bin chosen next', () async {
       final c = await open();
       c.select(1);
-      c.setPicked(1, 4);
+      c.addEntered(1, 4);
       c.changeBin(1, 'MGS0101B');
 
       expect(state().pickedBins(1), {'MGS0101B': 4.0});
@@ -411,7 +411,7 @@ void main() {
       await c.handleScan('A/X1');
       expect(state().shownLines.map((l) => l.lineNum), [1, 2]);
 
-      c.setPicked(1, 10);
+      c.addEntered(1, 10);
       expect(state().shownLines.map((l) => l.lineNum), [2]);
     });
 
@@ -440,18 +440,177 @@ void main() {
     expect(state().locked, isTrue);
   });
 
-  test('editing the total keeps the other bin and adjusts the current one', () async {
-    final c = await open();
-    await c.handleScan('MGS9099');
-    await scanTimes(c, 'A/X1', 5);
-    await c.handleScan('MGS0101B');
-    await scanTimes(c, 'A/X1', 3);
+  group('every scan is its own row (old app)', () {
+    List<(String, String?, double)> rows() => [for (final p in state().picksOf(0)) (p.bin, p.batch, p.quantity)];
 
-    c.setPicked(0, 7);
-    expect(state().pickedBins(0), {'MGS9099': 5.0, 'MGS0101B': 2.0});
+    test('the same item, batch and bin scanned three times gives three rows', () async {
+      final c = await open();
+      await c.handleScan('MGS9099');
+      await scanTimes(c, 'A/X1', 3);
 
-    c.setPicked(0, 4);
-    expect(state().pickedBins(0), {'MGS0101B': 4.0});
+      expect(rows(), [('MGS9099', 'X1', 1), ('MGS9099', 'X1', 1), ('MGS9099', 'X1', 1)]);
+      expect(state().pickedOf(0), 3);
+      expect(state().selectedPick, state().picks.last.id);
+    });
+
+    test('lowering one row leaves the other bin and batch alone', () async {
+      final c = await open();
+      await c.handleScan('MGS9099');
+      await c.handleScan('A/X1');
+      final first = state().picks.last.id;
+      c.setPickQty(first, 5);
+      await c.handleScan('MGS0101B');
+      await c.handleScan('A/X2');
+      final second = state().picks.last.id;
+      c.setPickQty(second, 3);
+
+      c.setPickQty(second, 1);
+      expect(rows(), [('MGS9099', 'X1', 5), ('MGS0101B', 'X2', 1)]);
+      c.setPickQty(first, 2);
+      expect(rows(), [('MGS9099', 'X1', 2), ('MGS0101B', 'X2', 1)]);
+      expect(state().openOf(0), 7);
+
+      await c.save();
+      final saved = repo.saved!.firstWhere((p) => p.lineNum == 0);
+      expect(saved.pickedQty, 3);
+      expect(saved.byBin, {'MGS9099': 2.0, 'MGS0101B': 1.0});
+      expect(saved.batchesByBin, {
+        'MGS9099': {'X1': 2.0},
+        'MGS0101B': {'X2': 1.0},
+      });
+    });
+
+    test("lowering a row after the line's bin was changed keeps its bin and batch", () async {
+      final c = await open();
+      await c.handleScan('MGS9099');
+      await c.handleScan('A/X1');
+      final id = state().picks.single.id;
+      c.setPickQty(id, 5);
+      c.changeBin(0, 'MGS0202C');
+
+      c.setPickQty(id, 3);
+      expect(rows(), [('MGS9099', 'X1', 3)]);
+    });
+
+    test('a saved pick is not listed or changed, and new scans are added to it on save', () async {
+      repo.lines = const [
+        PickLine(
+          lineNum: 0,
+          itemCode: 'A',
+          binCode: 'MGS1',
+          requiredQty: 20,
+          pickedQty: 10,
+          pickedByBin: {'MGS1': 4, 'MGS2': 4, 'MGS3': 2},
+          batchesByBin: {
+            'MGS1': {'X1': 4},
+            'MGS2': {'X2': 4},
+            'MGS3': {'X7': 2},
+          },
+        ),
+      ];
+      final c = await open();
+      expect(state().scans, isEmpty);
+      expect((state().pickedOf(0), state().openOf(0)), (10, 10));
+      expect(state().changed, isFalse);
+
+      // Nothing lowers or removes what SAP holds.
+      final saved = [('MGS1', 'X1', 4), ('MGS2', 'X2', 4), ('MGS3', 'X7', 2)];
+      c.setPickQty(state().picks[1].id, 1);
+      c.setPickQty(state().picks[1].id, 0);
+      c.removePick(state().picks.first.id);
+      c.resetLine(0);
+      c.resetAll();
+      expect(rows(), saved);
+      expect(state().changed, isFalse);
+
+      await c.handleScan('MGS2');
+      await scanTimes(c, 'A/X2', 3);
+      expect([for (final p in state().scans) (p.bin, p.batch, p.quantity)], List.filled(3, ('MGS2', 'X2', 1)));
+      expect(state().changed, isTrue);
+      expect(c.maxOf(state().scans.first), 8);
+
+      await c.save();
+      expect(repo.saved!.single.pickedQty, 13);
+      expect(repo.saved!.single.byBin, {'MGS1': 4, 'MGS2': 7, 'MGS3': 2});
+      expect(repo.saved!.single.batchesByBin, {
+        'MGS1': {'X1': 4},
+        'MGS2': {'X2': 7},
+        'MGS3': {'X7': 2},
+      });
+    });
+
+    test('Remove all and Remove selected take away the new scans only', () async {
+      repo.lines = const [
+        PickLine(
+          lineNum: 0,
+          itemCode: 'A',
+          binCode: 'MGS1',
+          requiredQty: 20,
+          pickedQty: 4,
+          pickedByBin: {'MGS1': 4},
+          batchesByBin: {
+            'MGS1': {'X1': 4},
+          },
+        ),
+      ];
+      final c = await open();
+      await c.handleScan('MGS1');
+      await scanTimes(c, 'A/X1', 2);
+      c.resetLine(0);
+      expect(rows(), [('MGS1', 'X1', 4)]);
+
+      await scanTimes(c, 'A/X1', 2);
+      c.resetAll();
+      expect(rows(), [('MGS1', 'X1', 4)]);
+      expect(state().changed, isFalse);
+    });
+
+    test('a saved serial counts and is not picked twice', () async {
+      repo.lines = const [
+        PickLine(lineNum: 0, itemCode: 'B', binCode: 'MGS1', requiredQty: 3, pickedQty: 2, serials: ['S1', 'S2']),
+      ];
+      final c = await open();
+      expect([for (final p in state().picks) (p.serial, p.quantity)], [('S1', 1), ('S2', 1)]);
+      expect(state().changed, isFalse);
+
+      c.removePick(state().picks.first.id);
+      expect(state().serialsOf(0), ['S1', 'S2']);
+      expect(state().scans, isEmpty);
+    });
+
+    test('a row is raised only up to what the line still needs', () async {
+      final c = await open();
+      await c.handleScan('MGS9099');
+      await scanTimes(c, 'A/X1', 2);
+      final id = state().picks.last.id;
+
+      expect(c.maxOf(state().picks.last), 9);
+      c.setPickQty(id, 999);
+      expect(rows(), [('MGS9099', 'X1', 1), ('MGS9099', 'X1', 9)]);
+    });
+
+    test('a complete line is listed again once a row of it is lowered', () async {
+      final c = await open();
+      await c.handleScan('MGS9099');
+      await scanTimes(c, 'A/X1', 10);
+      expect(state().shownLines.map((l) => l.lineNum), isNot(contains(0)));
+
+      c.setPickQty(state().picks.first.id, 0.5);
+      expect(state().shownLines.map((l) => l.lineNum), contains(0));
+      expect(state().openOf(0), 0.5);
+    });
+
+    test('0 removes the row, and removing one row keeps the rest', () async {
+      final c = await open();
+      await c.handleScan('MGS9099');
+      await scanTimes(c, 'A/X1', 3);
+
+      c.setPickQty(state().picks.first.id, 0);
+      expect(state().picks, hasLength(2));
+      c.removePick(state().picks.last.id);
+      expect(rows(), [('MGS9099', 'X1', 1)]);
+      expect(state().selectedPick, isNull);
+    });
   });
 
   group('stock in the bin is checked at the scan', () {
@@ -626,24 +785,6 @@ void main() {
 
       expect(state().pickedBatches(0), {
         'MGS0101B': {'X1': 1, 'X2': 1},
-      });
-    });
-
-    test('lowering the quantity drops the last scanned batch first', () async {
-      final c = await open();
-      await c.handleScan('MGS9099');
-      await scanTimes(c, 'A/X1', 2);
-      await scanTimes(c, 'A/X2', 2);
-
-      c.setPicked(0, 3);
-      expect(state().pickedBatches(0), {
-        'MGS9099': {'X1': 2, 'X2': 1},
-      });
-      // Raised again, the extra goes on the last scanned batch.
-      c.setPicked(0, 6);
-      expect(state().pickedOf(0), 6);
-      expect(state().pickedBatches(0), {
-        'MGS9099': {'X1': 2, 'X2': 4},
       });
     });
 
@@ -836,62 +977,31 @@ void main() {
       expect(state().stepOf(1), 1);
     });
 
-    test('a batch-managed line needs its first batch scanned before the keypad', () async {
+    test('a batch-managed line is scanned, not typed; other lines take a typed row', () async {
       final c = await open();
       await c.handleScan('MGS9099');
 
-      expect(c.needsBatchScan(0), isTrue);
-      expect(c.maxEntered(0), 0);
-      c.setPicked(0, 5);
-      expect(state().pickedOf(0), 0);
-      // Not batch-managed: typed freely.
-      expect(c.needsBatchScan(1), isFalse);
-      expect(c.maxEntered(1), 10);
+      expect(c.needsScan(0), isTrue);
+      c.addEntered(0, 5);
+      expect(state().picks, isEmpty);
+      c.sayScanRequired(0);
+      expect(state().notice!.code, NoticeCode.batchRequired);
+
+      expect(c.needsScan(1), isFalse);
+      c.addEntered(1, 4);
+      c.addEntered(1, 999);
+      expect([for (final p in state().picksOf(1)) p.quantity], [4, 6]);
     });
 
-    test('once a batch is scanned the keypad raises it up to the required quantity (old app)', () async {
-      final c = await open();
-      await c.handleScan('MGS9099');
-      await c.handleScan('A/X1');
-
-      expect(c.needsBatchScan(0), isFalse);
-      expect(c.maxEntered(0), state().line(0).requiredQty);
-      c.setPicked(0, 5);
-      expect(state().pickedOf(0), 5);
-      expect(state().pickedBatches(0), {
-        'MGS9099': {'X1': 5},
-      });
-      // Never past the required quantity.
-      c.setPicked(0, 999);
-      expect(state().pickedOf(0), state().line(0).requiredQty);
-      c.setPicked(0, 2);
-      expect(state().pickedBatches(0), {
-        'MGS9099': {'X1': 2},
-      });
-    });
-
-    test('lock off, no bin scanned: a typed raise waits for the bin with its batch', () async {
+    test('lock off, no bin scanned: a raised row waits for the bin with its batch', () async {
       final c = await open();
       await c.handleScan('A/X1');
-      c.setPicked(0, 4);
+      c.setPickQty(state().picks.single.id, 4);
       await c.handleScan('MGS0101B');
 
       expect(state().pickedBins(0), {'MGS0101B': 4.0});
       expect(state().pickedBatches(0), {
         'MGS0101B': {'X1': 4},
-      });
-    });
-
-    test('mid-line in a bin with no batch yet, the raise goes on the bin of the last scanned batch', () async {
-      final c = await open();
-      await c.handleScan('MGS9099');
-      await c.handleScan('A/X1');
-      await c.handleScan('MGS0202C');
-
-      c.setPicked(0, 3);
-      expect(state().pickedBins(0), {'MGS9099': 3.0});
-      expect(state().pickedBatches(0), {
-        'MGS9099': {'X1': 3},
       });
     });
   });

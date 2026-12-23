@@ -1480,6 +1480,9 @@ class AppLocalizationsDe extends AppLocalizations {
       'Alle Picklisten sind gepickt. Neue Listen erscheinen, sobald Aufträge freigegeben werden.';
 
   @override
+  String get scannedRows => 'Gescannt';
+
+  @override
   String get pickLines => 'Pickzeilen';
 
   @override

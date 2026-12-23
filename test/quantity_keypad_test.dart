@@ -13,6 +13,7 @@ Future<double?> _enter(
   double devicePixelRatio = 2.5,
   double? max,
   double step = 1,
+  double initial = 0,
 }) async {
   tester.view.physicalSize = physicalSize;
   tester.view.devicePixelRatio = devicePixelRatio;
@@ -31,6 +32,7 @@ Future<double?> _enter(
             context,
             title: 'ITEM',
             subtitle: 'Item description',
+            initial: initial,
             max: max,
             maxLabel: max == null ? null : 'Required 50',
             uom: 'Kg',
@@ -45,7 +47,7 @@ Future<double?> _enter(
   await tester.tap(find.text('open'));
   await tester.pumpAndSettle();
   for (final k in keys) {
-    await tester.tap(find.text(k).last);
+    await tester.tap(k == '⌫' ? find.byIcon(Icons.backspace_outlined) : find.text(k).last);
     await tester.pump();
   }
   final confirm = find.text('Confirm quantity');
@@ -71,6 +73,18 @@ void main() {
 
   testWidgets('a decimal quantity like 2.5 can be typed', (tester) async {
     expect(await _enter(tester, ['2', '.', '5']), 2.5);
+  });
+
+  testWidgets('⌫ takes one digit off the quantity shown, it does not clear it', (tester) async {
+    expect(await _enter(tester, ['⌫'], initial: 25), 2);
+  });
+
+  testWidgets('⌫ on a decimal takes the point off with its last digit', (tester) async {
+    expect(await _enter(tester, ['⌫'], initial: 2.5), 2);
+  });
+
+  testWidgets('a digit typed first still replaces the quantity shown', (tester) async {
+    expect(await _enter(tester, ['7'], initial: 25), 7);
   });
 
   testWidgets('decimals stop at three places', (tester) async {

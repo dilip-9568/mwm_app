@@ -15,6 +15,7 @@ import 'package:mwm_app/shared/repositories/inventory_repository.dart';
 import 'package:mwm_app/shared/repositories/providers.dart';
 import 'package:mwm_app/shared/state/settings_controller.dart';
 import 'package:mwm_app/shared/transaction/tx_session_controller.dart';
+import 'package:mwm_app/shared/validation/validators.dart';
 
 const _tin = Item(code: 'T', description: 'Tin', group: '', uom: 'Kg', gtin: '', defaultWarehouse: 'MGS');
 
@@ -104,6 +105,35 @@ void main() {
       await session().handleScan('T');
       expect(line().quantity, 2.5);
       expect(line().step, 2.5);
+    });
+
+    test('every scan is its own row, and changing one keeps the others', () async {
+      final c = session();
+      await c.handleScan('T');
+      await c.handleScan('T');
+      await c.handleScan('T');
+      List<double> qty() => [for (final l in container.read(txSessionProvider(TxKind.goodsReceipt)).lines) l.quantity];
+      expect(qty(), [2.5, 2.5, 2.5]);
+
+      final middle = container.read(txSessionProvider(TxKind.goodsReceipt)).lines[1].id;
+      c.updateQty(middle, 1);
+      expect(qty(), [2.5, 1, 2.5]);
+      c.updateQty(middle, 5);
+      expect(qty(), [2.5, 5, 2.5]);
+    });
+
+    test('rows of the same stock are checked together against what the source holds', () {
+      const bin = LocationRef('MGS', 'MGS-1');
+      TxLine row(String id, double q, {String? batch}) =>
+          TxLine(id: id, item: _tin, quantity: q, from: bin, batch: batch);
+      final lines = [row('1', 3), row('2', 3), row('3', 3, batch: 'X')];
+      const available = {'1': 5.0, '2': 5.0, '3': 5.0};
+      final s = TxSessionState(kind: TxKind.goodsIssue, lines: lines, available: available);
+
+      expect(s.roomFor(lines[0]), 2);
+      expect(s.roomFor(lines[2]), 5);
+      final issues = TxValidator.validate(s.draft, available: available);
+      expect(issues.where((i) => i.code == IssueCode.insufficientStock), hasLength(1));
     });
 
     test('a row scanned without a label quantity steps by 1', () async {

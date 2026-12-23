@@ -88,9 +88,12 @@ abstract final class TxValidator {
       issues.addAll(validateLines(d.lines));
     }
     if (d.kind.checksStock) {
-      for (final l in d.lines) {
+      // Rows of the same stock are checked together, and reported once.
+      for (final (i, l) in d.lines.indexed) {
         final avail = available[l.id];
-        if (avail != null && l.quantity > avail) {
+        if (d.lines.take(i).any(l.sameStock)) continue;
+        final total = d.lines.where(l.sameStock).fold<double>(0, (s, x) => s + x.quantity);
+        if (avail != null && total > avail + 1e-9) {
           issues.add(ValidationIssue.error(
               IssueCode.insufficientStock, {'item': l.item.code, 'available': _q(avail)}));
         }
@@ -121,7 +124,7 @@ abstract final class TxValidator {
   }
 }
 
-/// Input for one purchase order line being received.
+/// One row being received against a purchase order line.
 @immutable
 class ReceiptLineDraft {
   const ReceiptLineDraft({this.quantity = 0, this.batch, this.serials = const [], this.expiry, this.step = 1});
@@ -145,22 +148,27 @@ class ReceiptLineDraft {
 
 abstract final class DocumentValidators {
   static List<ValidationIssue> goodsReceiptPo(
-      PurchaseOrder po, Map<int, ReceiptLineDraft> receipt, Map<String, Item> items, {required bool hasBin}) {
+      PurchaseOrder po, Iterable<(int lineNum, ReceiptLineDraft)> receipt, Map<String, Item> items,
+      {required bool hasBin}) {
     final issues = <ValidationIssue>[];
-    final active = receipt.entries.where((e) => e.value.quantity > 0).toList();
+    final active = receipt.where((r) => r.$2.quantity > 0).toList();
     if (active.isEmpty) issues.add(const ValidationIssue.error(IssueCode.noLines));
     if (!hasBin) issues.add(const ValidationIssue.error(IssueCode.missingBin, {'side': 'target'}));
-    for (final e in active) {
-      final line = po.lines.firstWhere((l) => l.lineNum == e.key);
-      final item = items[line.itemCode];
-      final d = e.value;
-      if (d.quantity > line.openQty) {
+    // A PO line may be received in several rows (one per scan): its open
+    // quantity and price are checked once, over all of them.
+    for (final lineNum in {for (final (n, _) in active) n}) {
+      final line = po.lines.firstWhere((l) => l.lineNum == lineNum);
+      final total = active.where((r) => r.$1 == lineNum).fold<double>(0, (s, r) => s + r.$2.quantity);
+      if (total > line.openQty + 1e-9) {
         issues.add(ValidationIssue.error(IssueCode.exceedsOpen, {'item': line.itemCode, 'open': _q(line.openQty)}));
       }
       // A PO line without a unit price may not be received.
       if (line.unitPrice != null && line.unitPrice! <= 0) {
         issues.add(ValidationIssue.error(IssueCode.noUnitPrice, {'item': line.itemCode}));
       }
+    }
+    for (final (lineNum, d) in active) {
+      final item = items[po.lines.firstWhere((l) => l.lineNum == lineNum).itemCode];
       if (item == null) continue;
       if (item.isBatch && (d.batch == null || d.batch!.isEmpty)) {
         issues.add(ValidationIssue.error(IssueCode.batchRequired, {'item': item.code}));
@@ -214,21 +222,22 @@ abstract final class DocumentValidators {
     return issues;
   }
 
+  /// [qty] per request line; [short] holds the stock (item -> available) of
+  /// items the transfer takes more of than their bin and batch hold.
   static List<ValidationIssue> transferFromRequest(
-      TransferRequest req, Map<int, double> qty, Map<int, double> available, {required bool hasBin}) {
+      TransferRequest req, Map<int, double> qty, Map<String, double> short, {required bool hasBin}) {
     final issues = <ValidationIssue>[];
     if (qty.values.every((q) => q <= 0)) issues.add(const ValidationIssue.error(IssueCode.noLines));
     if (!hasBin) issues.add(const ValidationIssue.error(IssueCode.missingBin, {'side': 'target'}));
     for (final l in req.lines) {
       final q = qty[l.lineNum] ?? 0;
       if (q <= 0) continue;
-      if (q > l.openQty) {
+      if (q > l.openQty + 1e-9) {
         issues.add(ValidationIssue.error(IssueCode.exceedsOpen, {'item': l.itemCode, 'open': _q(l.openQty)}));
       }
-      final avail = available[l.lineNum];
-      if (avail != null && q > avail) {
-        issues.add(ValidationIssue.error(IssueCode.insufficientStock, {'item': l.itemCode, 'available': _q(avail)}));
-      }
+    }
+    for (final MapEntry(key: item, value: available) in short.entries) {
+      issues.add(ValidationIssue.error(IssueCode.insufficientStock, {'item': item, 'available': _q(available)}));
     }
     return issues;
   }
