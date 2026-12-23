@@ -188,7 +188,8 @@ class _CountingBinsPageState extends ConsumerState<CountingBinsPage> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(bin, style: context.text.titleMedium?.copyWith(fontFamily: 'monospace')),
-                                  Text(l.itemsCount(lines.length), style: context.text.bodySmall),
+                                  Text(l.itemsCountedOf(lines.where((x) => x.isCounted).length, lines.length),
+                                      style: context.text.bodySmall),
                                 ],
                               ),
                             ),

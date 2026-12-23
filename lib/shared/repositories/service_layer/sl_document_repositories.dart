@@ -1279,10 +1279,19 @@ class SlCountingRepository implements CountingRepository {
 
   @override
   Future<List<InventoryCounting>> countings() async {
-    final rows = await _d.sl.getAll('InventoryCountings', query: {
+    final heads = await _d.sl.getAll('InventoryCountings', query: {
       r'$filter': "DocumentStatus eq 'cdsOpen' or CountDate ge '${_since(30)}'",
       r'$orderby': 'DocumentEntry desc',
     });
+    // The list reply holds no lines (log of 2026-12-23: 873 B, the same
+    // document read by its key 9.7 KB), so each card showed 0/0 bins. The
+    // documents are read by key, a few per round trip.
+    const perBatch = 20;
+    final paths = [for (final h in heads) ('InventoryCountings(${_int(h['DocumentEntry'])})', null)];
+    final rows = <Json>[
+      for (var i = 0; i < paths.length; i += perBatch)
+        for (final text in await _d.sl.batchGet(paths.skip(i).take(perBatch).toList())) jsonDecode(text) as Json,
+    ];
     final md = _d.session.master;
     await _loadLines(rows);
     return [for (final r in rows) _model(r, md)]
@@ -1360,39 +1369,71 @@ class SlCountingRepository implements CountingRepository {
     );
   }
 
+  /// Whether SAP's line [l] holds the batches and serials of [c].
+  static bool _sameDetails(CountInput c, Json l, {double tolerance = 1e-6}) {
+    final batches = _countedBatches(l);
+    return batches.length == c.batches.length &&
+        c.batches.entries.every((b) => ((batches[b.key] ?? double.infinity) - b.value).abs() <= tolerance) &&
+        setEquals(c.serials.toSet(), _countedSerials(l).toSet());
+  }
+
+  /// The batches and serials of [c] for line [lineNum]. Each entry names its
+  /// line in `BaseLineNumber`, as on pick lists: sent without it, SAP
+  /// answered 204 but the count came back without them (log of 2026-12-23).
+  static Json _details(CountInput c, int lineNum, {bool always = false}) => {
+        if (always || c.batches.isNotEmpty)
+          'InventoryCountingBatchNumbers': [
+            for (final b in c.batches.entries)
+              {
+                'BatchNumber': b.key,
+                'Quantity': b.value,
+                'ExpiryDate': ?(c.expiry[b.key] == null ? null : sapDate(c.expiry[b.key]!)),
+                'BaseLineNumber': lineNum,
+              },
+          ],
+        if (always || c.serials.isNotEmpty)
+          'InventoryCountingSerialNumbers': [
+            for (final s in c.serials) {'InternalSerialNumber': s, 'Quantity': 1, 'BaseLineNumber': lineNum},
+          ],
+      };
+
+  Future<(Json, Map<int, Json>)> _storedLines(int docEntry) async {
+    final raw = await _d.sl.get('InventoryCountings($docEntry)');
+    return (raw, {for (final l in _list(raw['InventoryCountingLines'])) _int(l['LineNumber']): l});
+  }
+
   @override
   Future<void> saveBinCount(int docEntry, String binCode, List<CountInput> counts) async {
-    final raw = await _d.sl.get('InventoryCountings($docEntry)');
-    final stored = {for (final l in _list(raw['InventoryCountingLines'])) _int(l['LineNumber']): l};
-    final inBin = counts.map((c) => stored[c.lineNum]).nonNulls.firstOrNull ?? stored.values.firstOrNull;
-    final whs = '${inBin?['WarehouseCode'] ?? ''}';
-    final abs = await _d.session.master.binAbs(whs, binCode);
+    final (raw, stored) = await _storedLines(docEntry);
+    final md = _d.session.master;
+    // With only items the document does not list, the bin tells the warehouse.
+    final whs = '${counts.map((c) => stored[c.lineNum]).nonNulls.firstOrNull?['WarehouseCode'] ?? //
+        md.warehouses[binCode]?.code ?? (await md.bin(binCode))?.bin.warehouseCode ?? ''}';
+    final abs = await md.binAbs(whs, binCode);
 
-    bool sameDetails(CountInput c, Json l) =>
-        mapEquals(c.batches, _countedBatches(l)) && setEquals(c.serials.toSet(), _countedSerials(l).toSet());
-    Json details(CountInput c, {bool always = false}) => {
-          if (always || c.batches.isNotEmpty)
-            'InventoryCountingBatchNumbers': [
-              for (final b in c.batches.entries)
-                {
-                  'BatchNumber': b.key,
-                  'Quantity': b.value,
-                  'ExpiryDate': ?(c.expiry[b.key] == null ? null : sapDate(c.expiry[b.key]!)),
-                },
-            ],
-          if (always || c.serials.isNotEmpty)
-            'InventoryCountingSerialNumbers': [
-              for (final s in c.serials) {'InternalSerialNumber': s, 'Quantity': 1},
-            ],
-        };
-    Json count(CountInput c) =>
-        {'LineNumber': ?c.lineNum, 'CountedQuantity': c.quantity, 'Counted': 'tYES'};
-    final added = [
-      for (final c in counts)
-        if (c.lineNum == null)
-          {'ItemCode': c.itemCode, 'WarehouseCode': whs, 'BinEntry': ?abs, ...count(c), ...details(c)},
-    ];
+    Json count(CountInput c) => {'CountedQuantity': c.quantity ?? 0, 'Counted': c.quantity == null ? 'tNO' : 'tYES'};
     final known = {for (final c in counts) ?c.lineNum: c};
+
+    /// The line of [lines] for an item the document did not list.
+    int? lineFor(CountInput c, Map<int, Json> lines) => lines.entries
+        .where((e) =>
+            !known.containsKey(e.key) &&
+            e.value['ItemCode'] == c.itemCode &&
+            e.value['WarehouseCode'] == whs &&
+            _int(e.value['BinEntry']) == (abs ?? 0))
+        .firstOrNull
+        ?.key;
+
+    // A save that failed half-way may have added the line already: use it,
+    // so that saving again does not add a second one.
+    final fresh = <CountInput>[];
+    for (final c in counts.where((c) => c.lineNum == null)) {
+      final n = lineFor(c, stored);
+      n == null ? fresh.add(c) : known[n] = c;
+    }
+    final added = [
+      for (final c in fresh) {'ItemCode': c.itemCode, 'WarehouseCode': whs, 'BinEntry': ?abs, ...count(c)},
+    ];
 
     // A line whose batches or serials SAP already holds is counted again with
     // others: a plain PATCH would add the new ones to the old. Only then the
@@ -1401,56 +1442,92 @@ class SlCountingRepository implements CountingRepository {
       final l = stored[e.key];
       return l != null &&
           (_countedBatches(l).isNotEmpty || _countedSerials(l).isNotEmpty) &&
-          !sameDetails(e.value, l);
+          !_sameDetails(e.value, l);
     });
-    if (!recount) {
-      await _d.sl.patch('InventoryCountings($docEntry)', {
-        'InventoryCountingLines': [
-          for (final MapEntry(key: n, value: c) in known.entries)
-            {...count(c), if (stored[n] == null || !sameDetails(c, stored[n]!)) ...details(c)},
-          ...added,
-        ],
-      });
-      return;
-    }
     // The other lines go as they are.
     Json kept(Json l) => {
           'LineNumber': l['LineNumber'],
           if (l['Counted'] == 'tYES') ...{'CountedQuantity': l['CountedQuantity'], 'Counted': 'tYES'},
           for (final key in ['InventoryCountingBatchNumbers', 'InventoryCountingSerialNumbers'])
             key: [
-              for (final d in _list(l[key])) {for (final e in d.entries) e.key: ?e.value},
+              for (final d in _list(l[key]))
+                {'BaseLineNumber': l['LineNumber'], for (final e in d.entries) e.key: ?e.value},
             ],
         };
     await _d.sl.patch(
       'InventoryCountings($docEntry)',
       {
         'InventoryCountingLines': [
-          for (final MapEntry(key: n, value: l) in stored.entries)
-            if (known[n] case final c?) {...count(c), ...details(c, always: true)} else kept(l),
+          if (recount)
+            for (final MapEntry(key: n, value: l) in stored.entries)
+              if (known[n] case final c?)
+                {'LineNumber': n, ...count(c), ..._details(c, n, always: true)}
+              else
+                kept(l)
+          else
+            for (final MapEntry(key: n, value: c) in known.entries)
+              {
+                'LineNumber': n,
+                ...count(c),
+                if (stored[n] == null || !_sameDetails(c, stored[n]!)) ..._details(c, n),
+              },
           ...added,
         ],
       },
-      replaceCollections: true,
+      replaceCollections: recount,
     );
-    // Replacing is all or nothing: read back that SAP holds what was counted.
-    final after = {
-      for (final l in _list((await _d.sl.get('InventoryCountings($docEntry)'))['InventoryCountingLines']))
-        _int(l['LineNumber']): l,
-    };
-    bool asSent(int n, Json was) {
-      final now = after[n];
-      if (now == null) return false;
-      final c = known[n];
-      return c != null
-          ? _num(now['CountedQuantity']) == c.quantity && sameDetails(c, now)
-          : _num(now['CountedQuantity']) == _num(was['CountedQuantity']) &&
-              mapEquals(_countedBatches(now), _countedBatches(was));
+
+    // SAP numbers a new line itself, so its batches and serials, which name
+    // that number, follow once it is known.
+    var (_, after) = await _storedLines(docEntry);
+    final unplaced = <CountInput>[];
+    final toComplete = <int, CountInput>{};
+    for (final c in fresh) {
+      final n = lineFor(c, after);
+      if (n == null) {
+        unplaced.add(c);
+        continue;
+      }
+      known[n] = c;
+      if (c.batches.isNotEmpty || c.serials.isNotEmpty) toComplete[n] = c;
+    }
+    if (toComplete.isNotEmpty) {
+      await _d.sl.patch('InventoryCountings($docEntry)', {
+        'InventoryCountingLines': [
+          for (final MapEntry(key: n, value: c) in toComplete.entries) {'LineNumber': n, ...count(c), ..._details(c, n)},
+        ],
+      });
+      (_, after) = await _storedLines(docEntry);
     }
 
-    final wrong = {for (final e in stored.entries) if (!asSent(e.key, e.value)) '${e.value['ItemCode']}'};
+    // SAP may answer 204 and still drop batches or serials, so every save is
+    // read back. The tolerance allows for SAP rounding quantities.
+    const tolerance = 0.01;
+    bool near(Object? a, double b) => (_num(a) - b).abs() <= tolerance;
+    bool asSent(int n, CountInput c) {
+      final now = after[n];
+      if (now == null || (now['Counted'] == 'tYES') != (c.quantity != null)) return false;
+      return near(now['CountedQuantity'], c.quantity ?? 0) && _sameDetails(c, now, tolerance: tolerance);
+    }
+
+    // Replacing the collections sent the other lines too.
+    bool asBefore(int n, Json was) {
+      final now = after[n];
+      return now != null &&
+          near(now['CountedQuantity'], _num(was['CountedQuantity'])) &&
+          mapEquals(_countedBatches(now), _countedBatches(was)) &&
+          setEquals(_countedSerials(now).toSet(), _countedSerials(was).toSet());
+    }
+
+    final wrong = {
+      for (final e in known.entries) if (!asSent(e.key, e.value)) e.value.itemCode,
+      for (final c in unplaced) c.itemCode,
+      if (recount)
+        for (final e in stored.entries)
+          if (!known.containsKey(e.key) && !asBefore(e.key, e.value)) '${e.value['ItemCode']}',
+    };
     if (wrong.isNotEmpty) {
-      throw SapException('SAP did not store the new count of ${wrong.join(', ')} as sent. '
+      throw SapException('SAP did not store the new count of ${wrong.join(', ')} as sent (quantity, batches or serials). '
           'Check inventory counting ${_int(raw['DocumentNumber'])} in SAP before posting it.');
     }
   }

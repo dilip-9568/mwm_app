@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mwm_app/shared/models/documents.dart';
 import 'package:mwm_app/shared/models/location.dart';
 import 'package:mwm_app/shared/repositories/document_repositories.dart';
 import 'package:mwm_app/shared/repositories/service_layer/local_activity_repository.dart';
@@ -16,18 +17,20 @@ typedef _Json = Map<String, dynamic>;
 /// Bins of the fake company: MGS1–MGS3 in MGS, FGS1–FGS2 in FGS.
 const _bins = {'MGS1': 11, 'MGS2': 12, 'MGS3': 13, 'FGS1': 21, 'FGS2': 22};
 
-/// Items: K is batch-managed, P is not.
+/// Items: K is batch-managed, S serial-managed, P neither.
 _Json _item(String code) => {
       'ItemCode': code,
       'ItemName': code,
       'ManageBatchNumbers': code == 'K' ? 'tYES' : 'tNO',
-      'ManageSerialNumbers': 'tNO',
+      'ManageSerialNumbers': code == 'S' ? 'tYES' : 'tNO',
       'InventoryItem': 'tYES',
       'Valid': 'tYES',
     };
 
 /// A fake Service Layer holding [docs] (path -> document). Records what is
-/// written; a PATCH of a counting is stored as SAP is expected to store it.
+/// written; a PATCH of a counting is stored as SAP is expected to store it:
+/// batches and serials that do not name their line are dropped without an
+/// error, as the device log of 2026-12-23 suggests.
 class _FakeSl {
   _FakeSl(this.docs);
   final Map<String, _Json> docs;
@@ -35,6 +38,15 @@ class _FakeSl {
 
   /// Whether a PATCH is lost on the way, for the read-back check.
   bool ignorePatch = false;
+
+  /// Whether SAP answers 204 but keeps no batches or serials.
+  bool dropDetails = false;
+
+  /// Whether SAP rounds quantities to two decimals.
+  bool rounds = false;
+
+  /// `$batch` requests answered.
+  int batches = 0;
   late final HttpServer _server;
 
   Future<SlSession> open() async {
@@ -69,9 +81,22 @@ class _FakeSl {
         ],
       };
     } else if (path == 'Items') {
-      reply = {'value': [for (final c in ['K', 'P']) if (filter.contains("'$c'")) _item(c)]};
+      reply = {'value': [for (final c in ['K', 'P', 'S']) if (filter.contains("'$c'")) _item(c)]};
     } else if (path.startsWith("Items('")) {
       reply = _item(path.substring(7, 8));
+    } else if (path == 'InventoryCountings') {
+      // As SAP: a list of countings comes without their lines.
+      reply = {'value': [for (final d in docs.values) {...d}..remove('InventoryCountingLines')]};
+    } else if (path == r'$batch') {
+      batches++;
+      req.response.statusCode = 202;
+      req.response.headers.set(HttpHeaders.contentTypeHeader, 'multipart/mixed;boundary=b');
+      for (final m in RegExp(r'GET \S*?(InventoryCountings\(\d+\))').allMatches(body)) {
+        req.response.write('--b\r\nContent-Type: application/http\r\nContent-Transfer-Encoding: binary\r\n\r\n'
+            'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n${jsonEncode(docs[m[1]])}\r\n');
+      }
+      req.response.write('--b--\r\n');
+      return req.response.close().then((_) {});
     } else if (docs[path] case final doc? when req.method == 'GET') {
       reply = doc;
     } else if (req.method == 'PATCH') {
@@ -90,11 +115,24 @@ class _FakeSl {
     await req.response.close();
   }
 
-  static void _store(_Json doc, _Json patch, bool replace) {
+  num _qty(Object? q) => rounds ? num.parse((q! as num).toStringAsFixed(2)) : q! as num;
+
+  void _store(_Json doc, _Json patch, bool replace) {
     final lines = (doc['InventoryCountingLines'] as List).cast<_Json>();
     for (final l in (patch['InventoryCountingLines'] as List).cast<_Json>()) {
       final at = lines.where((x) => x['LineNumber'] == l['LineNumber']).firstOrNull;
-      at == null ? lines.add({...l, 'LineNumber': lines.length + 1}) : at.addAll(l);
+      final n = at?['LineNumber'] ?? lines.length + 1;
+      final stored = {
+        ...l,
+        if (l['CountedQuantity'] case final num q) 'CountedQuantity': _qty(q),
+        'LineNumber': n,
+        for (final key in ['InventoryCountingBatchNumbers', 'InventoryCountingSerialNumbers'])
+          if (l[key] case final List<dynamic> d) key: [
+              for (final x in d)
+                if (!dropDetails && x['BaseLineNumber'] == n) {...x as _Json, 'Quantity': _qty(x['Quantity'])},
+            ],
+      };
+      at == null ? lines.add(stored) : at.addAll(stored);
     }
   }
 }
@@ -253,7 +291,7 @@ void main() {
   });
 
   group('Inventory Count', () {
-    _Json line(int n, String item, {double? counted, Map<String, double> batches = const {}, String bin = 'MGS1'}) => {
+    _Json line(int n, String item, {double? counted, Map<String, double> batches = const {}, List<String> serials = const [], String bin = 'MGS1'}) => {
           'LineNumber': n,
           'ItemCode': item,
           'WarehouseCode': 'MGS',
@@ -264,7 +302,7 @@ void main() {
           'InventoryCountingBatchNumbers': [
             for (final b in batches.entries) {'BatchNumber': b.key, 'Quantity': b.value, 'Notes': null},
           ],
-          'InventoryCountingSerialNumbers': <Object>[],
+          'InventoryCountingSerialNumbers': [for (final s in serials) {'InternalSerialNumber': s, 'Quantity': 1}],
         };
 
     Future<(_FakeSl, SlCountingRepository)> open(List<_Json> lines) async {
@@ -284,16 +322,17 @@ void main() {
         const CountInput(itemCode: 'K', quantity: 1, batches: {'X9': 1}),
       ]);
 
-      final sent = sl.written.single;
-      expect(sent.replace, isFalse);
+      // The new line gets its batches once SAP has numbered it.
+      final [sent, details] = sl.written;
+      expect((sent.replace, details.replace), (false, false));
       expect(sent.body['InventoryCountingLines'], [
         {
           'LineNumber': 1,
           'CountedQuantity': 5,
           'Counted': 'tYES',
           'InventoryCountingBatchNumbers': [
-            {'BatchNumber': 'X1', 'Quantity': 2},
-            {'BatchNumber': 'X2', 'Quantity': 3, 'ExpiryDate': '2027-05-01'},
+            {'BatchNumber': 'X1', 'Quantity': 2, 'BaseLineNumber': 1},
+            {'BatchNumber': 'X2', 'Quantity': 3, 'ExpiryDate': '2027-05-01', 'BaseLineNumber': 1},
           ],
         },
         {'LineNumber': 2, 'CountedQuantity': 0, 'Counted': 'tYES'},
@@ -303,12 +342,119 @@ void main() {
           'BinEntry': 11,
           'CountedQuantity': 1,
           'Counted': 'tYES',
+        },
+      ]);
+      expect(details.body['InventoryCountingLines'], [
+        {
+          'LineNumber': 3,
+          'CountedQuantity': 1,
+          'Counted': 'tYES',
           'InventoryCountingBatchNumbers': [
-            {'BatchNumber': 'X9', 'Quantity': 1},
+            {'BatchNumber': 'X9', 'Quantity': 1, 'BaseLineNumber': 3},
           ],
         },
       ]);
-      expect((await repo.counting(3)).lines.first.batches, {'X1': 2, 'X2': 3});
+      final lines = (await repo.counting(3)).lines;
+      expect([lines.first.batches, lines.last.batches], [{'X1': 2, 'X2': 3}, {'X9': 1}]);
+    });
+
+    test('serials name their line and are read back', () async {
+      final (sl, repo) = await open([line(1, 'P'), line(2, 'S')]);
+      await repo.saveBinCount(3, 'MGS1', const [
+        CountInput(lineNum: 1, itemCode: 'P', quantity: 1),
+        CountInput(lineNum: 2, itemCode: 'S', quantity: 2, serials: ['A1', 'A2']),
+      ]);
+      expect((sl.written.single.body['InventoryCountingLines'] as List).last['InventoryCountingSerialNumbers'], [
+        {'InternalSerialNumber': 'A1', 'Quantity': 1, 'BaseLineNumber': 2},
+        {'InternalSerialNumber': 'A2', 'Quantity': 1, 'BaseLineNumber': 2},
+      ]);
+      expect((await repo.counting(3)).lines.last.serials, ['A1', 'A2']);
+    });
+
+    test('batches or serials SAP drops with a 204 are reported; saving again completes the count', () async {
+      final (sl, repo) = await open([line(1, 'K'), line(2, 'S')]);
+      const counts = [
+        CountInput(lineNum: 1, itemCode: 'K', quantity: 5, batches: {'X1': 5}),
+        CountInput(lineNum: 2, itemCode: 'S', quantity: 1, serials: ['A1']),
+        CountInput(itemCode: 'P', quantity: 4),
+      ];
+      sl.dropDetails = true;
+      await expectLater(
+        repo.saveBinCount(3, 'MGS1', counts),
+        throwsA(isA<SapException>().having((e) => e.message, 'message', contains('did not store the new count of K, S as sent'))),
+      );
+      sl.dropDetails = false;
+      await repo.saveBinCount(3, 'MGS1', counts);
+      final lines = (await repo.counting(3)).lines;
+      // P, not listed, has one line although it was saved twice.
+      expect([for (final l in lines) (l.itemCode, l.countedQty)], [('K', 5), ('S', 1), ('P', 4)]);
+      expect([lines[0].batches, lines[1].serials], [{'X1': 5}, ['A1']]);
+    });
+
+    test('the list shows the same counted bins as the opened document', () async {
+      final sl = _FakeSl({
+        for (var n = 1; n <= 21; n++)
+          'InventoryCountings($n)': {
+            'DocumentEntry': n,
+            'DocumentNumber': n,
+            'DocumentStatus': 'cdsOpen',
+            'InventoryCountingLines': [line(1, 'K', counted: 1), if (n == 2) line(2, 'P', bin: 'MGS2')],
+          },
+      });
+      final session = await sl.open();
+      final repo = SlCountingRepository(session, await _activity(), SlInventoryRepository(session));
+      final list = await repo.countings();
+      expect([for (final c in list) c.docNum], [for (var n = 21; n >= 1; n--) n]);
+      (int, int, int, String) card(InventoryCounting c) =>
+          (c.countedBins.length, c.bins.length, c.lines.length, c.warehouseCode);
+      expect(card(list.last), (1, 1, 1, 'MGS'));
+      expect(card(list[19]), (1, 2, 2, 'MGS'));
+      expect(card(list[19]), card(await repo.counting(2)));
+      // 21 documents in two round trips.
+      expect(sl.batches, 2);
+    });
+
+    test('a line not sent stays not counted; a count taken back loses its batches', () async {
+      final (sl, repo) = await open([line(1, 'K', counted: 5, batches: {'X1': 5}), line(2, 'P', counted: 0), line(3, 'S')]);
+      await repo.saveBinCount(3, 'MGS1', const [
+        CountInput(lineNum: 1, itemCode: 'K', quantity: null),
+        CountInput(lineNum: 2, itemCode: 'P', quantity: null),
+      ]);
+      final sent = (sl.written.single.body['InventoryCountingLines'] as List).cast<_Json>();
+      expect([for (final l in sent) (l['LineNumber'], l['Counted'], l['CountedQuantity'])],
+          [(1, 'tNO', 0), (2, 'tNO', 0), (3, null, null)]);
+      final after = await repo.counting(3);
+      expect([for (final l in after.lines) l.countedQty], [null, null, null]);
+      expect(after.lines.first.batches, isEmpty);
+    });
+
+    test('with only an item not listed, the bin tells the warehouse', () async {
+      final (sl, repo) = await open([
+        {...line(1, 'P', bin: 'FGS1'), 'WarehouseCode': 'FGS'},
+        line(2, 'P'),
+      ]);
+      await repo.saveBinCount(3, 'MGS1', const [CountInput(itemCode: 'K', quantity: 1, batches: {'X1': 1})]);
+      final added = (sl.written.first.body['InventoryCountingLines'] as List).single;
+      expect((added['WarehouseCode'], added['BinEntry']), ('MGS', 11));
+      expect((await repo.counting(3)).countedBins, isEmpty);
+    });
+
+    test('a count SAP holds without its batch gets it when scanned again', () async {
+      final (sl, repo) = await open([line(1, 'K', counted: 290)]);
+      await repo.saveBinCount(3, 'MGS1', const [
+        CountInput(lineNum: 1, itemCode: 'K', quantity: 290, batches: {'X1': 290}),
+      ]);
+      expect(sl.written.single.replace, isFalse);
+      expect((await repo.counting(3)).lines.single.batches, {'X1': 290});
+    });
+
+    test('a quantity SAP rounds is not reported as lost', () async {
+      final (sl, repo) = await open([line(1, 'K')]);
+      sl.rounds = true;
+      await repo.saveBinCount(3, 'MGS1', const [
+        CountInput(lineNum: 1, itemCode: 'K', quantity: 1.234, batches: {'X1': 1.234}),
+      ]);
+      expect((await repo.counting(3)).lines.single.batches, {'X1': 1.23});
     });
 
     test('saved again unchanged, the batches SAP holds are not sent a second time', () async {
@@ -339,7 +485,7 @@ void main() {
           'CountedQuantity': 3,
           'Counted': 'tYES',
           'InventoryCountingBatchNumbers': [
-            {'BatchNumber': 'X2', 'Quantity': 3},
+            {'BatchNumber': 'X2', 'Quantity': 3, 'BaseLineNumber': 1},
           ],
           'InventoryCountingSerialNumbers': <Object>[],
         },
@@ -348,7 +494,7 @@ void main() {
           'CountedQuantity': 4,
           'Counted': 'tYES',
           'InventoryCountingBatchNumbers': [
-            {'BatchNumber': 'X7', 'Quantity': 4},
+            {'BaseLineNumber': 2, 'BatchNumber': 'X7', 'Quantity': 4},
           ],
           'InventoryCountingSerialNumbers': <Object>[],
         },

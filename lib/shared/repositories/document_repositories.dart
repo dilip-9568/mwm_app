@@ -130,7 +130,9 @@ class CountInput {
   /// the document does not list, which gets a line of its own.
   final int? lineNum;
   final String itemCode;
-  final double quantity;
+
+  /// Null takes an earlier count back: the line is not counted again.
+  final double? quantity;
 
   /// Counted quantity per batch, and the expiry read from its label.
   final Map<String, double> batches;

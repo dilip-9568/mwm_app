@@ -1,11 +1,15 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/theme/tokens.dart';
+import '../../../core/scanner/scan_feedback.dart';
 import '../../../core/utilities/context_ext.dart';
 import '../../../core/utilities/formatters.dart';
+import '../../../core/utilities/labels.dart';
 import '../../../core/utilities/sap_trace.dart';
 import '../../../core/widgets/feedback.dart';
 import '../../../core/widgets/item_line_tile.dart';
@@ -22,6 +26,7 @@ import '../../../core/widgets/workflow_scaffold.dart';
 import '../../../shared/models/documents.dart';
 import '../../../shared/models/item.dart';
 import '../../../shared/models/location.dart';
+import '../../../shared/repositories/service_layer/service_layer_client.dart';
 import '../application/stock_take_controller.dart';
 import 'counting_bins_page.dart';
 
@@ -56,6 +61,18 @@ class _BinCountPageState extends ConsumerState<BinCountPage> {
     if (s.rowsOf(line.lineNum).isNotEmpty) return;
     if (_ctrl.needsScan(line.itemCode)) {
       _ctrl.sayScanRequired(line.itemCode);
+      // Its batches or serials are scanned; only "none here" has no label.
+      if (s.countedOf(line.lineNum) == null) {
+        final l = context.l10n;
+        final none = await showConfirmDialog(
+          context,
+          title: l.countZeroTitle,
+          message: l.countZeroMessage(line.itemCode, s.bin),
+          confirmLabel: l.countZeroConfirm,
+          tone: Tone.warning,
+        );
+        if (none) _ctrl.addEntered(line.lineNum, 0);
+      }
       _scanKey.currentState?.focus();
       return;
     }
@@ -116,11 +133,38 @@ class _BinCountPageState extends ConsumerState<BinCountPage> {
     );
     if (!ok || !mounted) return;
     setState(() => _saving = true);
-    await SapTrace.action('save bin count ${s.bin}', _ctrl.save, posting: true);
+    try {
+      await SapTrace.action('save bin count ${s.bin}', _ctrl.save, posting: true);
+    } catch (e) {
+      // The count stays on the screen, so it can be saved again.
+      if (!mounted) return;
+      unawaited(ref.read(scanFeedbackProvider).signal(FeedbackSignal.failed));
+      setState(() => _saving = false);
+      await _showSaveError(e);
+      return;
+    }
     if (!mounted) return;
     HapticFeedback.mediumImpact();
     showToast(context, l.binSaved(s.bin), tone: Tone.success);
     context.pop();
+  }
+
+  Future<void> _showSaveError(Object e) {
+    final l = context.l10n;
+    final denied = e is SapException && e.notPermitted;
+    return showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        icon: Icon(denied ? Icons.lock_outline_rounded : Icons.error_rounded, color: context.palette.danger),
+        title: Text(denied ? l.noPermissionTitle : l.countNotSavedTitle),
+        content: SelectableText(switch (e) {
+          _ when denied => l.noPermissionToPost(SapObject.inventoryCounting.label(l)),
+          SapException(:final message) => message,
+          _ => l.postingFailed,
+        }),
+        actions: [FilledButton(onPressed: () => Navigator.pop(context), child: Text(l.ok))],
+      ),
+    );
   }
 
   @override
@@ -138,7 +182,8 @@ class _BinCountPageState extends ConsumerState<BinCountPage> {
       FnKey(LogicalKeyboardKey.f1, 'F1', s?.blind ?? false ? l.showExpected : l.blindCount, Icons.visibility_rounded,
           s == null ? null : _ctrl.toggleBlind),
       FnKey(LogicalKeyboardKey.f2, 'F2', l.fnScan, Icons.sensors_rounded, () => _scanKey.currentState?.scan()),
-      FnKey(LogicalKeyboardKey.f3, 'F3', l.fnSave, Icons.save_rounded, s == null || _saving ? null : () => _save(s)),
+      FnKey(LogicalKeyboardKey.f3, 'F3', l.fnSave, Icons.save_rounded,
+          s == null || _saving || !s.canSave ? null : () => _save(s)),
     ];
 
     return FunctionKeyScope(
@@ -233,7 +278,7 @@ class _BinCountPageState extends ConsumerState<BinCountPage> {
                 detail: s.bin,
                 saveTooltip: l.saveCount,
                 saving: _saving,
-                onSave: () => _save(s),
+                onSave: s.canSave ? () => _save(s) : null,
                 onRemoveAll: s.countedLines == 0 ? null : _removeAll,
                 onRemoveSelected: s.row(s.selectedRow) != null || (s.selected != null && s.countedOf(s.selected!) != null)
                     ? () => _removeSelected(s)
@@ -310,8 +355,10 @@ class _CountRowTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    // Only a count saved by an earlier app version has no batch.
+    // A scan always names its batch or serial; only a count SAP holds
+    // without them has none.
     final missingBatch = (item?.isBatch ?? false) && row.batch == null;
+    final missingSerial = (item?.isSerial ?? false) && row.serial == null;
     return SwipeToRemove(
       id: 'row-${row.id}',
       onRemove: onRemove,
@@ -319,13 +366,14 @@ class _CountRowTile extends StatelessWidget {
         code: row.itemCode,
         description: item?.description ?? '',
         selected: selected,
-        statusColor: missingBatch ? p.danger : p.success,
+        statusColor: missingBatch || missingSerial ? p.danger : p.success,
         onTap: onTap,
         onLongPress: onTap,
         chips: [
           if (row.batch != null) LineChip(icon: Icons.layers_rounded, text: row.batch!),
           if (missingBatch) LineChip(icon: Icons.layers_rounded, text: context.l10n.batchMissing, tone: Tone.danger),
           if (row.serial != null) LineChip(icon: Icons.tag_rounded, text: row.serial!),
+          if (missingSerial) LineChip(icon: Icons.tag_rounded, text: context.l10n.serialMissing, tone: Tone.danger),
           if (row.expiry != null) LineChip(icon: Icons.event_rounded, text: Fmt.shortDate(row.expiry!)),
         ],
         trailing: RowQuantity(

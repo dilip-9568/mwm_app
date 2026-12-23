@@ -1682,14 +1682,25 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
+  String get countZeroTitle => 'Artikel nicht vorhanden?';
+
+  @override
+  String countZeroMessage(String item, String bin) {
+    return '$item auf $bin mit 0 zählen? Wenn der Artikel auf dem Platz liegt, abbrechen und sein Etikett scannen.';
+  }
+
+  @override
+  String get countZeroConfirm => 'Mit 0 zählen';
+
+  @override
   String saveCountUncounted(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count Artikel sind nicht gezählt und werden mit 0 gespeichert.',
-      one: '1 Artikel ist nicht gezählt und wird mit 0 gespeichert.',
+      other: '$count Artikel sind noch nicht gezählt und bleiben offen.',
+      one: '1 Artikel ist noch nicht gezählt und bleibt offen.',
     );
-    return '$_temp0';
+    return '$_temp0 Nur gezählte Artikel werden gespeichert.';
   }
 
   @override
@@ -2042,6 +2053,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String sapLoginFailed(String message) {
     return 'SAP Business One hat die Anmeldung abgelehnt: $message';
   }
+
+  @override
+  String get countNotSavedTitle => 'Zählung nicht richtig gespeichert';
 
   @override
   String get postingRejectedTitle =>

@@ -1644,8 +1644,19 @@ class AppLocalizationsHu extends AppLocalizations {
   }
 
   @override
+  String get countZeroTitle => 'Nincs itt ez a cikk?';
+
+  @override
+  String countZeroMessage(String item, String bin) {
+    return 'A(z) $item számlálása 0 legyen itt: $bin? Ha a cikk a tárhelyen van, lépjen vissza, és olvassa be a címkéjét.';
+  }
+
+  @override
+  String get countZeroConfirm => 'Számlálás 0-val';
+
+  @override
   String saveCountUncounted(int count) {
-    return '$count cikk nincs megszámolva, ezek 0-val mentődnek.';
+    return '$count cikk még nincs megszámolva, ezek nyitva maradnak. Csak a megszámolt cikkek mentődnek.';
   }
 
   @override
@@ -1982,6 +1993,10 @@ class AppLocalizationsHu extends AppLocalizations {
   String sapLoginFailed(String message) {
     return 'Az SAP Business One elutasította a bejelentkezést: $message';
   }
+
+  @override
+  String get countNotSavedTitle =>
+      'A számlálás mentése nem sikerült megfelelően';
 
   @override
   String get postingRejectedTitle =>

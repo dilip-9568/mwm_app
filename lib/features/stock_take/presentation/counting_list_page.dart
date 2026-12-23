@@ -16,7 +16,7 @@ import '../../../shared/models/documents.dart';
 import '../../../shared/state/data_providers.dart';
 import '../application/stock_take_controller.dart';
 
-enum _Filter { active, completed, all }
+enum _Filter { all, active, completed }
 
 /// Inventory counting documents (OINC).
 class CountingListPage extends ConsumerStatefulWidget {
@@ -27,7 +27,7 @@ class CountingListPage extends ConsumerStatefulWidget {
 }
 
 class _CountingListPageState extends ConsumerState<CountingListPage> {
-  _Filter _filter = _Filter.active;
+  _Filter _filter = _Filter.all;
 
   @override
   Widget build(BuildContext context) {

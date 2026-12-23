@@ -1676,14 +1676,25 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get countZeroTitle => 'None of this item here?';
+
+  @override
+  String countZeroMessage(String item, String bin) {
+    return 'Count $item in $bin as 0? If it is in the bin, cancel and scan its label.';
+  }
+
+  @override
+  String get countZeroConfirm => 'Count as 0';
+
+  @override
   String saveCountUncounted(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count items are not counted and will be saved as 0.',
-      one: '1 item is not counted and will be saved as 0.',
+      other: '$count items are not counted yet and stay open.',
+      one: '1 item is not counted yet and stays open.',
     );
-    return '$_temp0';
+    return '$_temp0 Only counted items are saved.';
   }
 
   @override
@@ -2036,6 +2047,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String sapLoginFailed(String message) {
     return 'SAP Business One refused the sign-in: $message';
   }
+
+  @override
+  String get countNotSavedTitle => 'Count not saved correctly';
 
   @override
   String get postingRejectedTitle => 'SAP Business One rejected the posting';

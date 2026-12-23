@@ -2830,10 +2830,28 @@ abstract class AppLocalizations {
   /// **'All items in {bin} are counted.'**
   String saveCountMessage(String bin);
 
+  /// No description provided for @countZeroTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'None of this item here?'**
+  String get countZeroTitle;
+
+  /// No description provided for @countZeroMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Count {item} in {bin} as 0? If it is in the bin, cancel and scan its label.'**
+  String countZeroMessage(String item, String bin);
+
+  /// No description provided for @countZeroConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Count as 0'**
+  String get countZeroConfirm;
+
   /// No description provided for @saveCountUncounted.
   ///
   /// In en, this message translates to:
-  /// **'{count, plural, =1{1 item is not counted and will be saved as 0.} other{{count} items are not counted and will be saved as 0.}}'**
+  /// **'{count, plural, =1{1 item is not counted yet and stays open.} other{{count} items are not counted yet and stay open.}} Only counted items are saved.'**
   String saveCountUncounted(int count);
 
   /// No description provided for @binSaved.
@@ -3393,6 +3411,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'SAP Business One refused the sign-in: {message}'**
   String sapLoginFailed(String message);
+
+  /// No description provided for @countNotSavedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Count not saved correctly'**
+  String get countNotSavedTitle;
 
   /// No description provided for @postingRejectedTitle.
   ///

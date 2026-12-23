@@ -116,8 +116,8 @@ void main() {
     expect([for (final l in s().found) (l.itemCode, l.countedQty)], [('N', 3)]);
 
     await c.save();
-    // Lines never counted are saved as 0.
-    expect([for (final i in countings.saved!) (i.lineNum, i.itemCode, i.quantity)], [(1, 'K', 0), (2, 'P', 0), (null, 'N', 3)]);
+    // Lines never counted are left out, not saved as 0.
+    expect([for (final i in countings.saved!) (i.lineNum, i.itemCode, i.quantity)], [(null, 'N', 3)]);
     expect(countings.saved!.last.batches, {'B1': 1, 'B2': 2});
 
     for (final r in s().rows) {
@@ -138,6 +138,33 @@ void main() {
     expect((s().countedOf(2), s().rows.length), (0, 0));
     await c.handleScan('P');
     expect(s().countedOf(2), 1);
+  });
+
+  test('only counted lines are saved, a counted 0 included', () async {
+    await open();
+    expect(s().canSave, isFalse);
+    await c.handleScan('K/X1');
+    await c.save();
+    expect([for (final i in countings.saved!) (i.lineNum, i.quantity)], [(1, 1)]);
+    expect((s().countedLines, s().totalLines), (1, 2));
+
+    c.addEntered(2, 0);
+    await c.save();
+    expect([for (final i in countings.saved!) (i.lineNum, i.quantity)], [(1, 1), (2, 0)]);
+  });
+
+  test('a saved count that is removed is taken back in SAP', () async {
+    countings.lines = const [
+      CountLine(lineNum: 1, itemCode: 'K', binCode: 'MGS1', expectedQty: 5, countedQty: 2, batches: {'X1': 2}),
+      CountLine(lineNum: 2, itemCode: 'P', binCode: 'MGS1', expectedQty: 3, countedQty: 0),
+      CountLine(lineNum: 4, itemCode: 'N', binCode: 'MGS1', expectedQty: 3),
+    ];
+    await open();
+    c.clearCount(2);
+    await c.save();
+    expect([for (final i in countings.saved!) (i.lineNum, i.quantity)], [(1, 2), (2, null)]);
+    c.clearAll();
+    expect(s().canSave, isTrue);
   });
 
   test('a saved count reopens as one row per batch and goes on from there', () async {

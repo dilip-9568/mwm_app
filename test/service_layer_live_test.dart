@@ -305,6 +305,43 @@ void main() {
     expect((await counting.counting(c.docEntry)).completed, isTrue);
     posted++;
 
+    // A batch and a serial counted must still be there when read back.
+    for (final (entity, field, isSerial) in [
+      ('BatchNumberDetails', 'Batch', false),
+      ('SerialNumberDetails', 'SerialNumber', true),
+    ]) {
+      final known = ((await sl.get(entity, query: {r'$select': 'ItemCode,$field', r'$top': '1'}))['value'] as List)
+          .cast<Map<String, dynamic>>()
+          .firstOrNull;
+      if (known == null) {
+        note('no $entity: counting them left out');
+        continue;
+      }
+      final code = '${known['ItemCode']}', number = '${known[field]}';
+      final tracked = await sl.post('InventoryCountings', {
+        if (postingDate != null) 'CountDate': sapDate(postingDate),
+        'Remarks': 'MWM live test',
+        'InventoryCountingLines': [
+          {'ItemCode': code, 'WarehouseCode': a.warehouseCode, 'BinEntry': await session.master.binAbs(a.warehouseCode, a.binCode)},
+        ],
+      });
+      final entry = (tracked['DocumentEntry'] as num).toInt();
+      final first = (await counting.counting(entry)).lines.single;
+      await counting.saveBinCount(entry, a.binCode!, [
+        CountInput(
+          lineNum: first.lineNum,
+          itemCode: code,
+          quantity: 1,
+          batches: isSerial ? const {} : {number: 1},
+          serials: isSerial ? [number] : const [],
+        ),
+      ]);
+      final saved = (await counting.counting(entry)).lines.single;
+      expect(isSerial ? saved.serials : saved.batches.keys.toList(), [number]);
+      await sl.postNoContent('InventoryCountings($entry)/Close');
+      posted++;
+    }
+
     // Picking and delivery: SAP releases a pick list from a sales order,
     // the app picks it from bin B and delivers it.
     final customer = env['MWM_SL_CUSTOMER'] ??

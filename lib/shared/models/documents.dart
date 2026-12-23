@@ -454,7 +454,7 @@ class InventoryCounting {
 
   CountingStatus get status {
     if (completed) return CountingStatus.completed;
-    if (countedBins.isNotEmpty) return CountingStatus.inProgress;
+    if (lines.any((l) => l.isCounted)) return CountingStatus.inProgress;
     return CountingStatus.open;
   }
 

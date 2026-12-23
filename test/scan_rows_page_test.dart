@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mwm_app/app/theme/app_theme.dart';
@@ -25,6 +26,7 @@ import 'package:mwm_app/shared/models/stock.dart';
 import 'package:mwm_app/shared/repositories/document_repositories.dart';
 import 'package:mwm_app/shared/repositories/inventory_repository.dart';
 import 'package:mwm_app/shared/repositories/providers.dart';
+import 'package:mwm_app/shared/repositories/service_layer/service_layer_client.dart';
 import 'package:mwm_app/shared/repositories/settings_repository.dart';
 import 'package:mwm_app/shared/state/settings_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -34,6 +36,8 @@ const _items = {
   _code: Item(
       code: _code, description: 'Offset ink 2.5 kg tin', group: '', uom: 'Kg', gtin: '', management: ItemManagement.batch),
 };
+const _serialItem = Item(
+    code: 'SER', description: 'Serial item', group: '', uom: 'Each', gtin: '', management: ItemManagement.serial);
 const _customer = BusinessPartner(cardCode: 'C1', name: 'Customer', city: '');
 
 class _Inventory implements InventoryRepository {
@@ -59,7 +63,7 @@ class _Inventory implements InventoryRepository {
         StockRecord(itemCode: _code, warehouseCode: 'MGS', binCode: 'MGS0101B', quantity: 50, batch: 'BATCH-TWO'),
       ];
   @override
-  Future<Map<String, Item>> items(Iterable<String> codes) async => _items;
+  Future<Map<String, Item>> items(Iterable<String> codes) async => {..._items, 'SER': _serialItem};
   @override
   Future<List<Warehouse>> warehouses() async =>
       const [Warehouse(code: 'MGS', name: 'MGS', city: '', country: '', defaultBin: 'MGS-REC')];
@@ -130,6 +134,12 @@ class _Requests implements TransferRequestRepository {
 }
 
 class _Countings implements CountingRepository {
+  _Countings({this.lines = const [CountLine(lineNum: 1, itemCode: _code, binCode: 'MGS10802B', expectedQty: 10)]});
+  final List<CountLine> lines;
+
+  @override
+  Future<void> saveBinCount(int docEntry, String binCode, List<CountInput> counts) async =>
+      throw const SapException('SAP did not store the new count');
   @override
   Future<InventoryCounting> counting(int docEntry) async => InventoryCounting(
         docEntry: docEntry,
@@ -137,7 +147,7 @@ class _Countings implements CountingRepository {
         warehouseCode: 'MGS',
         title: 'Year end',
         countDate: DateTime(2026),
-        lines: const [CountLine(lineNum: 1, itemCode: _code, binCode: 'MGS10802B', expectedQty: 10)],
+        lines: lines,
       );
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -152,7 +162,7 @@ Future<void> _settle(WidgetTester tester) async {
 
 /// The document screens list every scan as its own card, on a small handheld.
 void main() {
-  Future<ProviderContainer> pump(WidgetTester tester, Widget page, {double height = 1280}) async {
+  Future<ProviderContainer> pump(WidgetTester tester, Widget page, {double height = 1280, _Countings? countings}) async {
     tester.view.physicalSize = Size(720, height);
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
@@ -165,7 +175,7 @@ void main() {
         pickListRepositoryProvider.overrideWithValue(_Picks()),
         purchaseOrderRepositoryProvider.overrideWithValue(_Orders()),
         transferRequestRepositoryProvider.overrideWithValue(_Requests()),
-        countingRepositoryProvider.overrideWithValue(_Countings()),
+        countingRepositoryProvider.overrideWithValue(countings ?? _Countings()),
         barcodeParserProvider.overrideWithValue(const BarcodeParser()),
       ],
       child: MaterialApp(
@@ -388,5 +398,50 @@ void main() {
     await _settle(tester);
     expect([for (final r in state().rows) (r.batch, r.quantity)], [('BATCH-ONE', 2.5), ('BATCH-TWO', 2.5)]);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Inventory Count: a failed save is shown and the count can be saved again', (tester) async {
+    final container = await pump(tester, const BinCountPage(docEntry: 5, binCode: 'MGS10802B'));
+    final provider = binCountProvider((5, 'MGS10802B'));
+    await container.read(provider.notifier).handleScan('BATCH-ONE');
+    await _settle(tester);
+    for (var i = 0; i < 2; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.f3);
+      await _settle(tester);
+      await tester.tap(find.widgetWithText(FilledButton, 'Save count'));
+      await _settle(tester);
+      expect(find.text('Count not saved correctly'), findsOneWidget);
+      expect(find.text('SAP did not store the new count'), findsOneWidget);
+      await tester.tap(find.text('OK'));
+      await _settle(tester);
+    }
+    expect(container.read(provider).requireValue.rows.single.batch, 'BATCH-ONE');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Inventory Count: a batch item that is not there is counted as 0', (tester) async {
+    final container = await pump(tester, const BinCountPage(docEntry: 5, binCode: 'MGS10802B'));
+    BinCountState state() => container.read(binCountProvider((5, 'MGS10802B'))).requireValue;
+    await tester.tap(find.text(_code));
+    await _settle(tester);
+    expect(state().countedOf(1), isNull);
+    await tester.tap(find.text('Count as 0'));
+    await _settle(tester);
+    expect((state().countedOf(1), state().canSave), (0, true));
+    // Counted already: a tap does not ask again.
+    await tester.tap(find.text(_code));
+    await _settle(tester);
+    expect(find.text('Count as 0'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Inventory Count: a saved count without its serials says so', (tester) async {
+    await pump(tester, const BinCountPage(docEntry: 5, binCode: 'MGS10802B'),
+        countings: _Countings(lines: const [
+          CountLine(lineNum: 1, itemCode: 'SER', binCode: 'MGS10802B', expectedQty: 3, countedQty: 3, serials: ['A1']),
+        ]));
+    await _settle(tester);
+    expect(find.text('Serial missing', skipOffstage: false), findsOneWidget);
+    expect(find.text('Batch missing', skipOffstage: false), findsNothing);
   });
 }

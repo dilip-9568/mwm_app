@@ -139,6 +139,9 @@ class BinCountState {
   int get countedLines => lines.where((l) => countedOf(l.lineNum) != null).length + found.length;
   int get totalLines => lines.length + found.length;
 
+  /// Something is counted, or a count SAP holds was removed.
+  bool get canSave => countedLines > 0 || lines.any((l) => l.isCounted);
+
   BinCountState copyWith({
     Map<String, Item>? items,
     List<CountRow>? rows,
@@ -367,8 +370,9 @@ class BinCountController extends AsyncNotifier<BinCountState> {
   void toggleBlind() => _emit(_s.copyWith(blind: !_s.blind));
 
   /// Saves the bin: one count per line with the quantity of each batch, and
-  /// a new line per item the document does not list. Uncounted lines are
-  /// recorded as zero.
+  /// a new line per item the document does not list. Lines not counted are
+  /// left out: saved as 0 they would read as counted, and posting would write
+  /// their stock off. One whose saved count was removed is taken back.
   Future<void> save() async {
     final s = _s;
     CountInput input(CountLine l) {
@@ -383,7 +387,7 @@ class BinCountController extends AsyncNotifier<BinCountState> {
       return CountInput(
         lineNum: l.lineNum < 0 ? null : l.lineNum,
         itemCode: l.itemCode,
-        quantity: s.countedOf(l.lineNum) ?? 0,
+        quantity: s.countedOf(l.lineNum),
         batches: batches,
         expiry: expiry,
         serials: [for (final r in s.rowsOf(l.lineNum)) ?r.serial],
@@ -392,7 +396,10 @@ class BinCountController extends AsyncNotifier<BinCountState> {
 
     await ref
         .read(countingRepositoryProvider)
-        .saveBinCount(s.counting.docEntry, s.bin, [for (final l in [...s.lines, ...s.found]) input(l)]);
+        .saveBinCount(s.counting.docEntry, s.bin, [
+      for (final l in [...s.lines, ...s.found])
+        if (s.countedOf(l.lineNum) != null || l.isCounted) input(l),
+    ]);
     ref.read(dataRevisionProvider.notifier).bump();
   }
 }
