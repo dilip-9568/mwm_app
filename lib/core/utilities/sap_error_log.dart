@@ -9,7 +9,7 @@ import 'package:path_provider/path_provider.dart';
 /// every successful write (POST/PATCH/DELETE) in `sap-success-YYYY-MM-DD.log`
 /// next to it, with the request sent and the reply.
 ///
-/// On Android the files go to the public `Download/CIT MWM` folder, so any
+/// On Android the files go to the public `Download/MWM` folder, so any
 /// file manager on the phone opens them (Android 11+ lets an app create
 /// files there without a permission). If that folder cannot be used, they go
 /// to the app's own external folder (`Android/data/<package>/files/logs`).
@@ -17,7 +17,7 @@ import 'package:path_provider/path_provider.dart';
 abstract final class SapErrorLog {
   static const keepDays = 14;
   static const _maxBody = 20000;
-  static const _androidPublicDir = '/storage/emulated/0/Download/CIT MWM';
+  static const _androidPublicDir = '/storage/emulated/0/Download/MWM';
 
   static Directory? _dir;
   static Future<void> _writes = Future.value();

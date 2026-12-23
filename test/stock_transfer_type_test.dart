@@ -69,7 +69,7 @@ void main() {
         gitWarehouse: 'GIT',
         transferLines: transferLines,
         destinations: {0: '2MGS', 1: '2MGS', 2: '2RMS'},
-        comments: 'CIT MWM · GIT',
+        comments: 'MWM · GIT',
         dates: {'DocDate': '2022-12-31'},
       )!;
 

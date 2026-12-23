@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../models/documents.dart';
@@ -17,13 +18,24 @@ import 'sl_session.dart';
 // BinAbsEntry and SerialAndBatchNumbersBaseLine (-1 = no batch/serial),
 // transfers add BinActionType, base documents use BaseType/BaseEntry/BaseLine.
 
+/// The device's name in the Android settings, or its model when it has none:
+/// what the old app sent as CIT_MWM_DEVICE (MAUI `DeviceInfo.Name`).
+Future<String> androidDeviceName() async {
+  final info = await DeviceInfoPlugin().androidInfo;
+  return deviceNameOf(name: info.name, model: info.model);
+}
+
+@visibleForTesting
+String deviceNameOf({required String name, required String model}) => name.trim().isEmpty ? model : name;
+
 /// Shared helpers for building and recording postings.
 class _Docs {
-  _Docs(this.session, this.activity, this.inventory);
+  _Docs(this.session, this.activity, this.inventory, {this.deviceName = androidDeviceName});
 
   final SlSession session;
   final LocalActivityRepository activity;
   final SlInventoryRepository inventory;
+  final Future<String> Function() deviceName;
 
   ServiceLayerClient get sl => session.client;
 
@@ -34,13 +46,14 @@ class _Docs {
     return {'U_stType': 'I'};
   }
 
-  /// Goods issue type UDF (OIGE.U_GItype): always 'A' (Stock Adjustments),
-  /// as the old CIT_EWS sent and "Updating Mandatory fields" v2.1, II asks.
-  /// Empty when the company lacks the UDF.
-  Future<Json> goodsIssueType() async {
-    if (!await session.hasUserField('OIGE', 'GItype')) return const {};
-    return {'U_GItype': 'A'};
-  }
+  /// Mandatory UDFs of a goods receipt ([table] OIGN) or issue (OIGE), as
+  /// the old CIT_EWS sent and "Updating Mandatory fields" v2.1, II asks:
+  /// U_GItype always 'A' (Stock Adjustments), U_PickerNm the name of the
+  /// scanning device. A UDF the company lacks is left out.
+  Future<Json> goodsFields(String table) async => {
+        if (await session.hasUserField(table, 'GItype')) 'U_GItype': 'A',
+        if (await session.hasUserField(table, 'PickerNm')) 'U_PickerNm': await deviceName(),
+      };
 
   /// OWTR.U_stType of a transfer based on a request of [requestType], see
   /// [transferTypeFor]. Empty when the company lacks the UDF or the request
@@ -696,7 +709,7 @@ class SlPurchaseOrderRepository implements PurchaseOrderRepository {
     final res = await _d.sl.post('PurchaseDeliveryNotes', {
       ..._d.dates,
       'CardCode': po.vendor.cardCode,
-      'Comments': _comments(['CIT MWM', 'PO ${po.docNum}']),
+      'Comments': _comments(['MWM', 'PO ${po.docNum}']),
       'DocumentLines': docLines,
     });
     return _d.record(SapObject.goodsReceiptPo, _int(res['DocNum']), [for (final l in lines) l.quantity], po.vendor.name, user);
@@ -1061,7 +1074,7 @@ class SlDeliveryRepository implements DeliveryRepository {
       final res = await _d.sl.post('DeliveryNotes', {
         ..._d.dates,
         'CardCode': e.key,
-        'Comments': _comments(['CIT MWM', 'Pick list $absEntry']),
+        'Comments': _comments(['MWM', 'Pick list $absEntry']),
         'DocumentLines': e.value,
       });
       docNum = _int(res['DocNum']);
@@ -1139,7 +1152,7 @@ class SlTransferRequestRepository implements TransferRequestRepository {
       'FromWarehouse': from.warehouseCode,
       'ToWarehouse': to.warehouseCode,
       'DueDate': ?(draft.dueDate == null ? null : sapDate(draft.dueDate!)),
-      'Comments': _comments(['CIT MWM', draft.remarks]),
+      'Comments': _comments(['MWM', draft.remarks]),
       'StockTransferLines': [
         // One line per scanned row, as the old backend posted them.
         for (final l in draft.lines)
@@ -1218,7 +1231,7 @@ class SlTransferRequestRepository implements TransferRequestRepository {
       ..._d.dates,
       'FromWarehouse': req.fromWarehouse,
       'ToWarehouse': req.toWarehouse,
-      'Comments': _comments(['CIT MWM', 'Request ${req.docNum}']),
+      'Comments': _comments(['MWM', 'Request ${req.docNum}']),
       ...await _d.requestTransferType(requestType),
       'StockTransferLines': docLines,
     };
@@ -1230,7 +1243,7 @@ class SlTransferRequestRepository implements TransferRequestRepository {
             gitWarehouse: req.toWarehouse,
             transferLines: docLines,
             destinations: {for (final (i, lineNum) in byLine.keys.indexed) i: destByLine[lineNum] ?? ''},
-            comments: _comments(['CIT MWM', 'GIT', 'Request ${req.docNum}']),
+            comments: _comments(['MWM', 'GIT', 'Request ${req.docNum}']),
             dates: _d.dates,
             withType: hasType,
           );
@@ -1465,7 +1478,7 @@ class SlCountingRepository implements CountingRepository {
       }
       await _d.sl.post('InventoryPostings', {
         if (_d.session.postingDate != null) 'PostingDate': sapDate(_d.session.postingDate!),
-        'Remarks': _comments(['CIT MWM', 'Counting ${c.docNum}']),
+        'Remarks': _comments(['MWM', 'Counting ${c.docNum}']),
         'InventoryPostingLines': postingLines,
       });
     }
@@ -1537,7 +1550,12 @@ class SlDashboardRepository implements DashboardRepository {
 // ---------------------------------------------------------------------------
 
 class SlTransactionRepository implements TransactionRepository {
-  SlTransactionRepository(SlSession s, LocalActivityRepository a, SlInventoryRepository i) : _d = _Docs(s, a, i);
+  SlTransactionRepository(
+    SlSession s,
+    LocalActivityRepository a,
+    SlInventoryRepository i, {
+    Future<String> Function() deviceName = androidDeviceName,
+  }) : _d = _Docs(s, a, i, deviceName: deviceName);
   final _Docs _d;
 
   @override
@@ -1577,12 +1595,15 @@ class SlTransactionRepository implements TransactionRepository {
     }
     final firstFrom = draft.lines.firstOrNull?.from ?? draft.from;
     final firstTo = draft.lines.firstOrNull?.to ?? draft.to;
-    final comments = _comments(['CIT MWM', draft.reference, draft.reason, draft.remarks]);
+    final comments = _comments(['MWM', draft.reference, draft.reason, draft.remarks]);
     final (path, body) = switch (draft.kind) {
-      TxKind.goodsReceipt => ('InventoryGenEntries', {..._d.dates, 'Comments': comments, 'DocumentLines': docLines}),
+      TxKind.goodsReceipt => (
+          'InventoryGenEntries',
+          {..._d.dates, 'Comments': comments, ...await _d.goodsFields('OIGN'), 'DocumentLines': docLines}
+        ),
       TxKind.goodsIssue => (
           'InventoryGenExits',
-          {..._d.dates, 'Comments': comments, ...await _d.goodsIssueType(), 'DocumentLines': docLines}
+          {..._d.dates, 'Comments': comments, ...await _d.goodsFields('OIGE'), 'DocumentLines': docLines}
         ),
       TxKind.stockTransfer => (
           'StockTransfers',

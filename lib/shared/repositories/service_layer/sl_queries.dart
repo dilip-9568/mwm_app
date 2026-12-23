@@ -25,12 +25,12 @@ abstract final class SlQueries {
   /// (OITW/OBTQ/OSRQ). Warehouse-level rows of bin-managed warehouses
   /// duplicate the bin rows and are dropped by the app.
   /// Params: `item`, `whs` (LIKE patterns).
-  static const stock = SlQuery('MWM_STOCK_V1', 'CIT MWM stock by location', _stock);
+  static const stock = SlQuery('MWM_STOCK_V1', 'MWM stock by location', _stock);
 
   /// Batch (`Kind` B) and serial (`Kind` S) master data with dates. Param: `item`.
   static const lots = SlQuery(
     'MWM_LOTS_V1',
-    'CIT MWM batch and serial dates',
+    'MWM batch and serial dates',
     "SELECT 'B' AS \"Kind\", N.\"ItemCode\", N.\"DistNumber\", N.\"ExpDate\", N.\"InDate\" FROM OBTN N "
         'WHERE N."ItemCode" LIKE :item '
         "UNION ALL SELECT 'S', N.\"ItemCode\", N.\"DistNumber\", N.\"ExpDate\", N.\"InDate\" FROM OSRN N "
@@ -40,7 +40,7 @@ abstract final class SlQueries {
   /// Item of a serial number. Param: `serial`.
   static const serial = SlQuery(
     'MWM_SERIAL_V1',
-    'CIT MWM serial lookup',
+    'MWM serial lookup',
     'SELECT N."ItemCode", N."DistNumber" FROM OSRN N WHERE N."DistNumber" = :serial',
   );
 
@@ -48,14 +48,14 @@ abstract final class SlQueries {
   /// Service Layer's `SystemSerialNumber`). Param: `item`.
   static const serialNumbers = SlQuery(
     'MWM_SERIAL_SYS_V1',
-    'CIT MWM serial system numbers',
+    'MWM serial system numbers',
     'SELECT N."DistNumber", N."SysNumber" FROM OSRN N WHERE N."ItemCode" = :item',
   );
 
   /// Distinct items per bin. Param: `whs`.
   static const binItems = SlQuery(
     'MWM_BIN_ITEMS_V1',
-    'CIT MWM items per bin',
+    'MWM items per bin',
     'SELECT B."BinCode", B."WhsCode", COUNT(DISTINCT Q."ItemCode") AS "Items" FROM OIBQ Q '
         'INNER JOIN OBIN B ON B."AbsEntry" = Q."BinAbs" WHERE Q."OnHandQty" > 0 AND Q."WhsCode" LIKE :whs '
         'GROUP BY B."BinCode", B."WhsCode"',
@@ -64,7 +64,7 @@ abstract final class SlQueries {
   /// On hand and committed per item and warehouse (OITW). Param: `whs`.
   static const onHand = SlQuery(
     'MWM_ONHAND_V1',
-    'CIT MWM on hand per warehouse',
+    'MWM on hand per warehouse',
     'SELECT W."ItemCode", W."WhsCode", W."OnHand", W."IsCommited" FROM OITW W '
         'WHERE W."OnHand" > 0 AND W."WhsCode" LIKE :whs',
   );
@@ -73,14 +73,14 @@ abstract final class SlQueries {
   /// it for Goods Receipts. Params: `item`, `whs`.
   static const itemCost = SlQuery(
     'MWM_ITEM_COST_V1',
-    'CIT MWM item cost per warehouse',
+    'MWM item cost per warehouse',
     'SELECT W."AvgPrice" FROM OITW W WHERE W."ItemCode" = :item AND W."WhsCode" = :whs',
   );
 
   /// Whether the company keeps perpetual inventory (OADM.ContInvnt Y/N).
   static const perpetual = SlQuery(
     'MWM_PERPETUAL_V1',
-    'CIT MWM perpetual inventory flag',
+    'MWM perpetual inventory flag',
     'SELECT A."ContInvnt" FROM OADM A',
   );
 

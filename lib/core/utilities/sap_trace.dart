@@ -163,7 +163,7 @@ abstract final class SapTrace {
     final sign = offset.isNegative ? '-' : '+';
     final h = offset.inHours.abs().toString().padLeft(2, '0');
     final m = (offset.inMinutes.abs() % 60).toString().padLeft(2, '0');
-    return '#### CIT MWM trace · times in UTC · device time zone UTC$sign$h:$m (${now.timeZoneName}) · '
+    return '#### MWM trace · times in UTC · device time zone UTC$sign$h:$m (${now.timeZoneName}) · '
         '${[for (final e in _context.entries) '${e.key}=${e.value}'].join(' · ')}';
   }
 

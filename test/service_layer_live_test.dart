@@ -289,7 +289,7 @@ void main() {
     // Inventory counting: SAP creates it (the app only counts), then count and post.
     final doc = await sl.post('InventoryCountings', {
       if (postingDate != null) 'CountDate': sapDate(postingDate),
-      'Remarks': 'CIT MWM live test',
+      'Remarks': 'MWM live test',
       'InventoryCountingLines': [
         {'ItemCode': item.code, 'WarehouseCode': a.warehouseCode, 'BinEntry': await session.master.binAbs(a.warehouseCode, a.binCode)},
       ],
@@ -324,7 +324,7 @@ void main() {
       final order = await sl.post('Orders', {
         ...dates,
         'CardCode': customer,
-        'Comments': 'CIT MWM live test',
+        'Comments': 'MWM live test',
         'DocumentLines': [
           {'ItemCode': item.code, 'Quantity': 1, 'WarehouseCode': a.warehouseCode, 'UnitPrice': 10},
         ],
