@@ -11,7 +11,6 @@ import '../../../core/widgets/issue_list.dart';
 import '../../../core/widgets/item_line_tile.dart';
 import '../../../core/widgets/location.dart';
 import '../../../core/widgets/posting.dart';
-import '../../../core/widgets/progress.dart';
 import '../../../core/widgets/quantity.dart';
 import '../../../core/widgets/scan/function_keys.dart';
 import '../../../core/widgets/scan/scan_indicator.dart';
@@ -119,7 +118,6 @@ class _PoReceiptPageState extends ConsumerState<PoReceiptPage> {
                 chips: [
                   if (row.draft.batch != null) LineChip(icon: Icons.layers_rounded, text: row.draft.batch!),
                   for (final serial in row.draft.serials) LineChip(icon: Icons.tag_rounded, text: serial),
-                  LineChip(icon: Icons.pending_outlined, text: l.openQty(Fmt.qty(line.openQty))),
                 ],
                 // The ⊕ bin this scan is received into.
                 footer: LineLocations(usesTo: true, to: s.destinationOf(row).label, missing: l.lineScanBin),
@@ -134,9 +132,9 @@ class _PoReceiptPageState extends ConsumerState<PoReceiptPage> {
 
   Widget _tile(GrpoState s, PoLine line) => _PoLineTile(
         line: line,
-        to: s.destinationFor(line),
+        to: s.shown(s.destinationFor(line)),
         item: s.items[line.itemCode],
-        now: s.quantityOf(line.lineNum),
+        open: s.openOf(line),
         selected: s.selected == line.lineNum,
         onTap: () {
           if (s.selected != line.lineNum) _ctrl.select(line.lineNum);
@@ -207,7 +205,7 @@ class _PoReceiptPageState extends ConsumerState<PoReceiptPage> {
         header: s == null
             ? null
             : LocationHeader(
-                to: s.destination,
+                to: s.shown(s.destination),
                 usesTo: true,
                 locked: s.destinationLocked,
                 onPickTo: () => _pickDestination(s),
@@ -280,7 +278,7 @@ class _PoLineTile extends StatelessWidget {
     required this.line,
     required this.to,
     required this.item,
-    required this.now,
+    required this.open,
     required this.selected,
     required this.onTap,
     required this.onLongPress,
@@ -289,10 +287,10 @@ class _PoLineTile extends StatelessWidget {
   final PoLine line;
   final Item? item;
 
-  /// Quantity being received now, over all its rows.
-  final double now;
+  /// Quantity still to receive, counted down by each scan.
+  final double open;
 
-  /// Where the line is received: its warehouse's receiving bin.
+  /// Where the line is received: its warehouse, or the bin scanned there.
   final LocationRef to;
   final bool selected;
   final VoidCallback onTap;
@@ -302,44 +300,22 @@ class _PoLineTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = context.l10n;
     final p = context.palette;
-    final complete = now >= line.openQty;
-    final color = complete
-        ? p.success
-        : now > 0
-            ? p.warning
-            : null;
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpace.xs),
       child: ItemLineTile(
         code: line.itemCode,
         description: item?.description ?? '',
         selected: selected,
-        statusColor: color,
+        statusColor: open < line.openQty ? p.warning : null,
         onTap: onTap,
         onLongPress: onLongPress,
         chips: [
           if (item != null && item!.management != ItemManagement.none)
             LineChip(icon: item!.isBatch ? Icons.layers_rounded : Icons.tag_rounded, text: item!.management.label(l), tone: Tone.info),
         ],
-        // Received so far plus scanned now, against the ordered quantity:
-        // a line received 1 of 10 earlier shows 1 / 10 before any scan.
-        trailing: QtyProgressText(
-          done: Fmt.qty(line.receivedQty + now),
-          total: Fmt.qty(line.orderedQty),
-          uom: item?.uom ?? '',
-          color: complete ? p.success : null,
-        ),
-        footer: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            LineLocations(usesTo: true, to: to.label, missing: l.lineScanBin),
-            const SizedBox(height: AppSpace.xs),
-            ThinProgress(
-              value: line.orderedQty == 0 ? 0 : (line.receivedQty + now) / line.orderedQty,
-              height: 4,
-            ),
-          ],
-        ),
+        // As in the old app, only what is left to receive.
+        trailing: QtyText(key: ValueKey('left-${line.lineNum}'), quantity: Fmt.qty(open), uom: item?.uom ?? ''),
+        footer: LineLocations(usesTo: true, to: to.label, missing: l.lineScanBin),
       ),
     );
   }

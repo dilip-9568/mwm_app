@@ -134,12 +134,16 @@ enum PickStatus { released, partiallyPicked, picked, delivered }
 
 enum Priority { high, normal, low }
 
+/// One pick SAP holds on a pick list line: its own bin, batch or serial.
+typedef SavedPick = ({String bin, double quantity, String? batch, String? serial});
+
 @immutable
 class PickLine {
   const PickLine({
     required this.lineNum,
     required this.itemCode,
     required this.binCode,
+    this.defaultBin = '',
     required this.requiredQty,
     this.warehouseCode = '',
     this.pickedQty = 0,
@@ -147,6 +151,7 @@ class PickLine {
     this.serials = const [],
     this.pickedByBin = const {},
     this.batchesByBin = const {},
+    this.serialsByBin = const {},
   });
 
   final int lineNum;
@@ -157,6 +162,10 @@ class PickLine {
   /// One pick list may take lines from several warehouses (MGS and FGS),
   /// as in the old app, so each line is picked in its own warehouse.
   final String warehouseCode;
+
+  /// Default bin of the line's warehouse, which an item scanned without a
+  /// bin is picked from (old app). Empty when the warehouse has none.
+  final String defaultBin;
   final double requiredQty;
   final double pickedQty;
 
@@ -172,12 +181,46 @@ class PickLine {
   /// warehouse without bins the warehouse code stands for the bin.
   final Map<String, Map<String, double>> batchesByBin;
 
+  /// Serials saved on the pick list per bin, as far as SAP names their bin.
+  final Map<String, List<String>> serialsByBin;
+
   bool get isComplete => pickedQty >= requiredQty;
+
+  /// Bins and quantities the line holds on the pick list in SAP.
+  Map<String, double> get savedBins => pickedByBin.isNotEmpty ? pickedByBin : {if (pickedQty > 0) binCode: pickedQty};
+
+  /// What SAP already holds for the line: one per bin and batch, one per
+  /// serial, as the old app lists it.
+  List<SavedPick> get savedPicks {
+    final located = {for (final list in serialsByBin.values) ...list};
+    final loose = [for (final s in serials) if (!located.contains(s)) s];
+    final out = <SavedPick>[];
+    for (final MapEntry(key: bin, value: qty) in savedBins.entries) {
+      var left = qty;
+      for (final serial in serialsByBin[bin] ?? const <String>[]) {
+        out.add((bin: bin, quantity: 1, batch: null, serial: serial));
+        left -= 1;
+      }
+      while (loose.isNotEmpty && left >= 1) {
+        out.add((bin: bin, quantity: 1, batch: null, serial: loose.removeAt(0)));
+        left -= 1;
+      }
+      for (final MapEntry(key: batch, value: q) in (batchesByBin[bin] ?? const <String, double>{}).entries) {
+        final take = q < left ? q : left;
+        if (take <= 1e-9) continue;
+        out.add((bin: bin, quantity: take, batch: batch, serial: null));
+        left -= take;
+      }
+      if (left > 1e-9) out.add((bin: bin, quantity: left, batch: null, serial: null));
+    }
+    return out;
+  }
 
   PickLine copyWith({double? pickedQty, String? binCode, List<String>? serials}) => PickLine(
         lineNum: lineNum,
         itemCode: itemCode,
         binCode: binCode ?? this.binCode,
+        defaultBin: defaultBin,
         requiredQty: requiredQty,
         warehouseCode: warehouseCode,
         pickedQty: pickedQty ?? this.pickedQty,
@@ -185,6 +228,7 @@ class PickLine {
         serials: serials ?? this.serials,
         pickedByBin: pickedByBin,
         batchesByBin: batchesByBin,
+        serialsByBin: serialsByBin,
       );
 }
 

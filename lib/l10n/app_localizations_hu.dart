@@ -1120,11 +1120,6 @@ class AppLocalizationsHu extends AppLocalizations {
   String get serialMissing => 'Hiányzó sorozatszám';
 
   @override
-  String serialsCount(int count) {
-    return '$count sorozatszám';
-  }
-
-  @override
   String get addSerial => 'Sorozatszám hozzáadása';
 
   @override
@@ -1454,11 +1449,6 @@ class AppLocalizationsHu extends AppLocalizations {
   String get pickLines => 'Szedési sorok';
 
   @override
-  String requiredQty(String qty) {
-    return 'Igény $qty';
-  }
-
-  @override
   String get savePick => 'Szedés mentése';
 
   @override
@@ -1467,11 +1457,6 @@ class AppLocalizationsHu extends AppLocalizations {
 
   @override
   String get scanItemHint => 'Szkennelje a cikk vonalkódját';
-
-  @override
-  String scanBinHint(String bin) {
-    return 'Szkennelje: $bin';
-  }
 
   @override
   String get allPickedTitle => 'Minden kiszedve';
@@ -1517,11 +1502,6 @@ class AppLocalizationsHu extends AppLocalizations {
   @override
   String get partialDeliveryHint =>
       'Ez a szedési lista csak részben van kiszedve. Csak a kiszedett mennyiségek kerülnek szállításra.';
-
-  @override
-  String shortQty(String qty) {
-    return '$qty hiány';
-  }
 
   @override
   String get deliveredTitle => 'Leszállítva';

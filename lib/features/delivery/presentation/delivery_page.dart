@@ -68,17 +68,14 @@ class _DeliveryPageState extends ConsumerState<DeliveryPage> {
           ReviewFact(l.postedBy, ref.read(currentUserNameProvider), icon: Icons.person_outline_rounded),
         ],
         lines: [
-          for (final line in s.deliverLines)
+          for (final (line, pick) in s.rows)
             ReviewLine(
               code: line.itemCode,
               description: s.items[line.itemCode]?.description ?? '',
-              quantity: line.pickedQty,
+              quantity: pick.quantity,
               uom: s.items[line.itemCode]?.uom ?? '',
-              footer: LineLocations(usesFrom: true, from: line.binCode, missing: l.lineScanBin),
-              chips: [
-                for (final b in line.batches) LineChip(icon: Icons.layers_rounded, text: b),
-                for (final serial in line.serials) LineChip(icon: Icons.tag_rounded, text: serial),
-              ],
+              footer: _bin(s, line, pick),
+              chips: _chips(line, pick),
             ),
         ],
         returnTo: '/delivery',
@@ -87,6 +84,21 @@ class _DeliveryPageState extends ConsumerState<DeliveryPage> {
     );
     if (mounted) _scanKey.currentState?.focus();
   }
+
+  /// The bin of one saved pick (its warehouse, where there are no bins).
+  Widget _bin(DeliveryState s, PickLine line, SavedPick pick) => LineLocations(
+        usesFrom: true,
+        from: pick.bin.isEmpty ? s.pickList.warehouseOf(line) : pick.bin,
+        missing: context.l10n.lineScanBin,
+      );
+
+  List<Widget> _chips(PickLine line, SavedPick pick) => [
+        if (pick.batch != null) LineChip(icon: Icons.layers_rounded, text: pick.batch!),
+        if (pick.serial != null) LineChip(icon: Icons.tag_rounded, text: pick.serial!),
+        // SAP does not say which bin holds which batch: name them all.
+        if (pick.batch == null && pick.serial == null && line.batchesByBin.isEmpty)
+          for (final b in line.batches) LineChip(icon: Icons.layers_rounded, text: b),
+      ];
 
   @override
   Widget build(BuildContext context) {
@@ -116,6 +128,7 @@ class _DeliveryPageState extends ConsumerState<DeliveryPage> {
           onRetry: () => ref.invalidate(deliveryControllerProvider(widget.absEntry)),
           data: (s) {
             final pl = s.pickList;
+            final rows = s.rows;
             return CustomScrollView(
               slivers: [
                 SliverToBoxAdapter(
@@ -166,7 +179,7 @@ class _DeliveryPageState extends ConsumerState<DeliveryPage> {
                 SliverToBoxAdapter(
                   child: SectionHeader(
                     title: l.deliveryLines,
-                    count: s.deliverLines.length,
+                    count: rows.length,
                     trailing: delivered
                         ? null
                         : TextButton.icon(
@@ -179,38 +192,26 @@ class _DeliveryPageState extends ConsumerState<DeliveryPage> {
                 SliverPadding(
                   padding: const EdgeInsets.fromLTRB(AppSpace.md, 0, AppSpace.md, AppSpace.lg),
                   sliver: SliverList.builder(
-                    itemCount: pl.lines.length,
+                    itemCount: rows.length,
                     itemBuilder: (_, i) {
-                      final line = pl.lines[i];
+                      final (line, pick) = rows[i];
                       final verified = s.verified.contains(line.lineNum);
-                      final skip = line.pickedQty <= 0;
                       return Padding(
                         padding: const EdgeInsets.only(bottom: AppSpace.xs),
                         child: ItemLineTile(
                           code: line.itemCode,
                           description: s.items[line.itemCode]?.description ?? '',
-                          dimmed: skip,
                           selected: !delivered && s.selected == line.lineNum,
-                          statusColor: skip ? p.borderStrong : (verified ? p.success : p.warning),
-                          onTap: skip || delivered ? null : () => _ctrl.toggle(line.lineNum),
+                          statusColor: verified ? p.success : p.warning,
+                          onTap: delivered ? null : () => _ctrl.toggle(line.lineNum),
                           leading: Checkbox(
                             value: verified || delivered,
-                            onChanged: skip || delivered ? null : (_) => _ctrl.toggle(line.lineNum),
+                            onChanged: delivered ? null : (_) => _ctrl.toggle(line.lineNum),
                           ),
-                          footer: LineLocations(usesFrom: true, from: line.binCode, missing: l.lineScanBin),
-                          chips: [
-                            for (final b in line.batches) LineChip(icon: Icons.layers_rounded, text: b),
-                            for (final serial in line.serials) LineChip(icon: Icons.tag_rounded, text: serial),
-                            if (line.pickedQty < line.requiredQty)
-                              LineChip(
-                                icon: Icons.warning_amber_rounded,
-                                text: l.shortQty(Fmt.qty(line.requiredQty - line.pickedQty)),
-                                tone: Tone.warning,
-                              ),
-                          ],
-                          trailing: QtyProgressText(
-                            done: Fmt.qty(line.pickedQty),
-                            total: Fmt.qty(line.requiredQty),
+                          footer: _bin(s, line, pick),
+                          chips: _chips(line, pick),
+                          trailing: QtyText(
+                            quantity: Fmt.qty(pick.quantity),
                             uom: s.items[line.itemCode]?.uom ?? '',
                           ),
                         ),
@@ -226,7 +227,7 @@ class _DeliveryPageState extends ConsumerState<DeliveryPage> {
             ? null
             : ScanActionBar(
                 keys: keys,
-                summary: l.verifiedCount(s.verified.length, s.deliverLines.length),
+                summary: l.verifiedCount(s.verifiedRows, s.rows.length),
                 detail: l.totalUnits(Fmt.qty(s.quantity)),
                 saveTooltip: l.reviewDelivery,
                 onSave: () {

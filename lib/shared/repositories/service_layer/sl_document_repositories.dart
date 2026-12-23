@@ -756,12 +756,22 @@ class _PickLists {
       warehouse ??= whs;
       final allocs = _list(l['DocumentLinesBinAllocations']);
       final suggested = allocs.isEmpty ? null : md.binCode(_int(allocs.first['BinAbsEntry']));
-      final bin = md.binManaged(whs) ? suggested ?? md.warehouses[whs]?.defaultBin ?? '' : whs;
+      final defaultBin = md.binManaged(whs) ? md.warehouses[whs]?.defaultBin ?? '' : whs;
+      final bin = md.binManaged(whs) ? suggested ?? defaultBin : whs;
       final picked = _num(l['PickedQuantity']);
       final released = _num(l['PreviouslyReleasedQuantity']);
       final batchRows = _list(l['BatchNumbers']);
       final byBin = <String, double>{};
       final batchesByBin = <String, Map<String, double>>{};
+      // Service Layer may give an unset number as "" rather than null.
+      final serialRows = [
+        for (final s in _list(l['SerialNumbers']))
+          [s['InternalSerialNumber'], s['ManufacturerSerialNumber']]
+              .whereType<String>()
+              .where((v) => v.trim().isNotEmpty)
+              .firstOrNull,
+      ];
+      final serialsByBin = <String, List<String>>{};
       void addBatch(String bin, String batch, double qty) {
         final m = batchesByBin.putIfAbsent(bin, () => {});
         m[batch] = (m[batch] ?? 0) + qty;
@@ -776,11 +786,14 @@ class _PickLists {
           final ref = _int(a['SerialAndBatchNumbersBaseLine'] ?? -1);
           final no = ref >= 0 && ref < batchRows.length ? batchRows[ref]['BatchNumber'] : null;
           if (no is String) addBatch(code, no, q);
+          final serial = batchRows.isEmpty && ref >= 0 && ref < serialRows.length ? serialRows[ref] : null;
+          if (serial != null) serialsByBin.putIfAbsent(code, () => []).add(serial);
         }
         // Bins that do not add up to the picked quantity are not trusted.
         if ((byBin.values.fold<double>(0, (s, q) => s + q) - picked).abs() > 1e-9) {
           byBin.clear();
           batchesByBin.clear();
+          serialsByBin.clear();
         }
       } else {
         for (final b in batchRows) {
@@ -791,6 +804,7 @@ class _PickLists {
         lineNum: _int(l['LineNumber']),
         itemCode: '${bl['ItemCode']}',
         binCode: bin,
+        defaultBin: defaultBin,
         warehouseCode: whs,
         requiredQty: released > 0 ? released : _num(l['ReleasedQuantity']) + picked,
         pickedQty: picked,
@@ -798,16 +812,10 @@ class _PickLists {
           for (final b in batchRows)
             if (b['BatchNumber'] case final String no) no,
         ],
-        serials: [
-          // Service Layer may give an unset number as "" rather than null.
-          for (final s in _list(l['SerialNumbers']))
-            ?[s['InternalSerialNumber'], s['ManufacturerSerialNumber']]
-                .whereType<String>()
-                .where((v) => v.trim().isNotEmpty)
-                .firstOrNull,
-        ],
+        serials: [...serialRows.nonNulls],
         pickedByBin: byBin,
         batchesByBin: batchesByBin,
+        serialsByBin: serialsByBin,
       ));
     }
     final fromInvoice = first?['BaseObjectType'] == SapObject.reserveInvoice.objType ||

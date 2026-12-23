@@ -319,7 +319,6 @@
   "serial": "Sorozatszám",
   "serialHint": "pl. SN-HYD3010-0101",
   "serialMissing": "Hiányzó sorozatszám",
-  "serialsCount": "{count} sorozatszám",
   "addSerial": "Sorozatszám hozzáadása",
   "expiry": "Lejárat",
   "setExpiry": "Lejárati dátum megadása",
@@ -418,11 +417,9 @@
   "noPickListsHint": "Minden lista kiszedve. Új listák a vevői rendelések kiadásával jelennek meg.",
   "scannedRows": "Szkennelve",
   "pickLines": "Szedési sorok",
-  "requiredQty": "Igény {qty}",
   "savePick": "Szedés mentése",
   "confirmSavePick": "A kiszedett mennyiségek a szedési listába mentődnek.",
   "scanItemHint": "Szkennelje a cikk vonalkódját",
-  "scanBinHint": "Szkennelje: {bin}",
   "allPickedTitle": "Minden kiszedve",
   "allPickedMessage": "Minden sor kész. A befejezéshez mentse a szedést.",
 
@@ -437,7 +434,6 @@
   "postDelivery": "Szállítás könyvelése",
   "verifyBeforePosting": "Könyvelés előtt ellenőrizze az összes sort",
   "partialDeliveryHint": "Ez a szedési lista csak részben van kiszedve. Csak a kiszedett mennyiségek kerülnek szállításra.",
-  "shortQty": "{qty} hiány",
   "deliveredTitle": "Leszállítva",
   "deliveredMessage": "A(z) {doc} szállítólevél könyvelve az SAP-ban.",
 

@@ -61,7 +61,7 @@ class _TransferFromRequestPageState extends ConsumerState<TransferFromRequestPag
     final loc = await showLocationPicker(
       context,
       title: context.l10n.changeSourceBin,
-      initial: LocationRef(s.request.fromWarehouse, s.sourceBins[line.lineNum]),
+      initial: LocationRef(s.request.fromWarehouse, s.chosenBin(line.lineNum)),
       fixedWarehouse: s.request.fromWarehouse,
       highlightBins: {for (final r in stock) r.binCode},
     );
@@ -205,8 +205,7 @@ class _TransferFromRequestPageState extends ConsumerState<TransferFromRequestPag
             ? null
             : LocationHeader(
                 // ⊖ follows the selected row or line.
-                from: LocationRef(
-                    s.request.fromWarehouse, row?.fromBin ?? (s.selected == null ? null : s.sourceBins[s.selected])),
+                from: LocationRef(s.request.fromWarehouse, row?.fromBin ?? s.chosenBin(s.selected)),
                 to: s.destination,
                 usesFrom: true,
                 usesTo: true,
@@ -294,9 +293,8 @@ class _TransferFromRequestPageState extends ConsumerState<TransferFromRequestPag
   Widget _lineTile(TfrState s, TransferRequestLine line) {
     final l = context.l10n;
     final p = context.palette;
-    final now = s.qtyOf(line.lineNum);
-    final bin = s.sourceBins[line.lineNum];
-    final avail = bin == null ? 0.0 : s.stockIn(line.itemCode, bin);
+    final bin = s.chosenBin(line.lineNum);
+    final avail = bin == null ? s.stockOf(line.itemCode) : s.stockIn(line.itemCode, bin);
     final item = s.items[line.itemCode];
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpace.xs),
@@ -304,15 +302,21 @@ class _TransferFromRequestPageState extends ConsumerState<TransferFromRequestPag
         code: line.itemCode,
         description: item?.description ?? '',
         selected: s.selected == line.lineNum,
-        statusColor: now > 0 ? p.warning : null,
+        statusColor: s.rowsOf(line.lineNum).isNotEmpty ? p.warning : null,
         onTap: () => _enterQty(s, line),
         onLongPress: () => _pickSource(s, line),
-        // ⊖ the bin the next scans come from (tap to choose another), ⊕ the
-        // destination, as on the legacy scan rows.
+        // ⊖ the warehouse, until a source bin is scanned or chosen for the
+        // line (tap to choose one), ⊕ the destination.
         footer: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: () => _pickSource(s, line),
-          child: LineLocations(usesFrom: true, usesTo: true, from: bin, to: s.destination.label, missing: l.noStock),
+          child: LineLocations(
+            usesFrom: true,
+            usesTo: true,
+            from: bin ?? s.request.fromWarehouse,
+            to: s.destination.label,
+            missing: l.lineScanBin,
+          ),
         ),
         chips: [
           LineChip(
@@ -321,7 +325,12 @@ class _TransferFromRequestPageState extends ConsumerState<TransferFromRequestPag
             tone: avail < line.openQty ? Tone.warning : Tone.neutral,
           ),
         ],
-        trailing: QtyProgressText(done: Fmt.qty(now), total: Fmt.qty(line.openQty), uom: item?.uom ?? ''),
+        // As in the old app, only what is left to transfer.
+        trailing: QtyText(
+          key: ValueKey('left-${line.lineNum}'),
+          quantity: Fmt.qty(s.openOf(line)),
+          uom: item?.uom ?? '',
+        ),
       ),
     );
   }

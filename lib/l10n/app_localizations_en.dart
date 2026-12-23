@@ -1142,17 +1142,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get serialMissing => 'Serial missing';
 
   @override
-  String serialsCount(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count serials',
-      one: '1 serial',
-    );
-    return '$_temp0';
-  }
-
-  @override
   String get addSerial => 'Add serial';
 
   @override
@@ -1482,11 +1471,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pickLines => 'Pick lines';
 
   @override
-  String requiredQty(String qty) {
-    return 'Required $qty';
-  }
-
-  @override
   String get savePick => 'Save pick';
 
   @override
@@ -1494,11 +1478,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get scanItemHint => 'Scan the item barcode';
-
-  @override
-  String scanBinHint(String bin) {
-    return 'Scan bin $bin';
-  }
 
   @override
   String get allPickedTitle => 'Everything picked';
@@ -1543,11 +1522,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get partialDeliveryHint =>
       'This pick list is only partially picked. Only picked quantities will be delivered.';
-
-  @override
-  String shortQty(String qty) {
-    return '$qty short';
-  }
 
   @override
   String get deliveredTitle => 'Delivered';

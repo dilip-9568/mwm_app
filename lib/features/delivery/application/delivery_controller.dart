@@ -33,6 +33,14 @@ class DeliveryState {
   final ScanNotice? notice;
 
   List<PickLine> get deliverLines => pickList.lines.where((l) => l.pickedQty > 0).toList();
+
+  /// The rows shown: one per saved pick with its own bin, batch or serial
+  /// (old app). The rows of one line are checked together.
+  List<(PickLine, SavedPick)> get rows => [
+        for (final l in deliverLines)
+          for (final p in l.savedPicks) (l, p),
+      ];
+  int get verifiedRows => rows.where((r) => verified.contains(r.$1.lineNum)).length;
   bool get allVerified => deliverLines.every((l) => verified.contains(l.lineNum));
   double get quantity => deliverLines.fold(0, (s, l) => s + l.pickedQty);
 

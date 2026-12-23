@@ -319,7 +319,6 @@
   "serial": "Seriennummer",
   "serialHint": "z. B. SN-HYD3010-0101",
   "serialMissing": "Seriennr. fehlt",
-  "serialsCount": "{count, plural, =1{1 Seriennr.} other{{count} Seriennr.}}",
   "addSerial": "Seriennummer hinzufügen",
   "expiry": "Verfall",
   "setExpiry": "Verfallsdatum setzen",
@@ -418,11 +417,9 @@
   "noPickListsHint": "Alle Picklisten sind gepickt. Neue Listen erscheinen, sobald Aufträge freigegeben werden.",
   "scannedRows": "Gescannt",
   "pickLines": "Pickzeilen",
-  "requiredQty": "Soll {qty}",
   "savePick": "Pick speichern",
   "confirmSavePick": "Gepickte Mengen werden in der Pickliste gespeichert.",
   "scanItemHint": "Artikel-Barcode scannen",
-  "scanBinHint": "Platz {bin} scannen",
   "allPickedTitle": "Alles gepickt",
   "allPickedMessage": "Alle Zeilen sind vollständig. Pick speichern, um abzuschließen.",
 
@@ -437,7 +434,6 @@
   "postDelivery": "Lieferung buchen",
   "verifyBeforePosting": "Vor dem Buchen alle Zeilen prüfen",
   "partialDeliveryHint": "Diese Pickliste ist nur teilweise gepickt. Es werden nur die gepickten Mengen geliefert.",
-  "shortQty": "{qty} fehlen",
   "deliveredTitle": "Geliefert",
   "deliveredMessage": "Lieferung {doc} wurde in SAP gebucht.",
 

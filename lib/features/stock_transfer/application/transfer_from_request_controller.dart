@@ -98,12 +98,16 @@ class TfrState {
   /// Stock per item in the request's source warehouse.
   final Map<String, List<StockRecord>> stock;
 
-  /// Bin the next scans of each line are taken from.
+  /// Bin the next scans of each line are taken from; [chosenBin] when shown.
   final Map<int, String> sourceBins;
 
   /// Lines whose source bin was scanned or chosen: their items come from it
   /// only. Otherwise a batch is looked for in every bin.
   final Set<int> chosenBins;
+
+  /// The source bin scanned or chosen for [lineNum]; null while the app
+  /// still finds one itself, so only the warehouse is shown.
+  String? chosenBin(int? lineNum) => chosenBins.contains(lineNum) ? sourceBins[lineNum] : null;
 
   /// Target bin of the next scans, shown in the header.
   final LocationRef destination;
@@ -138,6 +142,10 @@ class TfrState {
   double stockIn(String itemCode, String bin, {String? batch}) => (stock[itemCode] ?? const <StockRecord>[])
       .where((r) => r.binCode == bin && (batch == null || r.batch == batch))
       .fold(0, (s, r) => s + r.quantity);
+
+  /// Stock of [itemCode] in the whole source warehouse.
+  double stockOf(String itemCode) =>
+      (stock[itemCode] ?? const <StockRecord>[]).fold(0, (s, r) => s + r.quantity);
 
   /// [stockIn] less what the rows here already take.
   double freeIn(String itemCode, String bin, {String? batch}) {

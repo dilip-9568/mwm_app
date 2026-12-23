@@ -211,7 +211,7 @@ class _PickingPageState extends ConsumerState<PickingPage> {
                     ? LocationRef(s.sourceWarehouse ?? s.pickList.warehouseCode, s.sourceBin)
                     : current == null
                         ? null
-                        : LocationRef(s.warehouseOf(current.lineNum), s.bins[current.lineNum]),
+                        : LocationRef(s.warehouseOf(current.lineNum), s.chosenBin(current.lineNum)),
                 usesFrom: true,
                 locked: s.locked || s.sourceBin != null,
                 onPickFrom: current == null ? null : () => _changeBin(s, current),
@@ -230,11 +230,7 @@ class _PickingPageState extends ConsumerState<PickingPage> {
                   key: _scanKey,
                   onScan: _ctrl.handleScan,
                   notice: s.notice,
-                  hint: s.sourceBin != null || (current != null && s.binConfirmed)
-                    ? l.scanItemHint
-                    : current == null
-                        ? null
-                        : l.scanBinHint(s.bins[current.lineNum]!),
+                  hint: s.sourceBin != null || (current != null && s.binConfirmed) ? l.scanItemHint : null,
                 ),
                 Expanded(
                   child: CustomScrollView(
@@ -284,24 +280,19 @@ class _PickingPageState extends ConsumerState<PickingPage> {
                                   _enterQty(s, line);
                                 },
                                 onLongPress: () => _enterQty(s, line),
-                                // ⊖ the bin the next scans come from.
+                                // ⊖ the warehouse, until a bin is scanned or
+                                // chosen for the line (old app).
                                 footer: LineLocations(
-                                    usesFrom: true, from: s.bins[line.lineNum], missing: l.lineScanBin),
+                                    usesFrom: true,
+                                    from: s.chosenBin(line.lineNum) ?? s.warehouseOf(line.lineNum),
+                                    missing: l.lineScanBin),
                                 // As in the old app, only what is left to
                                 // pick, counted down by each scan.
-                                trailing: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.end,
-                                  children: [
-                                    Text(
-                                      Fmt.qty(s.openOf(line.lineNum)),
-                                      key: ValueKey('left-${line.lineNum}'),
-                                      style: context.text.titleMedium?.copyWith(color: done ? p.success : null),
-                                    ),
-                                    Text(
-                                      s.items[line.itemCode]?.uom ?? '',
-                                      style: context.text.bodySmall?.copyWith(fontSize: 11),
-                                    ),
-                                  ],
+                                trailing: QtyText(
+                                  key: ValueKey('left-${line.lineNum}'),
+                                  quantity: Fmt.qty(s.openOf(line.lineNum)),
+                                  uom: s.items[line.itemCode]?.uom ?? '',
+                                  color: done ? p.success : null,
                                 ),
                               ),
                             );

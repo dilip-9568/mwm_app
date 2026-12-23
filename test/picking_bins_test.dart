@@ -91,10 +91,10 @@ class _Scans implements InventoryRepository {
 class _PickLists implements PickListRepository {
   List<PickInput>? saved;
   List<PickLine> lines = const [
-    PickLine(lineNum: 0, itemCode: 'A', binCode: 'MGS9099', requiredQty: 10),
-    PickLine(lineNum: 1, itemCode: 'B', binCode: 'MGS9098', requiredQty: 10),
+    PickLine(lineNum: 0, itemCode: 'A', binCode: 'MGS9099', defaultBin: 'MGS9099', requiredQty: 10),
+    PickLine(lineNum: 1, itemCode: 'B', binCode: 'MGS9098', defaultBin: 'MGS9098', requiredQty: 10),
     // No allocation and no warehouse default bin.
-    PickLine(lineNum: 2, itemCode: 'C', binCode: '', requiredQty: 10),
+    PickLine(lineNum: 2, itemCode: 'C', binCode: '', defaultBin: '', requiredQty: 10),
   ];
 
   @override
@@ -153,7 +153,7 @@ void main() {
       PickLine(
         lineNum: 0,
         itemCode: 'A',
-        binCode: 'MGS341',
+        binCode: 'MGS341', defaultBin: 'MGS341',
         requiredQty: 10,
         pickedQty: 10,
         batches: ['6900000006'],
@@ -169,6 +169,35 @@ void main() {
 
     expect(state().pickedBins(0), {'MGS341': 4, 'MGS375': 4, 'MGS400': 2});
     expect(state().changed, isFalse);
+  });
+
+  test('as in the old app, the bins of an earlier pick are not offered again', () async {
+    repo.lines = const [
+      PickLine(
+        lineNum: 0,
+        itemCode: 'A',
+        binCode: 'MGS341',
+        defaultBin: 'MGS-DEFAULT',
+        requiredQty: 10,
+        pickedQty: 4,
+        pickedByBin: {'MGS341': 4},
+        batchesByBin: {
+          'MGS341': {'X1': 4},
+        },
+      ),
+    ];
+    final c = await open();
+    expect(state().chosenBin(0), isNull);
+
+    // Without a bin scan the item comes from the default bin …
+    await c.handleScan('A/X1');
+    expect(state().scans.single.bin, 'MGS-DEFAULT');
+    expect(state().chosenBin(0), isNull);
+    // … and moves to the bin scanned next. What was saved stays where it was.
+    await c.handleScan('MGS375');
+    expect(state().chosenBin(0), 'MGS375');
+    await c.save();
+    expect(repo.saved!.single.byBin, {'MGS341': 4, 'MGS375': 1});
   });
 
   test('no line is selected when the pick list opens', () async {
@@ -290,8 +319,8 @@ void main() {
 
   group('lines from two warehouses (MGS and FGS), as in the old app', () {
     setUp(() => repo.lines = const [
-          PickLine(lineNum: 0, itemCode: 'A', binCode: 'MGS9099', requiredQty: 10, warehouseCode: 'MGS'),
-          PickLine(lineNum: 1, itemCode: 'C', binCode: 'FGS-90-9-9', requiredQty: 10, warehouseCode: 'FGS'),
+          PickLine(lineNum: 0, itemCode: 'A', binCode: 'MGS9099', defaultBin: 'MGS9099', requiredQty: 10, warehouseCode: 'MGS'),
+          PickLine(lineNum: 1, itemCode: 'C', binCode: 'FGS-90-9-9', defaultBin: 'FGS-90-9-9', requiredQty: 10, warehouseCode: 'FGS'),
         ]);
 
     test('each line is picked from a bin of its own warehouse', () async {
@@ -497,7 +526,7 @@ void main() {
         PickLine(
           lineNum: 0,
           itemCode: 'A',
-          binCode: 'MGS1',
+          binCode: 'MGS1', defaultBin: 'MGS1',
           requiredQty: 20,
           pickedQty: 10,
           pickedByBin: {'MGS1': 4, 'MGS2': 4, 'MGS3': 2},
@@ -544,7 +573,7 @@ void main() {
         PickLine(
           lineNum: 0,
           itemCode: 'A',
-          binCode: 'MGS1',
+          binCode: 'MGS1', defaultBin: 'MGS1',
           requiredQty: 20,
           pickedQty: 4,
           pickedByBin: {'MGS1': 4},
@@ -567,7 +596,7 @@ void main() {
 
     test('a saved serial counts and is not picked twice', () async {
       repo.lines = const [
-        PickLine(lineNum: 0, itemCode: 'B', binCode: 'MGS1', requiredQty: 3, pickedQty: 2, serials: ['S1', 'S2']),
+        PickLine(lineNum: 0, itemCode: 'B', binCode: 'MGS1', defaultBin: 'MGS1', requiredQty: 3, pickedQty: 2, serials: ['S1', 'S2']),
       ];
       final c = await open();
       expect([for (final p in state().picks) (p.serial, p.quantity)], [('S1', 1), ('S2', 1)]);
@@ -687,7 +716,7 @@ void main() {
         PickLine(
           lineNum: 0,
           itemCode: 'A',
-          binCode: 'MGS9099',
+          binCode: 'MGS9099', defaultBin: 'MGS9099',
           requiredQty: 10,
           pickedQty: 2,
           batches: ['6900000006'],
@@ -718,7 +747,7 @@ void main() {
         PickLine(
           lineNum: 1,
           itemCode: '02HXX000R2-0518',
-          binCode: 'MGS10802B',
+          binCode: 'MGS10802B', defaultBin: 'MGS10802B',
           requiredQty: 10,
           pickedQty: 3,
           batches: ['6900000010'],

@@ -3,7 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mwm_app/app/theme/app_theme.dart';
 import 'package:mwm_app/core/scanner/barcode_parser.dart';
+import 'package:mwm_app/core/widgets/item_line_tile.dart';
+import 'package:mwm_app/core/widgets/location.dart';
 import 'package:mwm_app/core/widgets/posting.dart';
+import 'package:mwm_app/features/delivery/application/delivery_controller.dart';
+import 'package:mwm_app/features/delivery/presentation/delivery_page.dart';
 import 'package:mwm_app/features/goods_receipt_po/application/grpo_controller.dart';
 import 'package:mwm_app/features/goods_receipt_po/presentation/po_receipt_page.dart';
 import 'package:mwm_app/features/picking/application/picking_controller.dart';
@@ -76,17 +80,18 @@ class _Picks implements PickListRepository {
           PickLine(
             lineNum: 0,
             itemCode: _code,
-            binCode: 'MGS10802B',
+            binCode: 'MGS10802B', defaultBin: 'MGS10802B',
             requiredQty: 20,
             pickedQty: 8,
             pickedByBin: {'MGS10802B': 5, 'MGS0101B': 3},
+            batches: ['BATCH-ONE', 'BATCH-TWO'],
             batchesByBin: {
               'MGS10802B': {'BATCH-ONE': 5},
               'MGS0101B': {'BATCH-TWO': 3},
             },
           ),
           // Never scanned, so it is not on the review page.
-          PickLine(lineNum: 1, itemCode: 'NOT-SCANNED', binCode: 'MGS10802B', requiredQty: 4),
+          PickLine(lineNum: 1, itemCode: 'NOT-SCANNED', binCode: 'MGS10802B', defaultBin: 'MGS10802B', requiredQty: 4),
         ],
       );
   @override
@@ -102,7 +107,7 @@ class _Orders implements PurchaseOrderRepository {
         docDate: DateTime(2026),
         dueDate: DateTime(2026),
         warehouseCode: 'MGS',
-        lines: const [PoLine(lineNum: 0, itemCode: _code, orderedQty: 20, warehouseCode: 'MGS')],
+        lines: const [PoLine(lineNum: 0, itemCode: _code, orderedQty: 30, receivedQty: 10, warehouseCode: 'MGS')],
       );
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -147,8 +152,8 @@ Future<void> _settle(WidgetTester tester) async {
 
 /// The document screens list every scan as its own card, on a small handheld.
 void main() {
-  Future<ProviderContainer> pump(WidgetTester tester, Widget page) async {
-    tester.view.physicalSize = const Size(720, 1280);
+  Future<ProviderContainer> pump(WidgetTester tester, Widget page, {double height = 1280}) async {
+    tester.view.physicalSize = Size(720, height);
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
     SharedPreferences.setMockInitialValues({});
@@ -178,17 +183,33 @@ void main() {
 
   Finder card(String key) => find.byKey(ValueKey(key));
 
+  /// What document line 0 still needs, as shown on its card.
+  String left(WidgetTester tester) => tester.widget<QtyText>(card('left-0')).quantity;
+
+  /// The bins or warehouses shown on the card of document line 0.
+  (String?, String?) shownOn(WidgetTester tester) {
+    final w = tester.widget<LineLocations>(find.descendant(
+        of: find.ancestor(of: card('left-0'), matching: find.byType(ItemLineTile)),
+        matching: find.byType(LineLocations)));
+    return (w.from, w.to);
+  }
+
+  /// The locations shown in the header.
+  (String?, String?) header(WidgetTester tester) {
+    final w = tester.widget<LocationHeader>(find.byType(LocationHeader));
+    return (w.from?.label, w.to?.label);
+  }
+
   testWidgets('picking: − on one scanned card changes that card only', (tester) async {
     final container = await pump(tester, const PickingPage(absEntry: 3));
     PickingState state() => container.read(pickingControllerProvider(3)).requireValue;
     // 20 ordered, 8 saved before: only the 12 left are shown, without the
     // saved batches (old app), and each scan counts it down.
-    String left() => tester.widget<Text>(card('left-0')).data!;
-    expect(left(), '12');
+    expect(left(tester), '12');
     expect(find.textContaining('BATCH-ONE'), findsNothing);
     await container.read(pickingControllerProvider(3).notifier).handleScan('BATCH-NEW');
     await tester.pump();
-    expect(left(), '9.5');
+    expect(left(tester), '9.5');
     await _settle(tester);
     // The new scan is scrolled into view. What SAP already holds is not
     // listed: it only counts on the pick line.
@@ -243,6 +264,91 @@ void main() {
     await _settle(tester);
 
     expect([for (final r in state().rows) (r.draft.batch, r.draft.quantity)], [('BATCH-ONE', 2.5), ('BATCH-TWO', 2.5)]);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('GR from Order: a line shows what is left and its warehouse, no bin before a scan', (tester) async {
+    final container = await pump(tester, const PoReceiptPage(docEntry: 7), height: 2400);
+    final c = container.read(grpoControllerProvider(7).notifier);
+    GrpoState state() => container.read(grpoControllerProvider(7)).requireValue;
+    // 30 ordered, 10 received before.
+    expect(left(tester), '20');
+    expect(shownOn(tester), (null, 'MGS'));
+    expect(header(tester), (null, 'MGS'));
+    // Scanned without a bin: still received into the default bin.
+    await c.handleScan('BATCH-ONE');
+    await _settle(tester);
+    expect(left(tester), '17.5');
+    expect(shownOn(tester), (null, 'MGS'));
+    expect(state().destinationOf(state().rows.single), const LocationRef('MGS', 'MGS-REC'));
+    // A chosen bin is shown and used by the next scan.
+    c.setDestination(const LocationRef('MGS', 'MGS0101B'));
+    await c.handleScan('BATCH-TWO');
+    await _settle(tester);
+    expect(shownOn(tester), (null, 'MGS0101B'));
+    expect(header(tester), (null, 'MGS0101B'));
+    expect([for (final r in state().rows) state().destinationOf(r).label], ['MGS-REC', 'MGS0101B']);
+
+    // The review: one row per scan with its bin and batch only.
+    await tester.tap(find.byIcon(Icons.save_rounded).last);
+    await _settle(tester);
+    final lines = tester.widget<TransactionReviewPage>(find.byType(TransactionReviewPage)).lines;
+    expect([for (final l in lines) (l.quantity, (l.footer! as LineLocations).to, l.chips.length)],
+        [(2.5, 'MGS-REC', 1), (2.5, 'MGS0101B', 1)]);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('GR from Order: locking the header shows the bin it locks', (tester) async {
+    final container = await pump(tester, const PoReceiptPage(docEntry: 7));
+    container.read(grpoControllerProvider(7).notifier).toggleLock();
+    await _settle(tester);
+    expect(header(tester), (null, 'MGS-REC'));
+  });
+
+  testWidgets('Transfer from Request: a line shows what is left and its warehouse, no bin before a scan',
+      (tester) async {
+    final container = await pump(tester, const TransferFromRequestPage(docEntry: 4), height: 2400);
+    final c = container.read(transferFromRequestProvider(4).notifier);
+    TfrState state() => container.read(transferFromRequestProvider(4)).requireValue;
+    expect(left(tester), '20');
+    expect(shownOn(tester), ('MGS', 'FGS'));
+    // An item scanned without a bin is still taken from the bin holding most.
+    await c.handleScan('BATCH-NEW');
+    await _settle(tester);
+    expect(left(tester), '17.5');
+    expect(shownOn(tester), ('MGS', 'FGS'));
+    expect(state().rows.single.fromBin, 'MGS10802B');
+    // Its own bin is shown once chosen.
+    await c.setSourceBin(0, 'MGS0101B');
+    await _settle(tester);
+    expect(shownOn(tester), ('MGS0101B', 'FGS'));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Delivery: every saved pick is its own row, on the page and the review', (tester) async {
+    final container = await pump(tester, const DeliveryPage(absEntry: 3), height: 2400);
+    final c = container.read(deliveryControllerProvider(3).notifier);
+    final tiles = tester.widgetList<ItemLineTile>(find.byType(ItemLineTile)).toList();
+    expect([
+      for (final t in tiles)
+        (t.code, (t.trailing! as QtyText).quantity, (t.footer! as LineLocations).from, (t.chips.single as LineChip).text)
+    ], [
+      (_code, '5', 'MGS10802B', 'BATCH-ONE'),
+      (_code, '3', 'MGS0101B', 'BATCH-TWO'),
+    ]);
+    // Nothing was picked of it, so it is not listed.
+    expect(find.text('NOT-SCANNED'), findsNothing);
+    // One scan checks the line: both its rows.
+    expect(tester.widgetList<Checkbox>(find.byType(Checkbox)).map((b) => b.value), [false, false]);
+    await c.handleScan('BATCH-ONE');
+    await _settle(tester);
+    expect(tester.widgetList<Checkbox>(find.byType(Checkbox)).map((b) => b.value), [true, true]);
+
+    await tester.tap(find.byIcon(Icons.save_rounded).last);
+    await _settle(tester);
+    final lines = tester.widget<TransactionReviewPage>(find.byType(TransactionReviewPage)).lines;
+    expect([for (final l in lines) (l.quantity, (l.footer! as LineLocations).from)],
+        [(5, 'MGS10802B'), (3, 'MGS0101B')]);
     expect(tester.takeException(), isNull);
   });
 

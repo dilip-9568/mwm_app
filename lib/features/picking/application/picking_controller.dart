@@ -49,7 +49,7 @@ class Pick {
   final double step;
 
   /// Picked with the lock off before a bin was scanned: it sits on the
-  /// line's planned bin until the picker scans or chooses the bin it really
+  /// default bin until the picker scans or chooses the bin it really
   /// came from, which then takes it.
   final bool waiting;
 
@@ -105,8 +105,18 @@ class PickingState {
   /// Row last scanned or tapped; target of "Remove selected row".
   final int? selectedPick;
 
-  /// Bin the next picks of each line come from (may be changed by the picker).
+  /// Bin the next picks of each line come from: the default bin of its
+  /// warehouse until the picker scans or chooses one. As in the old app, the
+  /// bins of an earlier pick are not offered again.
   final Map<int, String> bins;
+
+  /// The bin scanned or chosen for [lineNum]; null while its picks still go
+  /// to the default bin, so only the warehouse is shown.
+  String? chosenBin(int lineNum) {
+    final bin = bins[lineNum] ?? '';
+    final chosen = bin != line(lineNum).defaultBin || (current == lineNum && binConfirmed);
+    return chosen && bin.isNotEmpty ? bin : null;
+  }
 
   /// Quantity picked per line, over all its bins.
   Map<int, double> get picked => {for (final l in pickList.lines) l.lineNum: pickedOf(l.lineNum)};
@@ -192,10 +202,6 @@ class PickingState {
   /// Something new to save: what SAP holds is never changed here.
   bool get changed => picks.any((p) => !p.saved);
 
-  /// Bins and quantities [l] holds on the pick list in SAP.
-  static Map<String, double> savedBins(PickLine l) =>
-      l.pickedByBin.isNotEmpty ? l.pickedByBin : {if (l.pickedQty > 0) l.binCode: l.pickedQty};
-
   PickingState copyWith({
     List<Pick>? picks,
     int? selectedPick,
@@ -260,7 +266,7 @@ class PickingController extends AsyncNotifier<PickingState> {
       items: items,
       // A line saved from several bins comes back as 4 + 4 + 2, not 10 in one.
       picks: [for (final l in pl.lines) ..._savedPicks(l)],
-      bins: {for (final l in pl.lines) l.lineNum: l.binCode},
+      bins: {for (final l in pl.lines) l.lineNum: l.defaultBin},
       // No line is selected until the picker taps one or scans a bin/item.
       current: null,
       notice: ScanNotice(ScanTone.info, NoticeCode.ready),
@@ -268,27 +274,18 @@ class PickingController extends AsyncNotifier<PickingState> {
   }
 
   /// What SAP already holds for [l]: one per bin and batch, one per serial.
-  List<Pick> _savedPicks(PickLine l) {
-    Pick row(String bin, double qty, {String? batch, String? serial}) =>
-        Pick(id: ++_seq, lineNum: l.lineNum, bin: bin, quantity: qty, batch: batch, serial: serial, saved: true);
-    final serials = [...l.serials];
-    final out = <Pick>[];
-    for (final MapEntry(key: bin, value: qty) in PickingState.savedBins(l).entries) {
-      var left = qty;
-      while (serials.isNotEmpty && left >= 1) {
-        out.add(row(bin, 1, serial: serials.removeAt(0)));
-        left -= 1;
-      }
-      for (final MapEntry(key: batch, value: q) in (l.batchesByBin[bin] ?? const <String, double>{}).entries) {
-        final take = q < left ? q : left;
-        if (take <= 1e-9) continue;
-        out.add(row(bin, take, batch: batch));
-        left -= take;
-      }
-      if (left > 1e-9) out.add(row(bin, left));
-    }
-    return out;
-  }
+  List<Pick> _savedPicks(PickLine l) => [
+        for (final p in l.savedPicks)
+          Pick(
+            id: ++_seq,
+            lineNum: l.lineNum,
+            bin: p.bin,
+            quantity: p.quantity,
+            batch: p.batch,
+            serial: p.serial,
+            saved: true,
+          ),
+      ];
 
   PickingState get _s => state.requireValue;
   void _emit(PickingState s) => state = AsyncData(s);
@@ -474,9 +471,9 @@ class PickingController extends AsyncNotifier<PickingState> {
       _emit(_s.copyWith(bins: {..._s.bins, line.lineNum: src}, binConfirmed: true));
     }
     final bin = binOf(line.lineNum);
-    // Legacy rule: without a scanned bin the item comes from the line's
-    // planned bin (SAP allocation, else the warehouse default bin). Only a
-    // line with no bin at all waits for a bin scan.
+    // Legacy rule: without a scanned bin the item comes from the warehouse's
+    // default bin. Only a line of a warehouse without one waits for a bin
+    // scan.
     if (!_s.binConfirmed && bin.isEmpty) {
       return _say(ScanTone.warning, NoticeCode.rowLocationMissing, {'item': item.code});
     }

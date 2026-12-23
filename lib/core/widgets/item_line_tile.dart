@@ -56,7 +56,6 @@ class ItemLineTile extends StatelessWidget {
     this.statusColor,
     this.onTap,
     this.onLongPress,
-    this.dimmed = false,
   });
 
   final String code;
@@ -73,7 +72,6 @@ class ItemLineTile extends StatelessWidget {
   final Color? statusColor;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
-  final bool dimmed;
 
   @override
   Widget build(BuildContext context) {
@@ -97,48 +95,45 @@ class ItemLineTile extends StatelessWidget {
               children: [
                 AnimatedContainer(duration: AppDurations.base, width: 4, color: statusColor ?? Colors.transparent),
                 Expanded(
-                  child: Opacity(
-                    opacity: dimmed ? 0.55 : 1,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(AppSpace.sm, AppSpace.sm, AppSpace.sm, AppSpace.sm),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Row(
-                            children: [
-                              if (leading != null) ...[leading!, const SizedBox(width: AppSpace.sm)],
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      code,
-                                      style: context.text.labelMedium?.copyWith(
-                                        fontFamily: 'monospace',
-                                        color: p.accent,
-                                        fontWeight: FontWeight.w600,
-                                      ),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(AppSpace.sm, AppSpace.sm, AppSpace.sm, AppSpace.sm),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            if (leading != null) ...[leading!, const SizedBox(width: AppSpace.sm)],
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    code,
+                                    style: context.text.labelMedium?.copyWith(
+                                      fontFamily: 'monospace',
+                                      color: p.accent,
+                                      fontWeight: FontWeight.w600,
                                     ),
-                                    const SizedBox(height: 1),
-                                    Text(
-                                      description,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: context.text.titleSmall,
-                                    ),
-                                    if (chips.isNotEmpty) ...[
-                                      const SizedBox(height: 6),
-                                      Wrap(spacing: 4, runSpacing: 4, children: chips),
-                                    ],
+                                  ),
+                                  const SizedBox(height: 1),
+                                  Text(
+                                    description,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: context.text.titleSmall,
+                                  ),
+                                  if (chips.isNotEmpty) ...[
+                                    const SizedBox(height: 6),
+                                    Wrap(spacing: 4, runSpacing: 4, children: chips),
                                   ],
-                                ),
+                                ],
                               ),
-                              if (trailing != null) ...[const SizedBox(width: AppSpace.xs), trailing!],
-                            ],
-                          ),
-                          if (footer != null) ...[const SizedBox(height: AppSpace.xs), footer!],
-                        ],
-                      ),
+                            ),
+                            if (trailing != null) ...[const SizedBox(width: AppSpace.xs), trailing!],
+                          ],
+                        ),
+                        if (footer != null) ...[const SizedBox(height: AppSpace.xs), footer!],
+                      ],
                     ),
                   ),
                 ),
@@ -179,6 +174,29 @@ class QtyProgressText extends StatelessWidget {
       ],
     );
   }
+}
+
+/// A quantity on its own with its unit: on a document line, what is left to
+/// scan (old app), counted down by each scan.
+class QtyText extends StatelessWidget {
+  const QtyText({super.key, required this.quantity, required this.uom, this.color});
+  final String quantity;
+  final String uom;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            quantity,
+            style: context.text.titleMedium
+                ?.copyWith(color: color, fontFeatures: const [FontFeature.tabularFigures()]),
+          ),
+          Text(uom, style: context.text.bodySmall?.copyWith(fontSize: 11)),
+        ],
+      );
 }
 
 /// Swipe left to remove a scanned row.

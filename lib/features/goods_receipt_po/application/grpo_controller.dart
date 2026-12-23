@@ -48,6 +48,7 @@ class GrpoState {
     this.rows = const [],
     required this.destination,
     this.destinations = const {},
+    this.chosen = const {},
     this.destinationLocked = false,
     this.selected,
     this.selectedRow,
@@ -68,6 +69,10 @@ class GrpoState {
   /// (MGS and FGS), as in the old app: each line is received into the bin of
   /// its own warehouse, and a scanned bin becomes its warehouse's bin.
   final Map<String, LocationRef> destinations;
+
+  /// Warehouses whose bin was scanned or chosen here. The others still
+  /// receive into their default bin, which is not shown before a scan.
+  final Set<String> chosen;
 
   /// Set by scanning (or choosing) a bin, as in the old app. While it is off,
   /// a scanned bin goes to the selected row only.
@@ -100,6 +105,11 @@ class GrpoState {
   /// Bin the next scan of [line] is received into.
   LocationRef destinationFor(PoLine line) => destinations[po.warehouseOf(line)] ?? destination;
 
+  /// [loc] as shown before anything is scanned into it: as in the old app
+  /// only the warehouse, until a bin of it is scanned or chosen.
+  LocationRef shown(LocationRef loc) =>
+      chosen.contains(loc.warehouseCode) ? loc : LocationRef(loc.warehouseCode);
+
   /// Bin [row] is received into.
   LocationRef destinationOf(ReceiptRow row) => row.to ?? destinationFor(line(row.lineNum));
 
@@ -122,6 +132,7 @@ class GrpoState {
     List<ReceiptRow>? rows,
     LocationRef? destination,
     Map<String, LocationRef>? destinations,
+    Set<String>? chosen,
     bool? destinationLocked,
     int? selected,
     int? selectedRow,
@@ -135,6 +146,7 @@ class GrpoState {
         rows: rows ?? this.rows,
         destination: destination ?? this.destination,
         destinations: destinations ?? this.destinations,
+        chosen: chosen ?? this.chosen,
         destinationLocked: destinationLocked ?? this.destinationLocked,
         selected: selected ?? this.selected,
         selectedRow: clearSelectedRow ? null : (selectedRow ?? this.selectedRow),
@@ -392,6 +404,7 @@ class GrpoController extends AsyncNotifier<GrpoState> {
         ],
         destination: loc,
         destinations: {..._s.destinations, loc.warehouseCode: loc},
+        chosen: {..._s.chosen, loc.warehouseCode},
         destinationLocked: true,
       ));
 
@@ -401,8 +414,10 @@ class GrpoController extends AsyncNotifier<GrpoState> {
   }
 
   /// Unlocking releases the selected row too, so the next bin scanned does
-  /// not move a row that already has its bin.
+  /// not move a row that already has its bin. Locking chooses the header's
+  /// bin, so it is shown.
   void toggleLock() => _emit(_s.copyWith(
+        chosen: _s.destinationLocked ? null : {..._s.chosen, _s.destination.warehouseCode},
         destinationLocked: !_s.destinationLocked,
         clearSelectedRow: _s.destinationLocked,
       ));

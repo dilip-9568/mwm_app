@@ -154,6 +154,61 @@ void main() {
     ]);
   });
 
+  test('Pick list: every saved pick is read with its own bin, batch and serial', () async {
+    _Json at(String bin, double qty, int row) =>
+        {'BinAbsEntry': _bins[bin], 'Quantity': qty, 'SerialAndBatchNumbersBaseLine': row};
+    _Json pickLine(int n, double picked, List<_Json> bins, {List<_Json> batches = const [], List<_Json> serials = const []}) => {
+          'LineNumber': n,
+          'BaseObjectType': 17,
+          'OrderEntry': 5,
+          'OrderRowID': n,
+          'PickedQuantity': picked,
+          'ReleasedQuantity': 1,
+          'BatchNumbers': batches,
+          'SerialNumbers': serials,
+          'DocumentLinesBinAllocations': bins,
+        };
+    final sl = _FakeSl({
+      'PickLists(3)': {
+        'Absoluteentry': 3,
+        'PickListsLines': [
+          pickLine(0, 9, [at('MGS2', 4, 1), at('MGS1', 3, 0), at('MGS2', 2, 0)], batches: [
+            {'BatchNumber': 'X1', 'Quantity': 5},
+            {'BatchNumber': 'X2', 'Quantity': 4},
+          ]),
+          // The first serial lies in the second bin.
+          pickLine(1, 2, [at('MGS1', 1, 1), at('MGS2', 1, 0)], serials: [
+            {'InternalSerialNumber': 'S1'},
+            {'InternalSerialNumber': '', 'ManufacturerSerialNumber': 'S2'},
+          ]),
+          // No batch or serial: the bins only.
+          pickLine(2, 5, [at('MGS1', 2, -1), at('MGS3', 3, -1)]),
+          pickLine(3, 0, const []),
+        ],
+      },
+      'Orders(5)': {
+        'DocEntry': 5,
+        'DocNum': 50,
+        'CardCode': 'C1',
+        'CardName': 'Customer',
+        'DocumentLines': [
+          for (final (i, c) in ['K', 'P', 'P', 'P'].indexed) {'LineNum': i, 'ItemCode': c, 'WarehouseCode': 'MGS'},
+        ],
+      },
+    });
+    final session = await sl.open();
+    final pl =
+        await SlPickListRepository(session, await _activity(), SlInventoryRepository(session)).pickList(3);
+    expect([
+      for (final l in pl.lines) [for (final p in l.savedPicks) (p.bin, p.quantity, p.batch, p.serial)],
+    ], [
+      [('MGS2', 4.0, 'X2', null), ('MGS2', 2.0, 'X1', null), ('MGS1', 3.0, 'X1', null)],
+      [('MGS1', 1.0, null, 'S2'), ('MGS2', 1.0, null, 'S1')],
+      [('MGS1', 2.0, null, null), ('MGS3', 3.0, null, null)],
+      <Object>[],
+    ]);
+  });
+
   test('Transfer from Request: the scanned batches, source and target bins', () async {
     final sl = _FakeSl({
       'InventoryTransferRequests(9)': {

@@ -1924,12 +1924,6 @@ abstract class AppLocalizations {
   /// **'Serial missing'**
   String get serialMissing;
 
-  /// No description provided for @serialsCount.
-  ///
-  /// In en, this message translates to:
-  /// **'{count, plural, =1{1 serial} other{{count} serials}}'**
-  String serialsCount(int count);
-
   /// No description provided for @addSerial.
   ///
   /// In en, this message translates to:
@@ -2500,12 +2494,6 @@ abstract class AppLocalizations {
   /// **'Pick lines'**
   String get pickLines;
 
-  /// No description provided for @requiredQty.
-  ///
-  /// In en, this message translates to:
-  /// **'Required {qty}'**
-  String requiredQty(String qty);
-
   /// No description provided for @savePick.
   ///
   /// In en, this message translates to:
@@ -2523,12 +2511,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Scan the item barcode'**
   String get scanItemHint;
-
-  /// No description provided for @scanBinHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Scan bin {bin}'**
-  String scanBinHint(String bin);
 
   /// No description provided for @allPickedTitle.
   ///
@@ -2607,12 +2589,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This pick list is only partially picked. Only picked quantities will be delivered.'**
   String get partialDeliveryHint;
-
-  /// No description provided for @shortQty.
-  ///
-  /// In en, this message translates to:
-  /// **'{qty} short'**
-  String shortQty(String qty);
 
   /// No description provided for @deliveredTitle.
   ///
