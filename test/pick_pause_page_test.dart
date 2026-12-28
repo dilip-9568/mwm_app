@@ -53,6 +53,9 @@ class _Picks implements PickListRepository {
 
   /// What line 0 holds in SAP.
   double inSap = 0;
+
+  /// What the sales order needs of line 0.
+  double required = 20;
   String item = _ink;
 
   @override
@@ -71,7 +74,7 @@ class _Picks implements PickListRepository {
             itemCode: item,
             binCode: 'MGS9099',
             defaultBin: 'MGS9099',
-            requiredQty: 20,
+            requiredQty: required,
             pickedQty: inSap,
             pickedByBin: {if (inSap > 0) 'MGS9099': inSap},
             batchesByBin: {
@@ -288,6 +291,20 @@ void main() {
   });
 
   for (final locale in AppLocalizations.supportedLocales) {
+    testWidgets('a line with too much picked in SAP is named in ${locale.languageCode}', (tester) async {
+      picks
+        ..open = [3]
+        ..inSap = 18
+        ..required = 12.5;
+      await pump(tester, [paused(3)], locale: locale);
+      expect(find.text(l.overPickedTitle), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await openList(tester, 3);
+      expect(find.text(l.overPickedTitle), findsOneWidget);
+      expect(find.textContaining('• ${l.overPickedLine(_ink, '18', '12.5')}'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('everything fits a small handheld in ${locale.languageCode}', (tester) async {
       picks.open = [3];
       await pump(tester, [

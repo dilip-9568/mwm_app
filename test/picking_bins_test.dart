@@ -1001,11 +1001,40 @@ void main() {
         _items,
         {'A · X1': 2},
         hasBin: true,
+        scanned: {0},
       );
 
       final error = issues.singleWhere((i) => i.isError);
       expect(error.code, IssueCode.insufficientStock);
       expect(error.args, {'item': 'A · X1', 'available': '2'});
+    });
+
+    test('a line SAP holds too much of is a warning and does not block the others', () async {
+      repo.lines = [
+        const PickLine(
+          lineNum: 0,
+          itemCode: 'A',
+          binCode: 'MGS9099',
+          defaultBin: 'MGS9099',
+          requiredQty: 4,
+          pickedQty: 10,
+          pickedByBin: {'MGS9099': 10},
+          batchesByBin: {
+            'MGS9099': {'X1': 10},
+          },
+        ),
+        ...repo.lines.skip(1),
+      ];
+      final c = await open();
+      await c.addEntered(1, 10);
+      expect(await c.handleScan('A/X1'), ScanTone.warning);
+      expect(state().notice!.code, NoticeCode.lineComplete);
+      final over = c.validate().singleWhere((i) => i.code == IssueCode.overPicked);
+      expect(over.isError, isFalse);
+      expect(over.args, {'item': 'A', 'picked': '10', 'required': '4'});
+      expect(c.validate().hasErrors, isFalse);
+      await c.save();
+      expect([for (final p in repo.saved!) p.lineNum], [1]);
     });
   });
 

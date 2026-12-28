@@ -166,6 +166,8 @@ class PickLine {
   /// Default bin of the line's warehouse, which an item scanned without a
   /// bin is picked from (old app). Empty when the warehouse has none.
   final String defaultBin;
+
+  /// What is to be picked in all, by what the sales order needs now.
   final double requiredQty;
   final double pickedQty;
 
@@ -185,6 +187,10 @@ class PickLine {
   final Map<String, List<String>> serialsByBin;
 
   bool get isComplete => pickedQty >= requiredQty;
+
+  /// How much more SAP holds than the line requires: its sales order was
+  /// lowered after it was picked.
+  double get overPicked => pickedQty > requiredQty + 1e-9 ? pickedQty - requiredQty : 0;
 
   /// Bins and quantities the line holds on the pick list in SAP.
   Map<String, double> get savedBins => pickedByBin.isNotEmpty ? pickedByBin : {if (pickedQty > 0) binCode: pickedQty};
@@ -273,6 +279,7 @@ class PickList {
   double get pickedTotal => lines.fold(0, (s, l) => s + l.pickedQty);
   double get progress => requiredTotal == 0 ? 0 : (pickedTotal / requiredTotal).clamp(0, 1);
   int get completedLines => lines.where((l) => l.isComplete).length;
+  bool get overPicked => lines.any((l) => l.overPicked > 0);
 
   PickStatus get status {
     if (delivered) return PickStatus.delivered;

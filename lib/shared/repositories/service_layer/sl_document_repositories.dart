@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' show min;
 
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
@@ -664,7 +665,8 @@ PickInput withPicks(PickLine line, List<SavedPick> before, PickInput? add) {
 }
 
 /// The message for lines that would hold more than they require, because SAP
-/// holds more of them than when the list was opened here; null when none does.
+/// holds more of them than when the list was opened here, or their sales order
+/// was lowered since; null when none does.
 /// [held]: before this save, [whole]: with it, [added]: picked here.
 String? _tooMuchPickedMessage(
     PickList pl, Map<int, List<SavedPick>> held, Map<int, PickInput?> whole, Map<int, PickInput> added) {
@@ -678,7 +680,8 @@ String? _tooMuchPickedMessage(
         ' · Still open ${_qty(open > 0 ? open : 0)} · Picked here ${_qty(added[n]!.pickedQty)}');
   }
   if (rows.isEmpty) return null;
-  return 'More was picked on this pick list in SAP after it was opened here:\n\n${rows.join('\n')}\n\n'
+  return 'More was picked on this pick list in SAP, or its sales order was lowered, after it was opened here:'
+      '\n\n${rows.join('\n')}\n\n'
       'Lower or remove these scans, or open the pick list again. Nothing was saved.';
 }
 
@@ -820,8 +823,33 @@ class SlPurchaseOrderRepository implements PurchaseOrderRepository {
 // Pick lists (OPKL) and deliveries (ODLN)
 // ---------------------------------------------------------------------------
 
+/// What a pick list line ([pick]) requires by now, in all, given the [row] of
+/// the document it was released from: what was released, but no more than the
+/// sales order row orders, nor than is picked already and still open on it.
+/// SAP leaves the released quantity (PKL1) as it was when the row is lowered,
+/// closed or delivered otherwise later on.
+@visibleForTesting
+double pickRequired(Json pick, Json row) {
+  final picked = _num(pick['PickedQuantity']);
+  final before = _num(pick['PreviouslyReleasedQuantity']);
+  final released = before > 0 ? before : _num(pick['ReleasedQuantity']) + picked;
+  // A reserve invoice can't be changed once it is added.
+  if ('${pick['BaseObjectType']}' != '${SapObject.salesOrder.objType}' || row['Quantity'] == null) return released;
+  final ordered = _num(row['Quantity']);
+  final open = row['LineStatus'] == 'bost_Close' ? 0.0 : _num(row['RemainingOpenQuantity'] ?? ordered);
+  // Sold in another unit than it is stocked in, the larger number counts, as
+  // SAP does not say which unit the pick list is in: no pick is refused that
+  // the row still needs.
+  final stocked = _num(row['InventoryQuantity']);
+  final unit = ordered > 0 && stocked > ordered ? stocked / ordered : 1.0;
+  // SAP does not say either whether the picks were delivered, and so left the
+  // open quantity already. Both limits together are right either way.
+  return min(released, min(ordered * unit, picked + open * unit));
+}
+
 /// Reads pick lists together with the sales orders / reserve invoices they
-/// were released from (item, warehouse and customer live there).
+/// were released from (item, warehouse, customer and what is still ordered
+/// live there).
 class _PickLists {
   _PickLists(this._d);
   final _Docs _d;
@@ -876,7 +904,6 @@ class _PickLists {
       final defaultBin = md.binManaged(whs) ? md.warehouses[whs]?.defaultBin ?? '' : whs;
       final bin = md.binManaged(whs) ? suggested ?? defaultBin : whs;
       final picked = _num(l['PickedQuantity']);
-      final released = _num(l['PreviouslyReleasedQuantity']);
       final batchRows = _list(l['BatchNumbers']);
       final byBin = <String, double>{};
       final batchesByBin = <String, Map<String, double>>{};
@@ -926,7 +953,7 @@ class _PickLists {
         binCode: bin,
         defaultBin: defaultBin,
         warehouseCode: whs,
-        requiredQty: released > 0 ? released : _num(l['ReleasedQuantity']) + picked,
+        requiredQty: pickRequired(l, bl),
         pickedQty: picked,
         batches: [
           for (final b in batchRows)
@@ -969,7 +996,8 @@ class SlPickListRepository implements PickListRepository {
 
   @override
   Future<List<PickList>> openPickLists() async => (await _p.open())
-      .where((p) => p.status == PickStatus.released || p.status == PickStatus.partiallyPicked)
+      // One with too much picked needs somebody to correct it.
+      .where((p) => p.status == PickStatus.released || p.status == PickStatus.partiallyPicked || p.overPicked)
       .toList()
     ..sort((a, b) => a.absEntry.compareTo(b.absEntry));
 
@@ -1019,7 +1047,10 @@ class SlPickListRepository implements PickListRepository {
     for (final line in pl.lines) {
       final n = line.lineNum;
       final changes = added.containsKey(n) || (unanswered?.held.containsKey(n) ?? false);
-      if (!await _readable(line, pl.warehouseOf(line))) {
+      // A line SAP holds too much of stays as it is: the lowered sales order
+      // row can't take all of its batches again.
+      final leave = !changes && line.overPicked > 0;
+      if (leave || !await _readable(line, pl.warehouseOf(line))) {
         if (changes) throw SapException(_unreadablePicksMessage(line));
         whole[n] = null;
         continue;

@@ -379,6 +379,7 @@ class _PickingPageState extends ConsumerState<PickingPage> {
                             ],
                           ),
                         ),
+                        if (s.pickList.overPicked) SliverToBoxAdapter(child: _OverPickedCard(s.pickList)),
                         if (s.pickList.lines.isNotEmpty && s.doneLines == s.pickList.lines.length)
                           const SliverToBoxAdapter(child: _AllPickedCard()),
                         SliverToBoxAdapter(child: SectionHeader(title: l.pickLines, count: s.shownLines.length)),
@@ -631,6 +632,32 @@ class _LeavingLineState extends State<_LeavingLine> with SingleTickerProviderSta
           ),
         ),
       );
+}
+
+/// Lines SAP holds more of than their sales order needs by now. Only SAP
+/// Business One can lower what it holds.
+class _OverPickedCard extends StatelessWidget {
+  const _OverPickedCard(this.pickList);
+  final PickList pickList;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = context.l10n;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(AppSpace.md, AppSpace.sm, AppSpace.md, 0),
+      child: InfoBanner(
+        title: l.overPickedTitle,
+        message: [
+          l.overPickedMessage,
+          for (final line in pickList.lines)
+            if (line.overPicked > 0)
+              '• ${l.overPickedLine(line.itemCode, Fmt.qty(line.pickedQty), Fmt.qty(line.requiredQty))}',
+        ].join('\n'),
+        tone: Tone.danger,
+        icon: Icons.warning_amber_rounded,
+      ),
+    );
+  }
 }
 
 class _AllPickedCard extends StatelessWidget {

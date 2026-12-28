@@ -30,6 +30,7 @@ enum IssueCode {
   incompleteLines,
   binsNotCounted,
   noUnitPrice,
+  overPicked,
 }
 
 @immutable
@@ -185,9 +186,10 @@ abstract final class DocumentValidators {
   }
 
   /// [short] holds the stock (item -> available) of items more is picked of
-  /// than their bin and batch hold.
+  /// than their bin and batch hold, [scanned] the lines with something new to
+  /// save.
   static List<ValidationIssue> picking(PickList pl, Map<int, double> picked, Map<int, List<String>> serials,
-      Map<String, Item> items, Map<String, double> short, {required bool hasBin}) {
+      Map<String, Item> items, Map<String, double> short, {required bool hasBin, required Set<int> scanned}) {
     final issues = <ValidationIssue>[];
     if (picked.values.every((q) => q <= 0)) issues.add(const ValidationIssue.error(IssueCode.noLines));
     if (!hasBin) issues.add(const ValidationIssue.error(IssueCode.missingBin, {'side': 'source'}));
@@ -203,8 +205,13 @@ abstract final class DocumentValidators {
           'qty': _q(qty),
         }));
       }
-      if (qty > l.requiredQty) {
-        issues.add(ValidationIssue.error(IssueCode.exceedsOpen, {'item': l.itemCode, 'open': _q(l.requiredQty)}));
+      if (qty > l.requiredQty + 1e-9) {
+        // What SAP holds already can't be lowered here: that must not keep the
+        // other lines from being saved.
+        issues.add(scanned.contains(l.lineNum)
+            ? ValidationIssue.error(IssueCode.exceedsOpen, {'item': l.itemCode, 'open': _q(l.requiredQty)})
+            : ValidationIssue.warning(
+                IssueCode.overPicked, {'item': l.itemCode, 'picked': _q(qty), 'required': _q(l.requiredQty)}));
       }
     }
     for (final MapEntry(key: item, value: available) in short.entries) {

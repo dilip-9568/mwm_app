@@ -616,9 +616,13 @@
   "scansNotInSap": "Nicht in SAP: behalten",
   "scansAreInSap": "In SAP: hier entfernen",
   "inSapNow": "Jetzt in SAP: {qty} von {total}",
-  "pausedClosedMessage": "Diese Pickliste ist in SAP nicht mehr offen: Sie wurde abgeschlossen, geschlossen oder entfernt. Diese Scans sind nur auf diesem Gerät.",
+  "pausedClosedMessage": "Auf dieser Pickliste ist in SAP nichts mehr zu picken: Sie wurde abgeschlossen, geschlossen oder entfernt, oder ihr Kundenauftrag wurde geändert. Diese Scans sind nur auf diesem Gerät.",
   "openPickList": "Pickliste öffnen",
   "deleteScans": "Scans löschen",
   "noPausedLists": "Keine pausierten Picklisten",
-  "noPausedListsHint": "Scans, mit denen Sie eine Pickliste verlassen, bleiben auf diesem Gerät und erscheinen hier, bis sie in SAP gespeichert sind."
+  "noPausedListsHint": "Scans, mit denen Sie eine Pickliste verlassen, bleiben auf diesem Gerät und erscheinen hier, bis sie in SAP gespeichert sind.",
+  "overPickedTitle": "Zu viel gepickt",
+  "overPickedMessage": "Der Kundenauftrag wurde verringert, nachdem diese Artikel gepickt wurden. Der Pick muss in SAP Business One korrigiert werden.",
+  "overPickedLine": "{item}: {picked} gepickt, {required} benötigt",
+  "issueOverPicked": "{item}: In SAP sind {picked} gepickt, der Kundenauftrag benötigt aber nur noch {required}. Bitte den Pick in SAP Business One korrigieren."
 }

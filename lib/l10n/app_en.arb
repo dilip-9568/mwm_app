@@ -749,9 +749,15 @@
   "scansAreInSap": "In SAP: remove them here",
   "inSapNow": "SAP now: {qty} of {total}",
   "@inSapNow": {"placeholders": {"qty": {"type": "String"}, "total": {"type": "String"}}},
-  "pausedClosedMessage": "This pick list is not open in SAP any more: it was completed, closed or removed. These scans are only on this device.",
+  "pausedClosedMessage": "SAP has nothing left to pick on this pick list: it was completed, closed or removed, or its sales order was changed. These scans are only on this device.",
   "openPickList": "Open pick list",
   "deleteScans": "Delete scans",
   "noPausedLists": "No paused pick lists",
-  "noPausedListsHint": "Scans you leave a pick list with are kept on this device and shown here until they are saved in SAP."
+  "noPausedListsHint": "Scans you leave a pick list with are kept on this device and shown here until they are saved in SAP.",
+  "overPickedTitle": "Too much picked",
+  "overPickedMessage": "The sales order was lowered after these items were picked. The pick has to be corrected in SAP Business One.",
+  "overPickedLine": "{item}: {picked} picked, {required} needed",
+  "@overPickedLine": {"placeholders": {"item": {"type": "String"}, "picked": {"type": "String"}, "required": {"type": "String"}}},
+  "issueOverPicked": "{item}: {picked} are picked in SAP, but the sales order now needs only {required}. Correct the pick in SAP Business One.",
+  "@issueOverPicked": {"placeholders": {"item": {"type": "String"}, "picked": {"type": "String"}, "required": {"type": "String"}}}
 }

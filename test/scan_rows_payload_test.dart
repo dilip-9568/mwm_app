@@ -373,6 +373,105 @@ void main() {
     ]);
   });
 
+  group('What a pick list line still requires', () {
+    double required({
+      double picked = 0,
+      double released = 100,
+      double? ordered = 100,
+      double? open = 100,
+      bool closed = false,
+      double? stocked,
+      Object type = 17,
+    }) =>
+        pickRequired({
+          'BaseObjectType': type,
+          'PickedQuantity': picked,
+          'ReleasedQuantity': released - picked,
+          'PreviouslyReleasedQuantity': released,
+        }, {
+          'Quantity': ?ordered,
+          'RemainingOpenQuantity': ?open,
+          'InventoryQuantity': ?stocked,
+          'LineStatus': closed ? 'bost_Close' : 'bost_Open',
+        });
+
+    test('is what was released, unless the sales order needs less', () {
+      expect(required(), 100);
+      expect(required(released: 60), 60);
+      expect(required(ordered: 80, open: 80), 80);
+      expect(required(ordered: 80, open: 80, picked: 30), 80);
+      expect(required(ordered: 80, open: 80, picked: 90), 80);
+      // Raised: the rest has to be released first.
+      expect(required(ordered: 150, open: 150), 100);
+    });
+
+    test('counts what was delivered', () {
+      // 40 picked here and delivered; then lowered to 80.
+      expect(required(picked: 40, open: 60), 100);
+      expect(required(picked: 40, ordered: 80, open: 40), 80);
+      // 60 delivered without this list; then lowered to 80.
+      expect(required(released: 40, open: 40), 40);
+      expect(required(released: 40, ordered: 80, open: 20), 20);
+      expect(required(open: 0), 0);
+    });
+
+    test('is nothing more once the row is closed', () {
+      expect(required(closed: true), 0);
+      expect(required(closed: true, picked: 40), 40);
+    });
+
+    test('is what was released where SAP does not tell or allow anything else', () {
+      expect(required(ordered: null, open: null), 100);
+      expect(required(ordered: 80, open: null), 80);
+      expect(required(type: 13, ordered: 80, open: 0, closed: true), 100);
+      expect(required(type: '17', ordered: 80, open: 80), 80);
+      // 5 boxes of 20: never less than what may be 100 pieces.
+      expect(required(ordered: 5, open: 5, stocked: 100), 100);
+      expect(required(ordered: 80, open: 80, stocked: 0), 80);
+    });
+  });
+
+  test('Open pick lists: one without anything left is not offered, one with too much picked is', () async {
+    _Json list(int n, double picked, int row) => {
+          'Absoluteentry': n,
+          'PickListsLines': [
+            {
+              'LineNumber': 0,
+              'BaseObjectType': 17,
+              'OrderEntry': 5,
+              'OrderRowID': row,
+              'PickedQuantity': picked,
+              'ReleasedQuantity': 10 - picked,
+              'PreviouslyReleasedQuantity': 10,
+            },
+          ],
+        };
+    _Json row(int n, double qty, {bool closed = false}) => {
+          'LineNum': n,
+          'ItemCode': 'P',
+          'WarehouseCode': 'MGS',
+          'Quantity': qty,
+          'RemainingOpenQuantity': qty,
+          'LineStatus': closed ? 'bost_Close' : 'bost_Open',
+        };
+    final sl = _FakeSl({
+      'PickLists': {
+        // Lowered; closed; picked in full; lowered to what is picked; below it.
+        'value': [list(1, 0, 0), list(2, 0, 1), list(3, 10, 2), list(4, 4, 0), list(5, 6, 0)],
+      },
+      'Orders(5)': {
+        'DocEntry': 5,
+        'DocNum': 50,
+        'CardCode': 'C1',
+        'CardName': 'Customer',
+        'DocumentLines': [row(0, 4), row(1, 10, closed: true), row(2, 10)],
+      },
+    });
+    final session = await sl.open();
+    final open = await SlPickListRepository(session, await _activity(), SlInventoryRepository(session)).openPickLists();
+    expect([for (final p in open) (p.absEntry, p.requiredTotal, p.overPicked)], [(1, 4, false), (5, 4, true)]);
+  });
+
   group('Pick list save adds to what SAP holds at that moment', () {
     late _FakeSl sl;
     late SlSession session;
@@ -504,6 +603,64 @@ void main() {
       await b.setLast(10);
       await b.save();
       expectHeld(50, {'X1': 40, 'X2': 10}, {11: 40, 12: 10});
+    });
+
+    group('the sales order lowered after the release', () {
+      late _Json order;
+      setUp(() => order = sl.docs['Orders(5)']!);
+      void lower(int n, num qty) => ((order['DocumentLines'] as List)[n] as _Json)
+          .addAll({'Quantity': qty, 'RemainingOpenQuantity': qty});
+
+      test('is all that is asked for and taken (client, Observation 2)', () async {
+        lower(0, 20);
+        final a = await open();
+        expect([for (final l in a._state.pickList.lines) l.requiredQty], [20, 50]);
+        await a.pick('MGS1', 'X1', 5);
+        expect(a._state.openOf(0), 15);
+        await a._picking.setPickQty(a._state.scans.last.id, 50);
+        expect(a._state.scans.last.quantity, 20);
+        await a.save();
+        expectHeld(20, {'X1': 20}, {11: 20});
+      });
+
+      test('while the list is open here, the save is refused; opened again, the scan is marked', () async {
+        final a = await open();
+        await a.pick('MGS1', 'X1', 40);
+        lower(0, 30);
+        sl.written.clear();
+        expect(
+          await refusal(a.save()),
+          allOf(contains('or its sales order was lowered'),
+              contains('• K\n   In SAP 0 of 30 · Still open 30 · Picked here 40')),
+        );
+        expect(sl.written, isEmpty);
+
+        final again = await open(again: a);
+        expect(again._picking.problemsOf(again._state.scans.single), [PickProblem.overLine]);
+        expect(again._state.overOf(0), 10);
+        await again.setLast(30);
+        await again.save();
+        expectHeld(30, {'X1': 30}, {11: 30});
+      });
+
+      test('below what is picked: the other lines are saved, that one stays as SAP has it', () async {
+        ((order['DocumentLines'] as List)[1] as _Json)['ItemCode'] = 'K';
+        final a = await open();
+        await a.pick('MGS1', 'X1', 40);
+        await a.save();
+        lower(0, 10);
+        // The row can't hold 40 of the batch any more.
+        ((order['DocumentLines'] as List)[0] as _Json)['BatchNumbers'] = <Object>[];
+
+        final b = await open();
+        expect(b._state.pickList.lines.first.overPicked, 30);
+        await b.pick('MGS2', 'X2', 7);
+        expect((await b.save()).partial, isTrue);
+        expectHeld(40, {'X1': 40}, {11: 40});
+        expectHeld(7, {'X2': 7}, {12: 7}, line: 1);
+        final rows = (order['DocumentLines'] as List).cast<_Json>();
+        expect([for (final r in rows) (r['BatchNumbers'] as List).length], [0, 1]);
+      });
     });
 
     test('a line taken off the list meanwhile is named', () async {

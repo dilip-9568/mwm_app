@@ -2161,7 +2161,7 @@ class AppLocalizationsHu extends AppLocalizations {
 
   @override
   String get pausedClosedMessage =>
-      'Ez a szedési lista már nincs nyitva az SAP-ban: befejezték, lezárták vagy törölték. Ezek a beolvasások csak ezen az eszközön vannak.';
+      'Ezen a szedési listán az SAP-ban már nincs mit kiszedni: befejezték, lezárták vagy törölték, vagy módosították a vevői rendelését. Ezek a beolvasások csak ezen az eszközön vannak.';
 
   @override
   String get openPickList => 'Lista megnyitása';
@@ -2175,4 +2175,21 @@ class AppLocalizationsHu extends AppLocalizations {
   @override
   String get noPausedListsHint =>
       'Ha elhagy egy szedési listát, a beolvasások ezen az eszközön maradnak, és itt láthatók, amíg nincsenek mentve az SAP-ban.';
+
+  @override
+  String get overPickedTitle => 'Túl sok kiszedve';
+
+  @override
+  String get overPickedMessage =>
+      'A vevői rendelést csökkentették, miután ezeket a cikkeket kiszedték. A szedést az SAP Business One-ban kell javítani.';
+
+  @override
+  String overPickedLine(String item, String picked, String required) {
+    return '$item: $picked kiszedve, $required szükséges';
+  }
+
+  @override
+  String issueOverPicked(String item, String picked, String required) {
+    return '$item: az SAP-ban $picked van kiszedve, de a vevői rendeléshez már csak $required kell. Javítsa a szedést az SAP Business One-ban.';
+  }
 }

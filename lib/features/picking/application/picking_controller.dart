@@ -1106,6 +1106,7 @@ class PickingController extends AsyncNotifier<PickingState> {
       _s.items,
       short,
       hasBin: _s.scans.every((p) => p.bin.isNotEmpty),
+      scanned: {for (final p in _s.scans) p.lineNum},
     );
   }
 

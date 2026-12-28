@@ -616,9 +616,13 @@
   "scansNotInSap": "Nincsenek: megtartás",
   "scansAreInSap": "Benne vannak: törlés innen",
   "inSapNow": "Most az SAP-ban: {qty} / {total}",
-  "pausedClosedMessage": "Ez a szedési lista már nincs nyitva az SAP-ban: befejezték, lezárták vagy törölték. Ezek a beolvasások csak ezen az eszközön vannak.",
+  "pausedClosedMessage": "Ezen a szedési listán az SAP-ban már nincs mit kiszedni: befejezték, lezárták vagy törölték, vagy módosították a vevői rendelését. Ezek a beolvasások csak ezen az eszközön vannak.",
   "openPickList": "Lista megnyitása",
   "deleteScans": "Beolvasások törlése",
   "noPausedLists": "Nincs szüneteltetett szedési lista",
-  "noPausedListsHint": "Ha elhagy egy szedési listát, a beolvasások ezen az eszközön maradnak, és itt láthatók, amíg nincsenek mentve az SAP-ban."
+  "noPausedListsHint": "Ha elhagy egy szedési listát, a beolvasások ezen az eszközön maradnak, és itt láthatók, amíg nincsenek mentve az SAP-ban.",
+  "overPickedTitle": "Túl sok kiszedve",
+  "overPickedMessage": "A vevői rendelést csökkentették, miután ezeket a cikkeket kiszedték. A szedést az SAP Business One-ban kell javítani.",
+  "overPickedLine": "{item}: {picked} kiszedve, {required} szükséges",
+  "issueOverPicked": "{item}: az SAP-ban {picked} van kiszedve, de a vevői rendeléshez már csak {required} kell. Javítsa a szedést az SAP Business One-ban."
 }

@@ -138,6 +138,8 @@ class _PickListPageState extends ConsumerState<PickListPage> {
                         status: StatusBadge(label: p.status.label(l), tone: p.status.tone, dot: true),
                         flags: [
                           if (drafts[p.absEntry] case final draft?) _pausedBadge(draft),
+                          if (p.overPicked)
+                            StatusBadge(label: l.overPickedTitle, tone: Tone.danger, icon: Icons.warning_amber_rounded),
                           if (p.priority != Priority.normal) StatusBadge(label: p.priority.label(l), tone: p.priority.tone),
                         ],
                         progress: p.progress,

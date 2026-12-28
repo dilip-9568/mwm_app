@@ -2249,7 +2249,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get pausedClosedMessage =>
-      'This pick list is not open in SAP any more: it was completed, closed or removed. These scans are only on this device.';
+      'SAP has nothing left to pick on this pick list: it was completed, closed or removed, or its sales order was changed. These scans are only on this device.';
 
   @override
   String get openPickList => 'Open pick list';
@@ -2263,4 +2263,21 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get noPausedListsHint =>
       'Scans you leave a pick list with are kept on this device and shown here until they are saved in SAP.';
+
+  @override
+  String get overPickedTitle => 'Too much picked';
+
+  @override
+  String get overPickedMessage =>
+      'The sales order was lowered after these items were picked. The pick has to be corrected in SAP Business One.';
+
+  @override
+  String overPickedLine(String item, String picked, String required) {
+    return '$item: $picked picked, $required needed';
+  }
+
+  @override
+  String issueOverPicked(String item, String picked, String required) {
+    return '$item: $picked are picked in SAP, but the sales order now needs only $required. Correct the pick in SAP Business One.';
+  }
 }
