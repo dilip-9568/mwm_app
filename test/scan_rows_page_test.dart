@@ -42,6 +42,11 @@ const _countPage = BinCountPage(docEntry: 5, binCode: 'MGS10802B', binScanned: t
 const _customer = BusinessPartner(cardCode: 'C1', name: 'Customer', city: '');
 
 class _Inventory implements InventoryRepository {
+  _Inventory({this.stock = 1000});
+
+  /// On hand of every item, batch and bin; null: SAP can't be reached.
+  double? stock;
+
   @override
   Future<ScanResolution> resolve(String raw, BarcodeParser parser) async => ScanResolution(
         parsed: ParsedBarcode(
@@ -57,7 +62,8 @@ class _Inventory implements InventoryRepository {
   @override
   Future<double?> warehouseCost(String itemCode, String warehouseCode) async => 3;
   @override
-  Future<double> available(String itemCode, LocationRef location, {String? batch, String? serial}) async => 1000;
+  Future<double> available(String itemCode, LocationRef location, {String? batch, String? serial}) async =>
+      stock ?? (throw const SapException('no connection'));
   @override
   Future<List<StockRecord>> stockForItem(String itemCode) async => const [
         StockRecord(itemCode: _code, warehouseCode: 'MGS', binCode: 'MGS10802B', quantity: 100, batch: 'BATCH-NEW'),
@@ -163,7 +169,7 @@ Future<void> _settle(WidgetTester tester) async {
 
 /// The document screens list every scan as its own card, on a small handheld.
 void main() {
-  Future<ProviderContainer> pump(WidgetTester tester, Widget page, {double height = 1280, _Countings? countings}) async {
+  Future<ProviderContainer> pump(WidgetTester tester, Widget page, {double height = 1280, _Countings? countings, _Inventory? inventory}) async {
     tester.view.physicalSize = Size(720, height);
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
@@ -172,7 +178,7 @@ void main() {
     await tester.pumpWidget(ProviderScope(
       overrides: [
         sharedPreferencesProvider.overrideWithValue(prefs),
-        inventoryRepositoryProvider.overrideWithValue(_Inventory()),
+        inventoryRepositoryProvider.overrideWithValue(inventory ?? _Inventory()),
         pickListRepositoryProvider.overrideWithValue(_Picks()),
         purchaseOrderRepositoryProvider.overrideWithValue(_Orders()),
         transferRequestRepositoryProvider.overrideWithValue(_Requests()),
@@ -253,6 +259,66 @@ void main() {
     expect(find.byType(TransactionReviewPage), findsOneWidget);
     final lines = tester.widget<TransactionReviewPage>(find.byType(TransactionReviewPage)).lines;
     expect([for (final l in lines) (l.code, l.quantity)], [(_code, 2.5), (_code, 2.5)]);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('picking: + stops at what the bin holds', (tester) async {
+    // Two tins of 2.5 in the bin, 12 still needed.
+    final container = await pump(tester, const PickingPage(absEntry: 3), inventory: _Inventory(stock: 5));
+    PickingState state() => container.read(pickingControllerProvider(3)).requireValue;
+    await container.read(pickingControllerProvider(3).notifier).handleScan('BATCH-NEW');
+    await _settle(tester);
+    final row = card('pick-${state().scans.single.id}');
+    final plus = find.descendant(of: row, matching: find.byIcon(Icons.add_rounded));
+    await tester.tap(plus);
+    await _settle(tester);
+    expect(state().scans.single.quantity, 5);
+
+    await tester.tap(plus);
+    await _settle(tester);
+    expect(state().scans.single.quantity, 5);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('picking: the keypad of a line is limited to what its bin holds', (tester) async {
+    final inventory = _Inventory(stock: 3);
+    final container = await pump(tester, const PickingPage(absEntry: 3), height: 2400, inventory: inventory);
+    PickingState state() => container.read(pickingControllerProvider(3)).requireValue;
+    await tester.tap(card('left-1'));
+    await _settle(tester);
+    expect(find.text('Available at source: 3'), findsOneWidget);
+    await tester.tap(find.text('9'));
+    await tester.pump();
+    expect(find.text('Exceeds the maximum of 3'), findsOneWidget);
+    expect(state().scans, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('picking: a line whose bin is empty says so, without a keypad', (tester) async {
+    await pump(tester, const PickingPage(absEntry: 3), height: 2400, inventory: _Inventory(stock: 0));
+    await tester.tap(card('left-1'));
+    await _settle(tester);
+    expect(find.text('NOT-SCANNED is not in stock at MGS10802B'), findsOneWidget);
+    expect(find.textContaining('Maximum'), findsNothing);
+    expect(find.textContaining('Available at source'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('picking: a tap whose stock cannot be read is reported, and works once SAP is back', (tester) async {
+    final inventory = _Inventory(stock: null);
+    await pump(tester, const PickingPage(absEntry: 3), height: 2400, inventory: inventory);
+    await tester.tap(card('left-1'));
+    await _settle(tester);
+    expect(find.textContaining('not reachable'), findsOneWidget);
+    expect(find.textContaining('Open 4'), findsNothing);
+    expect(tester.takeException(), isNull);
+
+    await tester.pump(const Duration(seconds: 5));
+    await _settle(tester);
+    inventory.stock = 1000;
+    await tester.tap(card('left-1'));
+    await _settle(tester);
+    expect(find.text('Open 4'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

@@ -184,10 +184,13 @@ abstract final class DocumentValidators {
     return issues;
   }
 
+  /// [short] holds the stock (item -> available) of items more is picked of
+  /// than their bin and batch hold.
   static List<ValidationIssue> picking(PickList pl, Map<int, double> picked, Map<int, List<String>> serials,
-      Map<String, Item> items) {
+      Map<String, Item> items, Map<String, double> short, {required bool hasBin}) {
     final issues = <ValidationIssue>[];
     if (picked.values.every((q) => q <= 0)) issues.add(const ValidationIssue.error(IssueCode.noLines));
+    if (!hasBin) issues.add(const ValidationIssue.error(IssueCode.missingBin, {'side': 'source'}));
     var incomplete = 0;
     for (final l in pl.lines) {
       final qty = picked[l.lineNum] ?? 0;
@@ -203,6 +206,9 @@ abstract final class DocumentValidators {
       if (qty > l.requiredQty) {
         issues.add(ValidationIssue.error(IssueCode.exceedsOpen, {'item': l.itemCode, 'open': _q(l.requiredQty)}));
       }
+    }
+    for (final MapEntry(key: item, value: available) in short.entries) {
+      issues.add(ValidationIssue.error(IssueCode.insufficientStock, {'item': item, 'available': _q(available)}));
     }
     if (incomplete > 0) {
       issues.add(ValidationIssue.warning(IssueCode.incompleteLines, {'count': incomplete.toString()}));

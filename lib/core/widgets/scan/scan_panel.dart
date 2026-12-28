@@ -77,6 +77,9 @@ class ScanPanelState extends ConsumerState<ScanPanel> with TickerProviderStateMi
 
   bool get isFieldEmpty => _controller.text.isEmpty;
 
+  /// A scan or [check] is being looked up in SAP.
+  bool get isBusy => _busy;
+
   @override
   void initState() {
     super.initState();
@@ -141,35 +144,60 @@ class ScanPanelState extends ConsumerState<ScanPanel> with TickerProviderStateMi
       tone = info ? await _showInfo(raw) : await widget.onScan(raw);
     } catch (e) {
       tone = ScanTone.error;
-      // A lookup that could not reach SAP must never read as "not found".
-      if (mounted) {
-        final l = context.l10n;
-        final sap = e is SapException ? e : null;
-        final text = switch (sap) {
-          final s? when s.unreachable => l.sapUnreachable(''),
-          final s? when s.notPermitted => '${l.noPermissionTitle}. ${l.noPermissionMessage}',
-          _ => l.scanLookupFailed('$e'),
-        };
-        showToast(context, text.trim(),
-            tone: Tone.danger,
-            icon: sap?.notPermitted ?? false ? Icons.lock_outline_rounded : Icons.cloud_off_rounded,
-            duration: sap?.notPermitted ?? false ? const Duration(seconds: 6) : const Duration(milliseconds: 2600));
-      }
+      _showLookupFailed(e);
     }
     if (!mounted) return;
+    _controller.clear();
+    _signal(tone);
+    setState(() => _busy = false);
+    _focus.requestFocus();
+  }
+
+  /// Runs something done by hand (a typed quantity, a chosen bin) that may
+  /// have to ask SAP: shown as busy meanwhile, and a refusal
+  /// ([ScanTone.error]) is signalled as for a scan.
+  Future<void> check(Future<ScanTone?> Function() action) async {
+    // A scan still being looked up ends its own busy state.
+    final idle = !_busy;
+    if (idle) setState(() => _busy = true);
+    ScanTone? tone;
+    try {
+      tone = await action();
+    } catch (e) {
+      tone = ScanTone.error;
+      _showLookupFailed(e);
+    }
+    if (!mounted) return;
+    if (idle) setState(() => _busy = false);
+    if (tone == ScanTone.error) _signal(ScanTone.error);
+  }
+
+  /// A lookup that could not reach SAP must never read as "not found".
+  void _showLookupFailed(Object e) {
+    if (!mounted) return;
+    final l = context.l10n;
+    final sap = e is SapException ? e : null;
+    final text = switch (sap) {
+      final s? when s.unreachable => l.sapUnreachable(''),
+      final s? when s.notPermitted => '${l.noPermissionTitle}. ${l.noPermissionMessage}',
+      _ => l.scanLookupFailed('$e'),
+    };
+    showToast(context, text.trim(),
+        tone: Tone.danger,
+        icon: sap?.notPermitted ?? false ? Icons.lock_outline_rounded : Icons.cloud_off_rounded,
+        duration: sap?.notPermitted ?? false ? const Duration(seconds: 6) : const Duration(milliseconds: 2600));
+  }
+
+  /// Sound, vibration, pulse and flash of [tone].
+  void _signal(ScanTone tone) {
     ref.read(scanPulseProvider.notifier).record(tone);
     unawaited(ref.read(scanFeedbackProvider).play(tone));
     if (tone == ScanTone.error) _shake.forward(from: 0);
     _flashTimer?.cancel();
-    setState(() {
-      _busy = false;
-      _flash = tone;
-      _controller.clear();
-    });
+    setState(() => _flash = tone);
     _flashTimer = Timer(const Duration(milliseconds: 900), () {
       if (mounted) setState(() => _flash = null);
     });
-    _focus.requestFocus();
   }
 
   /// Info scan: decode and show the barcode, book nothing.

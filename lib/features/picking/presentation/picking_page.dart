@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/tokens.dart';
+import '../../../core/scanner/scan_notice.dart';
 import '../../../core/utilities/context_ext.dart';
 import '../../../core/utilities/formatters.dart';
 import '../../../core/utilities/labels.dart';
@@ -50,6 +51,10 @@ class _PickingPageState extends ConsumerState<PickingPage> {
 
   PickingController get _ctrl => ref.read(pickingControllerProvider(widget.absEntry).notifier);
 
+  /// Runs a change made by hand that is refused when the bin holds too little:
+  /// the notice and the error alert are those of a scan.
+  Future<void> _check(Future<ScanTone?> Function() change) async => _scanKey.currentState?.check(change);
+
   Future<void> _changeBin(PickingState s, PickLine line) async {
     final stock = await ref.read(itemStockProvider(line.itemCode).future);
     if (!mounted) return;
@@ -60,10 +65,11 @@ class _PickingPageState extends ConsumerState<PickingPage> {
       fixedWarehouse: s.warehouseOf(line.lineNum),
       highlightBins: {for (final r in stock) r.binCode},
     );
-    if (loc?.binCode != null) _ctrl.changeBin(line.lineNum, loc!.binCode!);
+    if (loc?.binCode case final bin?) await _check(() => _ctrl.changeBin(line.lineNum, bin));
   }
 
-  /// A quantity typed on a line: a new row, up to what the line still needs.
+  /// A quantity typed on a line: a new row, up to what the line still needs
+  /// and its bin holds.
   Future<void> _enterQty(PickingState s, PickLine line) async {
     // Batch- and serial-managed items are scanned; their rows can be edited.
     if (_ctrl.needsScan(line.lineNum)) {
@@ -72,18 +78,28 @@ class _PickingPageState extends ConsumerState<PickingPage> {
       return;
     }
     final open = s.openOf(line.lineNum);
-    if (open <= 0) return;
+    if (open <= 0 || (_scanKey.currentState?.isBusy ?? false)) return;
+    var max = 0.0;
+    await _check(() async {
+      max = await _ctrl.maxEntry(line.lineNum);
+      return max > 0 ? null : ScanTone.error;
+    });
+    if (!mounted) return;
+    if (max <= 0) {
+      _scanKey.currentState?.focus();
+      return;
+    }
     final item = s.items[line.itemCode];
     final q = await showQuantityKeypad(
       context,
       title: line.itemCode,
       subtitle: item?.description,
-      max: open,
-      maxLabel: context.l10n.openQty(Fmt.qty(open)),
+      max: max,
+      maxLabel: max < open ? context.l10n.availableAtSource(Fmt.qty(max)) : context.l10n.openQty(Fmt.qty(open)),
       uom: item?.uom ?? '',
       step: s.stepOf(line.lineNum),
     );
-    if (q != null) _ctrl.addEntered(line.lineNum, q);
+    if (q != null) await _check(() => _ctrl.addEntered(line.lineNum, q));
     _scanKey.currentState?.focus();
   }
 
@@ -103,7 +119,7 @@ class _PickingPageState extends ConsumerState<PickingPage> {
       uom: item?.uom ?? '',
       step: pick.step,
     );
-    if (q != null) _ctrl.setPickQty(pick.id, q);
+    if (q != null) await _check(() => _ctrl.setPickQty(pick.id, q));
     _scanKey.currentState?.focus();
   }
 
@@ -325,7 +341,7 @@ class _PickingPageState extends ConsumerState<PickingPage> {
                                 selected: s.selectedPick == pick.id,
                                 max: _ctrl.maxOf(pick),
                                 onTap: () => _editPick(s, pick),
-                                onQty: (q) => _ctrl.setPickQty(pick.id, q),
+                                onQty: (q) => _check(() => _ctrl.setPickQty(pick.id, q)),
                                 onRemove: () => _ctrl.removePick(pick.id),
                               );
                             },
