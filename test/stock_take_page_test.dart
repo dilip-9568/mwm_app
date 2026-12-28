@@ -234,13 +234,94 @@ void main() {
     expect(state(tester).rows.length, 1);
   });
 
+  testWidgets('an item card labels the expected and the counted quantity; hidden, only the counted', (tester) async {
+    /// The texts on the card of the document's only line in this bin.
+    List<String?> card() => [
+          for (final t in tester
+              .widgetList<Text>(find.descendant(of: find.byType(CountLineTile), matching: find.byType(Text))))
+            t.data,
+        ];
+    await start(tester);
+    // High enough that the scan does not scroll the card away.
+    tester.view.physicalSize = const Size(720, 2400);
+    await scan(tester, 'MGS10802B');
+    expect(card(), containsAllInOrder(['40', 'Expected', '–', 'Counted']));
+    expect(card(), contains('Not counted'));
+    await scan(tester, 'B1');
+    expect(card(), containsAllInOrder(['40', 'Expected', '20', 'Counted']));
+    expect(card(), contains('-20'));
+
+    await tester.tap(find.byTooltip('Blind count').first);
+    await _settle(tester);
+    expect(card(), containsAllInOrder(['20', 'Counted']));
+    expect(card().toSet().intersection({'Expected', '40', '-20'}), isEmpty);
+    await tester.tap(find.byTooltip('Show expected').first);
+    await _settle(tester);
+    expect(card(), containsAllInOrder(['40', 'Expected', '20', 'Counted']));
+  });
+
+  testWidgets('+ and − on a scanned card change it by one container, down to the last', (tester) async {
+    await start(tester);
+    // Room for three cards of the six, so the list scrolls.
+    tester.view.physicalSize = const Size(720, 1700);
+    await scan(tester, 'MGS10801A');
+    for (final batch in ['B1', 'B1', 'B2', 'B3', 'B4', 'B5', 'B6']) {
+      await scan(tester, batch);
+    }
+    Finder card(String batch) => find.ancestor(of: find.text(batch), matching: find.byType(CompactCountTile));
+    Future<void> scrollTo(String batch, double by) async {
+      for (var i = 0; i < 40 && card(batch).evaluate().isEmpty; i++) {
+        await tester.drag(find.byType(ListView).first, Offset(0, by));
+        await _settle(tester);
+      }
+    }
+
+    Future<void> press(String batch, String tooltip) async {
+      await tester.ensureVisible(card(batch));
+      await _settle(tester);
+      final top = tester.getTopLeft(card(batch)).dy;
+      await tester.tap(find.descendant(of: card(batch), matching: find.byTooltip(tooltip)));
+      await _settle(tester);
+      // The border of the selected card is a little wider.
+      expect(tester.getTopLeft(card(batch)).dy, closeTo(top, 2), reason: 'the card moved away');
+    }
+
+    void shows(String batch, String quantity, String containers) {
+      for (final text in [quantity, containers]) {
+        expect(find.descendant(of: card(batch), matching: find.text(text)), findsOneWidget);
+      }
+    }
+
+    await scrollTo('B1', 60);
+    await press('B1', 'Increase');
+    shows('B1', '60', 'Kg (3)');
+    await press('B1', 'Decrease');
+    await press('B1', 'Decrease');
+    shows('B1', '20', 'Kg (1)');
+    // The last one is not taken away by a press too many: as on the other
+    // pages, the keypad opens to type less.
+    await press('B1', 'Decrease');
+    expect(find.byType(BottomSheet), findsOneWidget);
+    await back(tester);
+    expect(find.byType(BottomSheet), findsNothing);
+    shows('B1', '20', 'Kg (1)');
+    await scrollTo('B2', -60);
+    await press('B2', 'Increase');
+    shows('B2', '40', 'Kg (2)');
+    await back(tester);
+    await tap(tester, 'Save count');
+    expect(countings.saved['MGS10801A']!.single.batches, {'B1': 20, 'B2': 40, 'B3': 20, 'B4': 20, 'B5': 20, 'B6': 20});
+    await tester.pump(const Duration(seconds: 5));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('back asks to save: cancel stays, save saves and leaves', (tester) async {
     await start(tester);
     await scan(tester, 'MGS10801A');
     for (var i = 0; i < 3; i++) {
       await scan(tester, 'B1');
     }
-    expect(find.text('60 Kg (3)'), findsOneWidget);
+    expect(find.text('Kg (3)'), findsOneWidget);
     await back(tester);
     expect(find.text('Save this bin first?'), findsOneWidget);
     await tap(tester, 'Cancel');
@@ -322,7 +403,7 @@ void main() {
       await _settle(tester);
       await scan(tester, 'A-VERY-LONG-BATCH-NO');
       for (final e in find.byType(CompactCountTile).evaluate()) {
-        expect(e.size!.height, lessThan(70));
+        expect(e.size!.height, lessThan(75));
       }
       await back(tester);
       expect(tester.takeException(), isNull);

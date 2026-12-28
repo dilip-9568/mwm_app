@@ -18,7 +18,7 @@ const _items = {
   'N': Item(code: 'N', description: 'N', group: '', uom: 'Kg', gtin: '', management: ItemManagement.batch),
 };
 
-/// "K/X1" is item K of batch X1.
+/// "K/X1" is item K of batch X1, "K/X1/20" a container of 20 of it.
 class _Inventory implements InventoryRepository {
   @override
   Future<ScanResolution> resolve(String raw, BarcodeParser parser) async {
@@ -30,14 +30,17 @@ class _Inventory implements InventoryRepository {
         bin: BinLocation(code: raw, warehouseCode: 'MGS', zone: ''),
       );
     }
-    final [code, ...batch] = raw.split('/');
+    final [code, ...rest] = raw.split('/');
     return ScanResolution(
       parsed: ParsedBarcode(
         raw: raw,
         normalized: raw,
         format: BarcodeFormat.plain,
         symbology: '',
-        elements: [for (final b in batch) Gs1Element('10', b)],
+        elements: [
+          if (rest.isNotEmpty) Gs1Element('10', rest.first),
+          if (rest.length > 1) Gs1Element('3100', rest[1].padLeft(6, '0')),
+        ],
       ),
       target: ScanTarget.item,
       item: _items[code],
@@ -225,6 +228,51 @@ void main() {
     c.addEntered(2, 4);
     expect((s().groups.last.quantity, s().groups.last.containers), (4, null));
     expect(s().total, '8 Kg');
+  });
+
+  test('+ and − on a card add and take one container, and the cards keep their places', () async {
+    await open();
+    for (final code in ['K/X1/20', 'K/X2/20', 'K/X1/20', 'K/X3/20']) {
+      await c.handleScan(code);
+    }
+    CountGroup x1() => s().groups.firstWhere((g) => g.batch == 'X1');
+    List<(String?, double, int?)> cards() => [for (final g in s().groups) (g.batch, g.quantity, g.containers)];
+    c.addOne(x1());
+    expect(cards(), [('X2', 20, 1), ('X1', 60, 3), ('X3', 20, 1)]);
+    for (final (quantity, containers) in [(40.0, 2), (20.0, 1), (20.0, 1)]) {
+      c.takeOne(x1());
+      expect(cards(), [('X2', 20, 1), ('X1', quantity, containers), ('X3', 20, 1)]);
+    }
+    // Part of a container: + adds a full one, − takes the latest off.
+    c.setRowQty(x1().rows.single.id, 15);
+    expect(x1().step, 15);
+    c.addOne(x1());
+    expect((x1().quantity, x1().containers), (35, 2));
+    c.takeOne(x1());
+    expect((x1().quantity, x1().containers), (15, 1));
+    // More than one container typed on one scan is changed there.
+    c.setRowQty(x1().rows.single.id, 60);
+    c.takeOne(x1());
+    expect((x1().quantity, x1().containers), (40, 1));
+    c.addOne(x1());
+    expect((x1().quantity, x1().containers), (60, 1));
+    await c.save();
+    expect(countings.saved!.single.batches, {'X1': 60, 'X2': 20, 'X3': 20});
+  });
+
+  test('+ and − change a typed or saved quantity by 1, without making up a container', () async {
+    countings.lines = const [
+      CountLine(lineNum: 1, itemCode: 'K', binCode: 'MGS1', expectedQty: 5, countedQty: 1, batches: {'X1': 1}),
+      CountLine(lineNum: 2, itemCode: 'P', binCode: 'MGS1', expectedQty: 3),
+    ];
+    await open();
+    c.addEntered(2, 1);
+    for (final n in [0, 1]) {
+      c.addOne(s().groups[n]);
+      c.addOne(s().groups[n]);
+      c.takeOne(s().groups[n]);
+    }
+    expect([for (final g in s().groups) (g.quantity, g.containers, g.rows.length)], [(2, null, 1), (2, null, 1)]);
   });
 
   test('a container count is not made up for a quantity saved earlier', () async {

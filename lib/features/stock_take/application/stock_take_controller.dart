@@ -97,6 +97,9 @@ class CountGroup {
   double get quantity => rows.fold(0, (s, r) => s + r.quantity);
   String get id => '$lineNum/${batch ?? ''}/${serial ?? ''}';
 
+  /// What − takes off: a container, or what is left of the latest one.
+  double get step => rows.last.quantity < rows.last.step ? rows.last.quantity : rows.last.step;
+
   /// Containers scanned. Null when part of the quantity was saved earlier or
   /// typed: SAP holds the quantity only, not from how many containers.
   int? get containers => rows.every((r) => r.source == CountSource.scanned) ? rows.length : null;
@@ -449,6 +452,52 @@ class BinCountController extends AsyncNotifier<BinCountState> {
       selectedRow: id,
     ));
   }
+
+  /// + on a card: one more container like the latest scan. A quantity that was
+  /// typed, or saved earlier, is raised instead. The card keeps its place.
+  void addOne(CountGroup g) {
+    final last = g.rows.last;
+    if (last.serial != null) return;
+    if (last.source != CountSource.scanned || last.quantity > last.step + 1e-9) {
+      return setRowQty(last.id, _round(last.quantity + last.step));
+    }
+    final row = CountRow(
+      id: ++_seq,
+      lineNum: last.lineNum,
+      itemCode: last.itemCode,
+      quantity: last.step,
+      batch: last.batch,
+      expiry: last.expiry,
+      step: last.step,
+    );
+    _emit(_s.copyWith(
+      rows: [for (final r in _s.rows) ...[r, if (r.id == last.id) row]],
+      selected: row.lineNum,
+      selectedRow: row.id,
+    ));
+  }
+
+  /// − on a card: the latest container goes, the scans before it stay. The
+  /// only one left is not taken away; that is what removing the card is for.
+  void takeOne(CountGroup g) {
+    final last = g.rows.last;
+    if (last.serial != null) return;
+    if (last.quantity > last.step + 1e-9) return setRowQty(last.id, _round(last.quantity - last.step));
+    if (g.rows.length < 2) return;
+    // The scan before it moves up to its place, and so the card stays there.
+    final before = g.rows[g.rows.length - 2];
+    _emit(_s.copyWith(
+      rows: [
+        for (final r in _s.rows)
+          if (r.id != before.id) r.id == last.id ? before : r,
+      ],
+      selected: before.lineNum,
+      selectedRow: before.id,
+    ));
+  }
+
+  /// To the 3 decimals quantities have, so 0.1 + 0.2 lands on 0.3.
+  static double _round(double v) => (v * 1000).roundToDouble() / 1000;
 
   void removeRow(int id) => removeRows([id]);
 

@@ -634,7 +634,8 @@ void main() {
     await _settle(tester);
     final last = card('group-${state().groups.last.id}');
     expect(last.hitTestable(), findsOneWidget);
-    expect(find.descendant(of: last, matching: find.text('7.5 Kg (3)')), findsOneWidget);
+    Finder shows(String text) => find.descendant(of: last, matching: find.text(text));
+    expect((shows('7.5').evaluate().length, shows('Kg (3)').evaluate().length), (1, 1));
     expect(find.text('Total counted: 10 Kg'), findsOneWidget);
 
     await tester.tap(last);
@@ -646,7 +647,7 @@ void main() {
     await tester.tap(find.descendant(of: scan, matching: find.byIcon(Icons.delete_outline_rounded)));
     await _settle(tester);
     expect([for (final r in state().rows) r.quantity], [2.5, 2.5, 2.5]);
-    expect(find.descendant(of: last, matching: find.text('5 Kg (2)')), findsOneWidget);
+    expect((shows('5').evaluate().length, shows('Kg (2)').evaluate().length), (1, 1));
     expect(tester.takeException(), isNull);
   });
 

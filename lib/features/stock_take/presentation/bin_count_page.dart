@@ -320,7 +320,8 @@ class _BinCountPageState extends ConsumerState<BinCountPage> {
         if (b.countedBefore) unawaited(_askRecount(b));
       }
       if (a == null || b == null || !identical(a.counting, b.counting)) return;
-      if (b.rows.length > a.rows.length) scrollToLastRow(_scroll);
+      // A new scan comes last; + adds to a card where it is.
+      if (b.rows.length > a.rows.length && b.rows.last.id != a.rows.lastOrNull?.id) scrollToLastRow(_scroll);
     });
 
     final keys = [
@@ -423,6 +424,8 @@ class _BinCountPageState extends ConsumerState<BinCountPage> {
                                 item: s.items[g.itemCode],
                                 selected: g.rows.any((r) => r.id == s.selectedRow),
                                 onTap: () => _openGroup(s, g),
+                                onMore: () => _ctrl.addOne(g),
+                                onLess: () => _ctrl.takeOne(g),
                                 onRemove: () => _ctrl.removeRows(g.rows.map((r) => r.id)),
                                 confirmRemove: () => confirmRemoveSelected(context, _describe(s, g)),
                               ),

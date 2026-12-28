@@ -6,30 +6,31 @@ import '../../../app/theme/tokens.dart';
 import '../../../core/utilities/context_ext.dart';
 import '../../../core/utilities/formatters.dart';
 import '../../../core/widgets/item_line_tile.dart';
+import '../../../core/widgets/location.dart';
 import '../../../core/widgets/status_badge.dart';
 import '../../../core/widgets/surfaces.dart';
 import '../../../shared/models/documents.dart';
 import '../../../shared/models/item.dart';
 import '../application/stock_take_controller.dart';
 
-/// A card of exactly two rows, so that many fit on a handheld: item number and
-/// quantity, then batch or description and what is to be noted.
+/// A low card, so that many fit on a handheld: item number and what is to be
+/// noted, with the quantity beside them.
 class CompactCountTile extends StatelessWidget {
   const CompactCountTile({
     super.key,
     required this.code,
+    required this.details,
     required this.quantity,
-    required this.second,
-    this.badge,
     this.selected = false,
     this.statusColor,
     this.onTap,
   });
 
   final String code;
+
+  /// Side by side; below each other only where they do not fit.
+  final List<Widget> details;
   final Widget quantity;
-  final Widget second;
-  final Widget? badge;
   final bool selected;
   final Color? statusColor;
   final VoidCallback? onTap;
@@ -56,33 +57,26 @@ class CompactCountTile extends StatelessWidget {
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: AppSpace.sm, vertical: AppSpace.xs),
-                child: Column(
+                child: Row(
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
                             code,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: context.text.titleSmall?.copyWith(fontFamily: 'monospace', color: p.accent),
                           ),
-                        ),
-                        const SizedBox(width: AppSpace.xs),
-                        // A long quantity shrinks; it is never cut off.
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 160),
-                          child: FittedBox(fit: BoxFit.scaleDown, child: quantity),
-                        ),
-                      ],
+                          const SizedBox(height: 3),
+                          Wrap(spacing: 4, runSpacing: 4, children: details),
+                        ],
+                      ),
                     ),
-                    const SizedBox(height: 3),
-                    Row(
-                      children: [
-                        Expanded(child: Align(alignment: Alignment.centerLeft, child: second)),
-                        if (badge != null) ...[const SizedBox(width: AppSpace.xs), badge!],
-                      ],
-                    ),
+                    const SizedBox(width: AppSpace.xs),
+                    quantity,
                   ],
                 ),
               ),
@@ -94,7 +88,8 @@ class CompactCountTile extends StatelessWidget {
   }
 }
 
-/// A line of the counting document: counted of expected.
+/// A line of the counting document, as the cards of the other scan pages, with
+/// what SAP expects beside what is counted.
 class CountLineTile extends StatelessWidget {
   const CountLineTile({super.key, required this.state, required this.line, required this.onTap});
   final BinCountState state;
@@ -105,54 +100,65 @@ class CountLineTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = context.l10n;
     final p = context.palette;
-    final item = state.items[line.itemCode];
     final counted = state.countedOf(line.lineNum);
     final variance = counted == null ? 0.0 : counted - line.expectedQty;
-    final figures = context.text.titleMedium?.copyWith(fontFeatures: AppTheme.tabular);
-    return CompactCountTile(
+    return ItemLineTile(
       code: line.itemCode,
+      description: state.items[line.itemCode]?.description ?? '',
       selected: state.selected == line.lineNum && state.selectedRow == null,
       statusColor:
           counted == null ? p.borderStrong : (line.unexpected || variance != 0 ? p.warning : p.success),
       onTap: onTap,
-      quantity: Text.rich(
-        TextSpan(
-          children: [
-            TextSpan(
-              text: counted == null ? '–' : Fmt.qty(counted),
-              style: TextStyle(color: counted == null ? p.textTertiary : p.accent),
-            ),
-            if (!state.blind && !line.unexpected)
-              TextSpan(text: ' / ${Fmt.qty(line.expectedQty)}', style: TextStyle(color: p.textSecondary)),
-            TextSpan(text: ' ${item?.uom ?? ''}', style: context.text.bodySmall),
+      footer: LineLocations(usesFrom: true, from: line.binCode, missing: l.lineScanBin),
+      chips: [
+        if (line.unexpected) LineChip(icon: Icons.new_releases_outlined, text: l.unexpected, tone: Tone.warning),
+        if (counted == null) LineChip(icon: Icons.radio_button_unchecked_rounded, text: l.notCounted),
+        if (variance != 0 && !state.blind)
+          LineChip(
+            icon: Icons.difference_rounded,
+            text: '${variance > 0 ? '+' : ''}${Fmt.qty(variance)}',
+            tone: variance > 0 ? Tone.info : Tone.danger,
+          ),
+      ],
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (!state.blind && !line.unexpected) ...[
+            CountFigure(label: l.expected, value: Fmt.qty(line.expectedQty)),
+            const SizedBox(width: AppSpace.sm),
           ],
-        ),
-        maxLines: 1,
-        style: figures,
+          CountFigure(
+            label: l.counted,
+            value: counted == null ? '–' : Fmt.qty(counted),
+            color: counted == null ? p.textTertiary : p.accent,
+          ),
+        ],
       ),
-      second: Text(
-        item?.description ?? '',
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: context.text.bodySmall,
-      ),
-      badge: line.unexpected
-          ? StatusBadge(label: l.unexpected, tone: Tone.warning)
-          : counted == null
-              ? StatusBadge(label: l.notCounted)
-              : variance != 0 && !state.blind
-                  ? StatusBadge(
-                      label: '${variance > 0 ? '+' : ''}${Fmt.qty(variance)}',
-                      tone: variance > 0 ? Tone.info : Tone.danger,
-                    )
-                  : null,
     );
   }
 }
 
+/// Small expected/counted figure used by the bin count list.
+class CountFigure extends StatelessWidget {
+  const CountFigure({super.key, required this.label, required this.value, this.color});
+  final String label;
+  final String value;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Text(value, style: context.text.titleMedium?.copyWith(color: color, fontFeatures: AppTheme.tabular)),
+          Text(label, style: context.text.bodySmall?.copyWith(fontSize: 10.5)),
+        ],
+      );
+}
+
 /// "60 Kg (3)": the total of one item and batch, from three containers.
-String groupQuantity(CountGroup g, Item? item) => [
-      Fmt.qty(g.quantity),
+String groupQuantity(CountGroup g, Item? item) => '${Fmt.qty(g.quantity)} ${_unitAndContainers(g, item)}'.trim();
+
+String _unitAndContainers(CountGroup g, Item? item) => [
       if ((item?.uom ?? '').isNotEmpty) item!.uom,
       if (g.containers case final n?) '($n)',
     ].join(' ');
@@ -165,6 +171,8 @@ class CountGroupTile extends StatelessWidget {
     required this.item,
     required this.selected,
     required this.onTap,
+    required this.onMore,
+    required this.onLess,
     required this.onRemove,
     required this.confirmRemove,
   });
@@ -173,6 +181,10 @@ class CountGroupTile extends StatelessWidget {
   final Item? item;
   final bool selected;
   final VoidCallback onTap;
+
+  /// One container more or less.
+  final VoidCallback onMore;
+  final VoidCallback onLess;
   final VoidCallback onRemove;
 
   /// Asked before a swipe removes more than one scan.
@@ -195,28 +207,33 @@ class CountGroupTile extends StatelessWidget {
         selected: selected,
         statusColor: missingBatch || missingSerial ? p.danger : p.success,
         onTap: onTap,
-        quantity: Text(
-          groupQuantity(group, item),
-          maxLines: 1,
-          style: context.text.titleMedium?.copyWith(fontFeatures: AppTheme.tabular),
+        details: [
+          if (missingBatch)
+            LineChip(icon: Icons.layers_rounded, text: l.batchMissing, tone: Tone.danger)
+          else if (missingSerial)
+            LineChip(icon: Icons.tag_rounded, text: l.serialMissing, tone: Tone.danger)
+          else if (group.batch != null)
+            LineChip(icon: Icons.layers_rounded, text: group.batch!)
+          else if (group.serial != null)
+            LineChip(icon: Icons.tag_rounded, text: group.serial!)
+          else
+            Text(
+              item?.description ?? '',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: context.text.bodySmall,
+            ),
+          if (group.expiry != null) LineChip(icon: Icons.event_rounded, text: Fmt.shortDate(group.expiry!)),
+        ],
+        // "60" between − and +, "Kg (3)" below.
+        quantity: RowQuantity(
+          value: group.quantity,
+          step: group.step,
+          uom: _unitAndContainers(group, item),
+          fixed: group.serial != null,
+          onChanged: (q) => q > group.quantity ? onMore() : onLess(),
+          onTapValue: onTap,
         ),
-        second: missingBatch
-            ? LineChip(icon: Icons.layers_rounded, text: l.batchMissing, tone: Tone.danger)
-            : missingSerial
-                ? LineChip(icon: Icons.tag_rounded, text: l.serialMissing, tone: Tone.danger)
-                : group.batch != null
-                    ? LineChip(icon: Icons.layers_rounded, text: group.batch!)
-                    : group.serial != null
-                        ? LineChip(icon: Icons.tag_rounded, text: group.serial!)
-                        : Text(
-                            item?.description ?? '',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: context.text.bodySmall,
-                          ),
-        badge: group.expiry == null
-            ? null
-            : LineChip(icon: Icons.event_rounded, text: Fmt.shortDate(group.expiry!)),
       ),
     );
   }
