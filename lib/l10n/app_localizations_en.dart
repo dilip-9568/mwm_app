@@ -650,6 +650,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get changeSourceBin => 'Change source bin';
 
   @override
+  String get changeBin => 'Change bin';
+
+  @override
   String get searchBins => 'Search bins';
 
   @override
@@ -1243,6 +1246,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String noticeRowLocationMissing(String item) {
     return '$item: bin missing – scan the bin for this row';
+  }
+
+  @override
+  String noticeScanRowBin(String item, String location) {
+    return 'Scan the right bin for $item (now $location)';
   }
 
   @override

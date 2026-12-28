@@ -453,6 +453,7 @@ class LineLocations extends StatelessWidget {
     this.usesFrom = false,
     this.usesTo = false,
     required this.missing,
+    this.action,
   });
 
   final String? from;
@@ -460,6 +461,9 @@ class LineLocations extends StatelessWidget {
   final bool usesFrom;
   final bool usesTo;
   final String missing;
+
+  /// Shown in the right half of a page without a ⊕ bin.
+  final Widget? action;
 
   @override
   Widget build(BuildContext context) {
@@ -492,7 +496,10 @@ class LineLocations extends StatelessWidget {
       children: [
         usesFrom ? side(Icons.remove_circle_outline_rounded, from) : const Spacer(),
         const SizedBox(width: AppSpace.sm),
-        usesTo ? side(Icons.add_circle_outline_rounded, to) : const Spacer(),
+        if (usesTo)
+          side(Icons.add_circle_outline_rounded, to)
+        else
+          Expanded(child: Align(alignment: Alignment.centerRight, child: action)),
       ],
     );
   }

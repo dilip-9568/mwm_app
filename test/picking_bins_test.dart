@@ -1326,4 +1326,188 @@ void main() {
       });
     });
   });
+
+  group('correcting a scanned row (client: "Editing option of wrongly picked lines")', () {
+    List<(String, String, double)> rows() =>
+        [for (final p in state().scans) (state().line(p.lineNum).itemCode, p.bin, p.quantity)];
+    int idOf(String item) => state().scans.firstWhere((p) => state().line(p.lineNum).itemCode == item).id;
+
+    /// 10 of A without a bin: the line is full, on its default bin MGS9099.
+    Future<PickingController> fullOnDefaultBin() async {
+      final c = await open();
+      await c.handleScan('A/X1');
+      await c.setPickQty(state().scans.last.id, 10);
+      return c;
+    }
+
+    test('everything picked: the bin scanned after a tap is the row\'s, and is saved', () async {
+      repo.lines = [repo.lines.first];
+      final c = await open();
+      await c.handleScan('MGS9099');
+      await scanTimes(c, 'A/X1', 10);
+      expect(state().current, isNull);
+
+      c.awaitRowBin(state().scans.first.id);
+      expect(state().notice!.code, NoticeCode.scanRowBin);
+      expect(state().notice!.args, {'item': 'A', 'location': 'MGS9099'});
+      expect(await c.handleScan('MGS0101B'), ScanTone.success);
+      expect(state().notice!.code, NoticeCode.rowLocationSet);
+      expect(state().pickedBins(0), {'MGS0101B': 1, 'MGS9099': 9});
+      // The locked bin stays, and the next bin is for the next item again.
+      expect(state().sourceBin, 'MGS9099');
+      await c.handleScan('MGS0202C');
+      expect(state().sourceBin, 'MGS0202C');
+      expect(state().pickedBins(0), {'MGS0101B': 1, 'MGS9099': 9});
+
+      await c.save();
+      expect(repo.saved!.single.byBin, {'MGS0101B': 1, 'MGS9099': 9});
+    });
+
+    test('another item waiting for its bin does not get the bin', () async {
+      final c = await fullOnDefaultBin();
+      await c.handleScan('B');
+      c.awaitRowBin(idOf('A'));
+      expect(await c.handleScan('MGS0101B'), ScanTone.success);
+      expect(rows(), [('A', 'MGS0101B', 10), ('B', 'MGS9098', 1)]);
+      // B still waits: the bin scanned next is its own.
+      expect(await c.handleScan('MGS0202C'), ScanTone.success);
+      expect(rows(), [('A', 'MGS0101B', 10), ('B', 'MGS0202C', 1)]);
+    });
+
+    test('a bin that lacks the item, or of another warehouse, is refused; the next one still counts', () async {
+      inv.stock['A|MGS0101B'] = 9;
+      inv.stock['A|MGS0202C|X1'] = 0;
+      final c = await fullOnDefaultBin();
+      await c.handleScan('B');
+      c.awaitRowBin(idOf('A'));
+      expect(await c.handleScan('MGS0101B'), ScanTone.error);
+      expect(state().notice!.code, NoticeCode.insufficientStock);
+      expect(await c.handleScan('MGS0202C'), ScanTone.error);
+      expect(state().notice!.code, NoticeCode.notInStock);
+      expect(await c.handleScan('OTHER1'), ScanTone.error);
+      expect(state().notice!.code, NoticeCode.wrongWarehouse);
+      expect(rows(), [('A', 'MGS9099', 10), ('B', 'MGS9098', 1)]);
+
+      expect(await c.handleScan('MGS0303D'), ScanTone.success);
+      expect(rows(), [('A', 'MGS0303D', 10), ('B', 'MGS9098', 1)]);
+    });
+
+    test('an item scan, a quantity or a tapped line ends it: the bin is for the next item', () async {
+      for (final end in <Future<void> Function(PickingController)>[
+        (c) async => c.handleScan('B'),
+        (c) async => c.setPickQty(idOf('A'), 9),
+        (c) async => c.select(1),
+      ]) {
+        container.invalidate(pickingControllerProvider(3));
+        final c = await fullOnDefaultBin();
+        await c.handleScan('B');
+        c.awaitRowBin(idOf('A'));
+        await end(c);
+        await c.handleScan('MGS0101B');
+        expect(state().picksOf(0).single.bin, 'MGS9099');
+      }
+    });
+
+    test('the locked bin scanned for a tapped row moves it and stays locked', () async {
+      final c = await fullOnDefaultBin();
+      await c.handleScan('B');
+      c.select(0);
+      await c.handleScan('MGS0101B');
+      expect(state().sourceBin, 'MGS0101B');
+      c.awaitRowBin(idOf('A'));
+      expect(await c.handleScan('MGS0101B'), ScanTone.success);
+      expect(rows().first, ('A', 'MGS0101B', 10));
+      expect(state().sourceBin, 'MGS0101B');
+    });
+
+    test('one of several rows waiting: only that one moves; a single one takes the line along', () async {
+      final c = await open();
+      await scanTimes(c, 'A/X1', 2);
+      c.awaitRowBin(state().scans.first.id);
+      await c.handleScan('MGS0101B');
+      expect(rows(), [('A', 'MGS0101B', 1), ('A', 'MGS9099', 1)]);
+      c.awaitRowBin(state().scans.last.id);
+      await c.handleScan('MGS0202C');
+      expect(rows(), [('A', 'MGS0101B', 1), ('A', 'MGS0202C', 1)]);
+      await c.handleScan('A/X1');
+      expect(rows().last, ('A', 'MGS0202C', 1));
+    });
+
+    test('the bin chosen from the list is checked the same way', () async {
+      inv.stock['A|MGS0101B'] = 9;
+      final c = await fullOnDefaultBin();
+      await c.handleScan('B');
+      expect(await c.changeRowBin(idOf('A'), 'MGS0101B'), ScanTone.error);
+      expect(await c.changeRowBin(idOf('A'), 'MGS0202C'), ScanTone.success);
+      expect(rows(), [('A', 'MGS0202C', 10), ('B', 'MGS9098', 1)]);
+    });
+
+    test('a removed row is picked again from the bin scanned next, not another waiting item', () async {
+      final c = await fullOnDefaultBin();
+      await c.handleScan('B');
+      c.removePick(idOf('A'));
+      expect(state().openOf(0), 10);
+      expect(await c.handleScan('MGS0101B'), ScanTone.success);
+      expect(state().notice!.code, NoticeCode.sourceSet);
+      // A bin scanned by mistake can be scanned over.
+      expect(await c.handleScan('MGS0202C'), ScanTone.success);
+      expect(await c.handleScan('A/X1'), ScanTone.success);
+      await c.setPickQty(state().scans.last.id, 10);
+      expect(rows(), [('B', 'MGS9098', 1), ('A', 'MGS0202C', 10)]);
+
+      await c.save();
+      expect({for (final p in repo.saved!) p.lineNum: p.byBin}, {
+        0: {'MGS0202C': 10},
+        1: {'MGS9098': 1},
+      });
+    });
+
+    test('after removing a row the bin already locked stays locked when scanned', () async {
+      final c = await fullOnDefaultBin();
+      await c.handleScan('B');
+      c.select(1);
+      c.select(2);
+      await c.handleScan('MGS0101B');
+      expect(state().sourceBin, 'MGS0101B');
+      c.removePick(idOf('A'));
+      await c.handleScan('MGS0101B');
+      expect(state().sourceBin, 'MGS0101B');
+      await c.handleScan('A/X1');
+      expect(rows().last, ('A', 'MGS0101B', 1));
+      // Scanned again after that, it is released as before.
+      await c.handleScan('MGS0101B');
+      expect(state().sourceBin, isNull);
+    });
+
+    test('one of several waiting rows removed: the bin is for the others', () async {
+      final c = await open();
+      await scanTimes(c, 'A/X1', 3);
+      c.removePick(state().scans.last.id);
+      await c.handleScan('MGS0101B');
+      expect(rows(), [('A', 'MGS0101B', 1), ('A', 'MGS0101B', 1)]);
+    });
+
+    test('what SAP already holds is not corrected here', () async {
+      repo.lines = const [
+        PickLine(
+          lineNum: 0,
+          itemCode: 'A',
+          binCode: 'MGS9099',
+          defaultBin: 'MGS9099',
+          requiredQty: 10,
+          pickedQty: 4,
+          pickedByBin: {'MGS9099': 4},
+          batchesByBin: {
+            'MGS9099': {'X1': 4},
+          },
+        ),
+      ];
+      final c = await open();
+      final saved = state().picks.single.id;
+      c.awaitRowBin(saved);
+      expect(state().binFor, isNull);
+      expect(await c.changeRowBin(saved, 'MGS0101B'), isNull);
+      expect(state().pickedBins(0), {'MGS9099': 4});
+    });
+  });
 }

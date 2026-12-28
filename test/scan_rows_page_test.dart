@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mwm_app/app/theme/app_theme.dart';
 import 'package:mwm_app/core/scanner/barcode_parser.dart';
+import 'package:mwm_app/core/scanner/scanner_service.dart';
 import 'package:mwm_app/core/widgets/item_line_tile.dart';
 import 'package:mwm_app/core/widgets/location.dart';
 import 'package:mwm_app/core/widgets/posting.dart';
@@ -88,6 +89,11 @@ class _Inventory implements InventoryRepository {
   Future<List<StockRecord>> stockForItem(String itemCode) async => const [
         StockRecord(itemCode: _code, warehouseCode: 'MGS', binCode: 'MGS10802B', quantity: 100, batch: 'BATCH-NEW'),
         StockRecord(itemCode: _code, warehouseCode: 'MGS', binCode: 'MGS0101B', quantity: 50, batch: 'BATCH-TWO'),
+      ];
+  @override
+  Future<List<BinLocation>> bins(String warehouseCode) async => const [
+        BinLocation(code: 'MGS10802B', warehouseCode: 'MGS', zone: ''),
+        BinLocation(code: 'MGS0101B', warehouseCode: 'MGS', zone: ''),
       ];
   @override
   Future<Map<String, Item>> items(Iterable<String> codes) async => {..._items, 'SER': _serialItem};
@@ -189,7 +195,8 @@ Future<void> _settle(WidgetTester tester) async {
 
 /// The document screens list every scan as its own card, on a small handheld.
 void main() {
-  Future<ProviderContainer> pump(WidgetTester tester, Widget page, {double height = 1280, _Countings? countings, _Inventory? inventory}) async {
+  Future<ProviderContainer> pump(WidgetTester tester, Widget page,
+      {double height = 1280, _Countings? countings, _Inventory? inventory, Locale locale = const Locale('en')}) async {
     tester.view.physicalSize = Size(720, height);
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
@@ -207,7 +214,7 @@ void main() {
       ],
       child: MaterialApp(
         theme: AppTheme.light(),
-        locale: const Locale('en'),
+        locale: locale,
         supportedLocales: AppLocalizations.supportedLocales,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         home: page,
@@ -356,6 +363,96 @@ void main() {
     await _settle(tester);
     expect(state().scans.single.quantity, 5);
     expect(tester.takeException(), isNull);
+  });
+
+  group('picking: a scanned row on a wrong bin', () {
+    late ProviderContainer container;
+    PickingState state() => container.read(pickingControllerProvider(3)).requireValue;
+    void scan(String raw) => container.read(scannerServiceProvider).submit(raw);
+    final keypad = find.textContaining('Maximum');
+
+    /// One tin of 2.5 on the default bin, its card on screen.
+    Future<Finder> scanned(WidgetTester tester) async {
+      container = await pump(tester, const PickingPage(absEntry: 3), height: 2400);
+      scan('BATCH-NEW');
+      await _settle(tester);
+      // Another row, so that this one is not the last scan.
+      scan('BATCH-NEW');
+      await _settle(tester);
+      expect([for (final p in state().scans) p.bin], ['MGS10802B', 'MGS10802B']);
+      return card('pick-${state().scans.first.id}');
+    }
+
+    Future<void> tapRow(WidgetTester tester, Finder row) async {
+      await tester.tap(find.descendant(of: row, matching: find.text(_code)));
+      await _settle(tester);
+      expect(keypad, findsOneWidget);
+    }
+
+    testWidgets('gets the bin scanned while its keypad is open', (tester) async {
+      final row = await scanned(tester);
+      await tapRow(tester, row);
+      // An item does not close it, so nothing typed is lost.
+      scan('BATCH-NEW');
+      await _settle(tester);
+      expect(keypad, findsOneWidget);
+      expect(state().scans, hasLength(2));
+
+      scan('MGS0101B');
+      await _settle(tester);
+      expect(keypad, findsNothing);
+      expect([for (final p in state().scans) p.bin], ['MGS0101B', 'MGS10802B']);
+      expect(find.text('MGS0101B set for $_code'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('gets the bin scanned after its keypad was closed', (tester) async {
+      final row = await scanned(tester);
+      await tapRow(tester, row);
+      await tester.tapAt(const Offset(180, 20));
+      await _settle(tester);
+      expect(keypad, findsNothing);
+      expect(find.text('Scan the right bin for $_code (now MGS10802B)'), findsOneWidget);
+
+      scan('MGS0101B');
+      await _settle(tester);
+      expect([for (final p in state().scans) p.bin], ['MGS0101B', 'MGS10802B']);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('keeps its bin when a quantity was typed: the next bin is not for it', (tester) async {
+      final row = await scanned(tester);
+      await tapRow(tester, row);
+      await tester.tap(find.text('5'));
+      await tester.pump();
+      await tester.tap(find.byType(FilledButton).last);
+      await _settle(tester);
+      expect(state().scans.first.quantity, 5);
+      expect(state().binFor, isNull);
+      expect(find.textContaining('Scan the right bin'), findsNothing);
+    });
+
+    testWidgets('gets the bin chosen with "Change bin"', (tester) async {
+      final row = await scanned(tester);
+      await tester.tap(find.descendant(of: row, matching: find.text('Change bin')));
+      await _settle(tester);
+      expect(find.text('Change bin · $_code'), findsOneWidget);
+      await tester.tap(find.text('MGS0101B'));
+      await _settle(tester);
+      expect([for (final p in state().scans) p.bin], ['MGS0101B', 'MGS10802B']);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('fits a small handheld in every language', (tester) async {
+      for (final lang in AppLocalizations.supportedLocales) {
+        container = await pump(tester, const PickingPage(absEntry: 3), locale: lang);
+        scan('BATCH-NEW');
+        await _settle(tester);
+        expect(find.byIcon(Icons.edit_location_alt_outlined), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
   });
 
   testWidgets('picking: the keypad of a line is limited to what its bin holds', (tester) async {

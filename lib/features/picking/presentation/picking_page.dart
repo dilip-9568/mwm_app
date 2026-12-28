@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/theme/tokens.dart';
 import '../../../core/scanner/scan_notice.dart';
+import '../../../core/scanner/scanner_service.dart';
 import '../../../core/utilities/context_ext.dart';
 import '../../../core/utilities/formatters.dart';
 import '../../../core/utilities/labels.dart';
@@ -68,6 +71,27 @@ class _PickingPageState extends ConsumerState<PickingPage> {
     if (loc?.binCode case final bin?) await _check(() => _ctrl.changeBin(line.lineNum, bin));
   }
 
+  /// Chooses the bin of one scanned row; the bins that hold its batch or
+  /// serial are highlighted.
+  Future<void> _changeRowBin(PickingState s, Pick pick) async {
+    _ctrl.selectPick(pick.id);
+    final code = s.line(pick.lineNum).itemCode;
+    final stock = await ref.read(itemStockProvider(code).future);
+    if (!mounted) return;
+    final loc = await showLocationPicker(
+      context,
+      title: '${context.l10n.changeBin} · $code',
+      initial: LocationRef(s.warehouseOf(pick.lineNum), pick.bin),
+      fixedWarehouse: s.warehouseOf(pick.lineNum),
+      highlightBins: {
+        for (final r in stock)
+          if ((pick.batch == null || r.batch == pick.batch) && (pick.serial == null || r.serial == pick.serial)) r.binCode,
+      },
+    );
+    if (loc?.binCode case final bin?) await _check(() => _ctrl.changeRowBin(pick.id, bin));
+    _scanKey.currentState?.focus();
+  }
+
   /// A quantity typed on a line: a new row, up to what the line still needs
   /// and its bin holds.
   Future<void> _enterQty(PickingState s, PickLine line) async {
@@ -103,24 +127,46 @@ class _PickingPageState extends ConsumerState<PickingPage> {
     _scanKey.currentState?.focus();
   }
 
-  /// Changes one scanned row only.
+  /// Changes one scanned row only: a quantity is typed, or its right bin is
+  /// scanned, with the keypad still open or once it was closed.
   Future<void> _editPick(PickingState s, Pick pick) async {
     _ctrl.selectPick(pick.id);
-    if (pick.serial != null) return;
+    String? bin;
+    double? q;
+    if (pick.serial == null) {
+      final sub = ref.read(scannerServiceProvider).scans.listen((raw) async {
+        // Only a bin closes the keypad, so that a stray scan of an item does
+        // not lose what was typed. A failed lookup is reported by the panel.
+        final close = await _ctrl.isBin(raw).catchError((Object _) => true);
+        if (!close || bin != null || !mounted || (ModalRoute.of(context)?.isCurrent ?? true)) return;
+        bin = raw;
+        Navigator.pop(context);
+      });
+      q = await _typeQty(s, pick);
+      unawaited(sub.cancel());
+      if (!mounted) return;
+    }
+    if (q != null) {
+      await _check(() => _ctrl.setPickQty(pick.id, q!));
+    } else {
+      _ctrl.awaitRowBin(pick.id);
+      if (bin case final raw?) await _scanKey.currentState?.handle(raw);
+    }
+    _scanKey.currentState?.focus();
+  }
+
+  Future<double?> _typeQty(PickingState s, Pick pick) {
     final code = s.line(pick.lineNum).itemCode;
     final item = s.items[code];
-    final max = _ctrl.maxOf(pick);
-    final q = await showQuantityKeypad(
+    return showQuantityKeypad(
       context,
       title: code,
       subtitle: [pick.bin, ?pick.batch].where((v) => v.isNotEmpty).join(' · '),
       initial: pick.quantity,
-      max: max,
+      max: _ctrl.maxOf(pick),
       uom: item?.uom ?? '',
       step: pick.step,
     );
-    if (q != null) await _check(() => _ctrl.setPickQty(pick.id, q));
-    _scanKey.currentState?.focus();
   }
 
   Future<void> _removeAll() async {
@@ -184,6 +230,8 @@ class _PickingPageState extends ConsumerState<PickingPage> {
     final async = ref.watch(pickingControllerProvider(widget.absEntry));
     final s = async.value;
     final current = s?.currentLine;
+    // The scanned row tapped to correct its bin.
+    final row = s?.pick(s.binFor);
 
     ref.listen(pickingControllerProvider(widget.absEntry), (prev, next) {
       final a = prev?.value, b = next.value;
@@ -200,7 +248,13 @@ class _PickingPageState extends ConsumerState<PickingPage> {
 
     final keys = [
       FnKey(LogicalKeyboardKey.f1, 'F1', l.fnChangeBin, Icons.place_rounded,
-          s == null || current == null ? null : () => _changeBin(s, current)),
+          s == null
+              ? null
+              : row != null
+                  ? () => _changeRowBin(s, row)
+                  : current == null
+                      ? null
+                      : () => _changeBin(s, current)),
       FnKey(LogicalKeyboardKey.f2, 'F2', l.fnScan, Icons.sensors_rounded, () => _scanKey.currentState?.scan()),
       FnKey(LogicalKeyboardKey.f3, 'F3', l.fnSave, Icons.save_rounded, s == null || !s.changed ? null : () => _save(s)),
       FnKey(LogicalKeyboardKey.delete, 'Del', l.fnClearLine, Icons.backspace_outlined,
@@ -246,7 +300,11 @@ class _PickingPageState extends ConsumerState<PickingPage> {
                   key: _scanKey,
                   onScan: _ctrl.handleScan,
                   notice: s.notice,
-                  hint: s.sourceBin != null || (current != null && s.binConfirmed) ? l.scanItemHint : null,
+                  hint: row != null
+                      ? l.lineScanBin
+                      : s.sourceBin != null || (current != null && s.binConfirmed)
+                          ? l.scanItemHint
+                          : null,
                 ),
                 Expanded(
                   child: CustomScrollView(
@@ -347,6 +405,7 @@ class _PickingPageState extends ConsumerState<PickingPage> {
                                 max: _ctrl.maxOf(pick),
                                 available: _ctrl.stockOfPick(pick),
                                 onTap: () => _editPick(s, pick),
+                                onChangeBin: () => _changeRowBin(s, pick),
                                 onQty: (q) => _check(() => _ctrl.setPickQty(pick.id, q)),
                                 onRemove: () => _ctrl.removePick(pick.id),
                               );
@@ -390,6 +449,7 @@ class _PickTile extends StatelessWidget {
     required this.max,
     required this.available,
     required this.onTap,
+    required this.onChangeBin,
     required this.onQty,
     required this.onRemove,
   });
@@ -403,6 +463,7 @@ class _PickTile extends StatelessWidget {
   /// What the row's bin holds of its batch; null while it has no bin.
   final double? available;
   final VoidCallback onTap;
+  final VoidCallback onChangeBin;
   final ValueChanged<double> onQty;
   final VoidCallback onRemove;
 
@@ -422,7 +483,21 @@ class _PickTile extends StatelessWidget {
           onTap: onTap,
           onLongPress: onTap,
           footer: LineLocations(
-              usesFrom: true, from: pick.bin.isEmpty ? null : pick.bin, missing: context.l10n.lineScanBin),
+            usesFrom: true,
+            from: pick.bin.isEmpty ? null : pick.bin,
+            missing: context.l10n.lineScanBin,
+            action: TextButton.icon(
+              onPressed: onChangeBin,
+              style: TextButton.styleFrom(
+                minimumSize: const Size(0, 36),
+                padding: const EdgeInsets.symmetric(horizontal: AppSpace.xs),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                textStyle: context.text.labelMedium,
+              ),
+              icon: const Icon(Icons.edit_location_alt_outlined, size: 16),
+              label: Text(context.l10n.changeBin, maxLines: 1, overflow: TextOverflow.ellipsis),
+            ),
+          ),
           chips: [
             if (pick.batch != null) LineChip(icon: Icons.layers_rounded, text: pick.batch!),
             if (pick.serial != null) LineChip(icon: Icons.tag_rounded, text: pick.serial!),

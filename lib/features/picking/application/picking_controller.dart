@@ -81,6 +81,7 @@ class PickingState {
     required this.items,
     this.picks = const [],
     this.selectedPick,
+    this.binFor,
     required this.bins,
     required this.current,
     this.binConfirmed = false,
@@ -107,6 +108,12 @@ class PickingState {
 
   /// Row last scanned or tapped; target of "Remove selected row".
   final int? selectedPick;
+
+  /// What the next bin scanned is for: the scanned row tapped to correct its
+  /// bin, or [nextItem] after a row was removed, so that the removed item can
+  /// be picked again from the right bin. Null: the usual rules.
+  final int? binFor;
+  static const nextItem = 0;
 
   /// Bin the next picks of each line come from: the default bin of its
   /// warehouse until the picker scans or chooses one. As in the old app, the
@@ -209,6 +216,8 @@ class PickingState {
     List<Pick>? picks,
     int? selectedPick,
     bool clearSelectedPick = false,
+    int? binFor,
+    bool clearBinFor = false,
     Map<int, String>? bins,
     int? current,
     bool clearCurrent = false,
@@ -229,6 +238,7 @@ class PickingState {
       items: items,
       picks: rows,
       selectedPick: clearSelectedPick ? null : (selectedPick ?? this.selectedPick),
+      binFor: clearBinFor ? null : (binFor ?? this.binFor),
       bins: bins ?? this.bins,
       current: next,
       binConfirmed: binConfirmed ?? this.binConfirmed,
@@ -413,8 +423,11 @@ class PickingController extends AsyncNotifier<PickingState> {
         if (!_s.pickList.warehouses.contains(whs)) {
           return _say(ScanTone.error, NoticeCode.wrongWarehouse, {'warehouse': _s.pickList.warehouseLabel});
         }
+        // A row was tapped to correct its bin: the bin is for that row only.
+        if (_s.pick(_s.binFor) case final row?) return _moveRow(row, code, whs);
+        final forNext = _s.binFor == PickingState.nextItem;
         // Old app lock-on: the locked bin scanned again releases it.
-        if (_s.sourceBin == code) {
+        if (_s.sourceBin == code && !forNext) {
           _emit(_s.copyWith(clearSourceBin: true, binConfirmed: false));
           return _say(ScanTone.info, NoticeCode.locationUnlocked, {'location': code});
         }
@@ -424,8 +437,16 @@ class PickingController extends AsyncNotifier<PickingState> {
         // just takes its place, even with a line selected: the item scanned
         // next may be of another line, so the stock is checked against that
         // item at its scan, not against the selected line's item here.
-        if (current == null || (_s.sourceBin != null && _s.unscannedQty <= 0)) {
-          _emit(_s.copyWith(sourceBin: code, sourceWarehouse: whs, binConfirmed: current == null ? null : false));
+        // The same after a row was removed: the bin is for the item scanned
+        // again, not for another one still waiting for its bin.
+        if (current == null || forNext || (_s.sourceBin != null && _s.unscannedQty <= 0)) {
+          _emit(_s.copyWith(
+            picks: PickingState.settled(_s.picks),
+            sourceBin: code,
+            sourceWarehouse: whs,
+            binConfirmed: current == null ? null : false,
+            clearBinFor: true,
+          ));
           return _say(ScanTone.success, NoticeCode.sourceSet, {'location': code});
         }
         // A line is selected: the bin is for it, and a locked bin follows.
@@ -435,8 +456,10 @@ class PickingController extends AsyncNotifier<PickingState> {
         return tone;
       case ScanTarget.item:
       case ScanTarget.serial:
+        _emit(_s.copyWith(clearBinFor: true));
         return _pickItem(res);
       case ScanTarget.pallet:
+        _emit(_s.copyWith(clearBinFor: true));
         return _scanPallet(res);
       case ScanTarget.warehouse:
         return _say(ScanTone.error, NoticeCode.wrongBin, {'expected': current == null ? '-' : binOf(current.lineNum)});
@@ -614,12 +637,68 @@ class PickingController extends AsyncNotifier<PickingState> {
   void select(int lineNum) {
     final current = _s.current;
     final keepLock = _s.binConfirmed && current != null && (current == lineNum || binOf(current) == binOf(lineNum));
-    _emit(_s.copyWith(current: lineNum, binConfirmed: keepLock, clearSelectedPick: true));
+    _emit(_s.copyWith(current: lineNum, binConfirmed: keepLock, clearSelectedPick: true, clearBinFor: true));
   }
 
   /// Selects a scanned row, for "Remove selected row". The line (and bin) the
   /// next scans go to stay as they are.
   void selectPick(int id) => _emit(_s.copyWith(selectedPick: id));
+
+  /// Whether [raw] is a bin, for a scan made while a row's keypad is open.
+  Future<bool> isBin(String raw) async {
+    final res = await ref.read(inventoryRepositoryProvider).resolve(raw, ref.read(barcodeParserProvider));
+    return res.asLocationScan.target == ScanTarget.bin;
+  }
+
+  /// The next bin scanned is for this scanned row, whatever is selected or
+  /// waiting for a bin, until something else is scanned or changed.
+  void awaitRowBin(int id) {
+    final row = _s.pick(id);
+    if (row == null || row.saved) return;
+    _emit(_s.copyWith(selectedPick: id, binFor: id));
+    _say(ScanTone.info, NoticeCode.scanRowBin, {'item': _s.line(row.lineNum).itemCode, 'location': row.bin});
+  }
+
+  /// The bin chosen for one scanned row in the bin picker, checked like a
+  /// scanned one: a bin that lacks it is refused (the error tone).
+  Future<ScanTone?> changeRowBin(int id, String bin) async {
+    final row = _s.pick(id);
+    if (row == null || row.saved) return null;
+    return _moveRow(row, bin, _s.warehouseOf(row.lineNum));
+  }
+
+  /// Makes [bin] of warehouse [whs] the bin of [row]. All other rows, and the
+  /// bins the next scans come from, stay as they are.
+  Future<ScanTone> _moveRow(Pick row, String bin, String whs) async {
+    final line = _s.line(row.lineNum);
+    final lineWhs = _s.warehouseOf(row.lineNum);
+    if (whs != lineWhs) return _say(ScanTone.error, NoticeCode.wrongWarehouse, {'warehouse': lineWhs});
+    // The only row still waiting for its bin: as without a tap, the line's
+    // next picks come from that bin too.
+    if (row.waiting && _s.picks.where((p) => p.waiting).length == 1) return changeBin(row.lineNum, bin);
+    if (row.bin != bin) {
+      final short = row.serial == null
+          ? await _lacksStock(line, bin, row.quantity, batch: row.batch)
+          : await _lacksSerial(line, bin, row.serial!);
+      if (short != null) return short;
+      // Removed while its stock was looked up.
+      if (_s.pick(row.id) == null) return ScanTone.info;
+    }
+    _emit(_s.copyWith(
+      picks: [for (final p in _s.picks) p.id == row.id ? p.copyWith(bin: bin, waiting: false) : p],
+      clearBinFor: true,
+    ));
+    return _say(ScanTone.success, NoticeCode.rowLocationSet, {'item': line.itemCode, 'location': bin});
+  }
+
+  /// [_lacksStock] for a serial: [bin] must hold that very one.
+  Future<ScanTone?> _lacksSerial(PickLine line, String bin, String serial) async {
+    await _readStock(line, bin);
+    if (!ref.mounted) return ScanTone.error;
+    if (_stock[(line.itemCode, bin)]!.any((r) => r.serial == serial && r.quantity > 0)) return null;
+    _outdated.add((line.itemCode, bin));
+    return _say(ScanTone.error, NoticeCode.serialNotInSource, {'serial': serial, 'location': bin});
+  }
 
   void skip() {
     final lines = _s.pickList.lines;
@@ -700,6 +779,7 @@ class PickingController extends AsyncNotifier<PickingState> {
     _emit(_s.copyWith(
       picks: [..._s.picks, row],
       selectedPick: row.id,
+      clearBinFor: true,
       bins: fromLocked ? {..._s.bins, lineNum: bin} : null,
       binConfirmed: fromLocked && current ? true : null,
     ));
@@ -738,17 +818,23 @@ class PickingController extends AsyncNotifier<PickingState> {
     _emit(_s.copyWith(
       picks: [for (final p in _s.picks) p.id == id ? p.copyWith(quantity: next) : p],
       selectedPick: id,
+      // A quantity was what the row was tapped for.
+      clearBinFor: _s.pick(_s.binFor) != null,
     ));
     return null;
   }
 
-  /// Removes one scanned row.
+  /// Removes one scanned row. The next bin scanned is then for the item
+  /// scanned again, unless other rows of its line still wait for theirs.
   void removePick(int id) {
     final pick = _s.pick(id);
     if (pick == null || pick.saved) return;
+    final waits = _s.picks.any((p) => p.waiting && p.id != id && p.lineNum == pick.lineNum);
     _emit(_s.copyWith(
       picks: [for (final p in _s.picks) if (p.id != id) p],
       clearSelectedPick: true,
+      binFor: PickingState.nextItem,
+      clearBinFor: waits,
       notice: ScanNotice(ScanTone.info, NoticeCode.lineRemoved, {'item': _s.line(pick.lineNum).itemCode}),
     ));
   }
@@ -782,6 +868,7 @@ class PickingController extends AsyncNotifier<PickingState> {
       sourceWarehouse: s.sourceBin == null ? null : s.warehouseOf(lineNum),
       current: lineNum,
       binConfirmed: true,
+      clearBinFor: true,
       notice: moved
           ? ScanNotice(ScanTone.success, NoticeCode.rowLocationSet, {'item': line.itemCode, 'location': bin})
           : ScanNotice(ScanTone.success, NoticeCode.binConfirmed, {'bin': bin}),
@@ -799,12 +886,12 @@ class PickingController extends AsyncNotifier<PickingState> {
   void toggleBinLock() {
     // A bin locked by a scan is released first.
     if (_s.sourceBin case final src?) {
-      _emit(_s.copyWith(clearSourceBin: true, binConfirmed: false));
+      _emit(_s.copyWith(clearSourceBin: true, binConfirmed: false, clearBinFor: true));
       _say(ScanTone.info, NoticeCode.locationUnlocked, {'location': src});
       return;
     }
     final lock = !_s.locked;
-    _emit(_s.copyWith(locked: lock, binConfirmed: lock, picks: PickingState.settled(_s.picks)));
+    _emit(_s.copyWith(locked: lock, binConfirmed: lock, picks: PickingState.settled(_s.picks), clearBinFor: true));
   }
 
   /// Removes every row scanned on the line; what SAP holds stays.
@@ -813,6 +900,7 @@ class PickingController extends AsyncNotifier<PickingState> {
     _emit(_s.copyWith(
       picks: [for (final p in _s.picks) if (p.saved || p.lineNum != lineNum) p],
       clearSelectedPick: true,
+      binFor: PickingState.nextItem,
       notice: ScanNotice(ScanTone.info, NoticeCode.lineRemoved, {'item': _s.line(lineNum).itemCode}),
     ));
   }
@@ -824,6 +912,7 @@ class PickingController extends AsyncNotifier<PickingState> {
     _emit(_s.copyWith(
       picks: [for (final p in _s.picks) if (p.saved) p],
       clearSelectedPick: true,
+      clearBinFor: true,
       notice: ScanNotice(ScanTone.info, NoticeCode.listCleared),
     ));
   }

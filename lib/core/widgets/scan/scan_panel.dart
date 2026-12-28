@@ -88,7 +88,7 @@ class ScanPanelState extends ConsumerState<ScanPanel> with TickerProviderStateMi
       scannerServiceProvider,
       (_, service) {
         _sub?.cancel();
-        _sub = service.scans.listen(_handle);
+        _sub = service.scans.listen(handle);
       },
       fireImmediately: true,
     );
@@ -133,7 +133,8 @@ class ScanPanelState extends ConsumerState<ScanPanel> with TickerProviderStateMi
     _focus.requestFocus();
   }
 
-  Future<void> _handle(String raw) async {
+  /// Processes a scan, unless this panel's page is covered by another one.
+  Future<void> handle(String raw) async {
     if (!mounted || _busy) return;
     final route = ModalRoute.of(context);
     if (route != null && !route.isCurrent) return;

@@ -653,6 +653,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String get changeSourceBin => 'Quellplatz ändern';
 
   @override
+  String get changeBin => 'Platz ändern';
+
+  @override
   String get searchBins => 'Lagerplätze suchen';
 
   @override
@@ -1246,6 +1249,11 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String noticeRowLocationMissing(String item) {
     return '$item: Lagerplatz fehlt – Platz für diese Zeile scannen';
+  }
+
+  @override
+  String noticeScanRowBin(String item, String location) {
+    return 'Richtigen Platz für $item scannen (jetzt $location)';
   }
 
   @override

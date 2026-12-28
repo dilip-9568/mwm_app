@@ -640,6 +640,9 @@ class AppLocalizationsHu extends AppLocalizations {
   String get changeSourceBin => 'Forrás tárhely módosítása';
 
   @override
+  String get changeBin => 'Tárhelycsere';
+
+  @override
   String get searchBins => 'Tárhelyek keresése';
 
   @override
@@ -1220,6 +1223,11 @@ class AppLocalizationsHu extends AppLocalizations {
   @override
   String noticeRowLocationMissing(String item) {
     return '$item: hiányzó tárhely – szkennelje a sor tárhelyét';
+  }
+
+  @override
+  String noticeScanRowBin(String item, String location) {
+    return 'Szkennelje a megfelelő tárhelyet: $item (most $location)';
   }
 
   @override

@@ -1300,6 +1300,12 @@ abstract class AppLocalizations {
   /// **'Change source bin'**
   String get changeSourceBin;
 
+  /// No description provided for @changeBin.
+  ///
+  /// In en, this message translates to:
+  /// **'Change bin'**
+  String get changeBin;
+
   /// No description provided for @searchBins.
   ///
   /// In en, this message translates to:
@@ -2097,6 +2103,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{item}: bin missing – scan the bin for this row'**
   String noticeRowLocationMissing(String item);
+
+  /// No description provided for @noticeScanRowBin.
+  ///
+  /// In en, this message translates to:
+  /// **'Scan the right bin for {item} (now {location})'**
+  String noticeScanRowBin(String item, String location);
 
   /// No description provided for @noticeRowsTargetSet.
   ///
