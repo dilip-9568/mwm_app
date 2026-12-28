@@ -257,11 +257,16 @@ class PickingController extends AsyncNotifier<PickingState> {
   /// case some was put there meanwhile.
   final _outdated = <(String item, String bin)>{};
 
+  /// Saves of this list SAP never answered, so that saving again does not add
+  /// the same picks twice.
+  PickAttempts? _unanswered;
+
   @override
   Future<PickingState> build() async {
     _stock.clear();
     _outdated.clear();
     _pallets.clear();
+    _unanswered = null;
     final pl = await ref.read(pickListRepositoryProvider).pickList(absEntry);
     final items = await ref.read(inventoryRepositoryProvider).items(pl.lines.map((l) => l.itemCode));
     return PickingState(
@@ -843,35 +848,35 @@ class PickingController extends AsyncNotifier<PickingState> {
     );
   }
 
-  /// Sends each line's whole pick, what SAP held plus the new scans: the
-  /// save replaces the line's bin and batch rows, so nothing saved is lost.
+  /// Sends only what was picked here since the list was opened. It is added
+  /// to what SAP holds at that moment, not to what it held when the list was
+  /// opened: another device may have picked on it since.
   Future<PostingResult> save() async {
-    final s = _s;
+    final added = _s.copyWith(picks: _s.scans);
     final picks = [
-      for (final l in s.pickList.lines)
-        PickInput(
-          lineNum: l.lineNum,
-          pickedQty: s.pickedOf(l.lineNum),
-          binCode: s.bins[l.lineNum]!,
-          byBin: s.pickedBins(l.lineNum),
-          batchesByBin: s.pickedBatches(l.lineNum),
-          serials: s.serialsOf(l.lineNum),
-        ),
+      for (final l in added.pickList.lines)
+        if (added.scannedOn(l.lineNum))
+          PickInput(
+            lineNum: l.lineNum,
+            pickedQty: added.pickedOf(l.lineNum),
+            binCode: added.bins[l.lineNum]!,
+            byBin: added.pickedBins(l.lineNum),
+            batchesByBin: added.pickedBatches(l.lineNum),
+            serials: added.serialsOf(l.lineNum),
+          ),
     ];
-    final result = await ref.read(pickListRepositoryProvider).savePick(absEntry, picks, user: ref.read(currentUserNameProvider));
+    final PostingResult result;
+    try {
+      result = await ref
+          .read(pickListRepositoryProvider)
+          .savePick(absEntry, picks, user: ref.read(currentUserNameProvider), unanswered: _unanswered);
+    } on UnansweredPickSave catch (e) {
+      _unanswered = e.attempts;
+      rethrow;
+    }
     ref.read(dataRevisionProvider.notifier).bump();
     if (ref.mounted) ref.invalidateSelf();
-    // Lines still open: the pick is saved as partial, and the toast says so.
-    final partial = s.pickList.lines.any((l) => !s.isDone(l));
-    return PostingResult(
-      object: result.object,
-      docNum: result.docNum,
-      postedAt: result.postedAt,
-      lineCount: result.lineCount,
-      quantity: result.quantity,
-      summary: result.summary,
-      partial: partial,
-    );
+    return result;
   }
 }
 

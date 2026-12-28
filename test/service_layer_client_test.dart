@@ -104,6 +104,29 @@ void main() {
       expect(lines.last, allOf(startsWith('op=$op ACTION end UNKNOWN'), contains('calls=1'), contains('check SAP')));
     });
 
+    test('a repeated write that SAP refuses still says the first one got no answer', () async {
+      final refused = _json(400, {
+        'error': {
+          'code': -2039,
+          'message': {'lang': 'en-us', 'value': 'Refused'},
+        },
+      });
+      final server = await _FakeServer.start([_proxyError, refused, _proxyError, refused]);
+      addTearDown(server.close);
+      final client = server.client();
+      addTearDown(client.close);
+      Future<SapException> error(Future<Object?> call) =>
+          call.then((_) => throw StateError('no error'), onError: (Object e) => e as SapException);
+
+      final write = await error(client.patch('PickLists(8)', const {}, replaceCollections: true));
+      expect((write.message, write.code, write.status, write.failure), ('Refused', -2039, 400, 'proxy-502'));
+
+      // A read saves nothing: SAP's answer to the second one is all there is.
+      final read = await error(client.get('PickLists(8)'));
+      expect((read.message, read.failure), ('Refused', null));
+      expect(server.requests, hasLength(4));
+    });
+
     test('an error SAP itself returned is REJECTED, not retried', () async {
       final server = await _FakeServer.start([
         _json(400, {

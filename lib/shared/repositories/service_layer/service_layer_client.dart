@@ -24,7 +24,8 @@ class SapException implements Exception {
   /// Set when SAP itself never answered: how the call failed and at which
   /// stage, e.g. `closed-before-headers@wait`, `timeout@wait`, `proxy-502`
   /// (a proxy's error page instead of SAP's JSON). A write that fails so
-  /// may still have been saved in SAP.
+  /// may still have been saved in SAP. Also set when SAP refused a write that
+  /// was repeated because the first one got no answer.
   final String? failure;
 
   bool get unreachable => status == null;
@@ -601,7 +602,14 @@ class ServiceLayerClient {
       } on SapException catch (e) {
         if (!repeatable || e.failure == null) rethrow;
         await Future<void>.delayed(retryDelay);
-        return attempt(2);
+        try {
+          return await attempt(2);
+        } on SapException catch (again) {
+          // Only the second write was refused: the first, never answered, may
+          // still have been saved.
+          if (again.failure != null || !isWrite(method, target)) rethrow;
+          throw SapException(again.message, code: again.code, status: again.status, failure: e.failure);
+        }
       }
     });
     _queue = run.then((_) {}, onError: (_) {});

@@ -1,15 +1,24 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mwm_app/core/scanner/barcode_parser.dart';
+import 'package:mwm_app/features/picking/application/picking_controller.dart';
 import 'package:mwm_app/shared/models/documents.dart';
+import 'package:mwm_app/shared/models/item.dart';
 import 'package:mwm_app/shared/models/location.dart';
+import 'package:mwm_app/shared/models/scan_resolution.dart';
+import 'package:mwm_app/shared/models/transaction.dart';
 import 'package:mwm_app/shared/repositories/document_repositories.dart';
+import 'package:mwm_app/shared/repositories/providers.dart';
 import 'package:mwm_app/shared/repositories/service_layer/local_activity_repository.dart';
 import 'package:mwm_app/shared/repositories/service_layer/service_layer_client.dart';
 import 'package:mwm_app/shared/repositories/service_layer/sl_document_repositories.dart';
 import 'package:mwm_app/shared/repositories/service_layer/sl_inventory_repository.dart';
 import 'package:mwm_app/shared/repositories/service_layer/sl_session.dart';
+import 'package:mwm_app/shared/state/session_controller.dart';
+import 'package:mwm_app/shared/state/settings_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 typedef _Json = Map<String, dynamic>;
@@ -26,6 +35,10 @@ _Json _item(String code) => {
       'InventoryItem': 'tYES',
       'Valid': 'tYES',
     };
+
+/// How SAP takes a pick list save: [lost] is saved but its answer never comes,
+/// [unsent] never reaches SAP, [refused] gets SAP's own error.
+enum _Save { ok, lost, unsent, refused }
 
 /// A fake Service Layer holding [docs] (path -> document). Records what is
 /// written; a PATCH of a counting is stored as SAP is expected to store it:
@@ -45,6 +58,9 @@ class _FakeSl {
   /// Whether SAP rounds quantities to two decimals.
   bool rounds = false;
 
+  /// How the next pick list saves go; [_Save.ok] once empty.
+  final saves = <_Save>[];
+
   /// `$batch` requests answered.
   int batches = 0;
   late final HttpServer _server;
@@ -53,7 +69,8 @@ class _FakeSl {
     _server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => _server.close(force: true));
     _server.listen(_handle);
-    final client = ServiceLayerClient(baseUrl: 'http://${_server.address.host}:${_server.port}/b1s/v1');
+    final client = ServiceLayerClient(
+        baseUrl: 'http://${_server.address.host}:${_server.port}/b1s/v1', retryDelay: Duration.zero);
     await client.login(companyDb: 'SBODEMO', user: 'u', password: 'p');
     return SlSession.open(client, companyDb: 'SBODEMO');
   }
@@ -84,6 +101,23 @@ class _FakeSl {
       reply = {'value': [for (final c in ['K', 'P', 'S']) if (filter.contains("'$c'")) _item(c)]};
     } else if (path.startsWith("Items('")) {
       reply = _item(path.substring(7, 8));
+    } else if (path.startsWith('SQLQueries(')) {
+      // Stock: 100 of P and of one batch of K in each MGS bin.
+      reply = {
+        'value': [
+          for (final (bin, batch) in [('MGS1', 'X1'), ('MGS2', 'X2'), ('MGS3', 'X7')])
+            for (final item in ['K', 'P'])
+              {
+                'Lvl': 'B',
+                'ItemCode': item,
+                'WhsCode': 'MGS',
+                'BinCode': bin,
+                'Qty': 100,
+                'Batch': item == 'K' ? batch : '',
+                'Serial': '',
+              },
+        ],
+      };
     } else if (path == 'InventoryCountings') {
       // As SAP: a list of countings comes without their lines.
       reply = {'value': [for (final d in docs.values) {...d}..remove('InventoryCountingLines')]};
@@ -101,10 +135,23 @@ class _FakeSl {
       reply = doc;
     } else if (req.method == 'PATCH') {
       final patch = jsonDecode(body) as _Json;
+      final save = path.startsWith('PickLists(') && saves.isNotEmpty ? saves.removeAt(0) : _Save.ok;
+      if (save == _Save.unsent || save == _Save.refused) {
+        req.response.statusCode = save == _Save.unsent ? 502 : 400;
+        if (save == _Save.refused) {
+          req.response.write(jsonEncode({
+            'error': {
+              'code': -2039,
+              'message': {'value': 'Refused by SAP'},
+            },
+          }));
+        }
+        return req.response.close().then((_) {});
+      }
       final replace = req.headers.value('B1S-ReplaceCollectionsOnPatch') == 'true';
       written.add((path: path, body: patch, replace: replace));
       if (!ignorePatch) _store(docs[path]!, patch, replace);
-      req.response.statusCode = 204;
+      req.response.statusCode = save == _Save.lost ? 502 : 204;
       return req.response.close().then((_) {});
     } else if (req.method == 'POST') {
       written.add((path: path, body: jsonDecode(body) as _Json, replace: false));
@@ -118,6 +165,15 @@ class _FakeSl {
   num _qty(Object? q) => rounds ? num.parse((q! as num).toStringAsFixed(2)) : q! as num;
 
   void _store(_Json doc, _Json patch, bool replace) {
+    for (final (key, id) in [('PickListsLines', 'LineNumber'), ('DocumentLines', 'LineNum')]) {
+      if (patch[key] is! List) continue;
+      // Replacing the lines drops those that are not sent.
+      final old = (doc[key] as List).cast<_Json>();
+      doc[key] = [
+        for (final l in (patch[key] as List).cast<_Json>()) {...old.firstWhere((x) => x[id] == l[id]), ...l},
+      ];
+      return;
+    }
     final lines = (doc['InventoryCountingLines'] as List).cast<_Json>();
     for (final l in (patch['InventoryCountingLines'] as List).cast<_Json>()) {
       final at = lines.where((x) => x['LineNumber'] == l['LineNumber']).firstOrNull;
@@ -140,6 +196,64 @@ class _FakeSl {
 Future<LocalActivityRepository> _activity() async {
   SharedPreferences.setMockInitialValues({});
   return LocalActivityRepository(await SharedPreferences.getInstance(), companyDb: 'test');
+}
+
+/// Bins by their code; anything else is a batch of K.
+class _Scans extends SlInventoryRepository {
+  _Scans(super.session);
+
+  @override
+  Future<ScanResolution> resolve(String raw, BarcodeParser parser) async {
+    final bin = _bins.containsKey(raw);
+    return ScanResolution(
+      parsed: ParsedBarcode(
+        raw: raw,
+        normalized: raw,
+        format: BarcodeFormat.plain,
+        symbology: '',
+        elements: [if (!bin) Gs1Element('10', raw)],
+      ),
+      target: bin ? ScanTarget.bin : ScanTarget.item,
+      bin: bin ? BinLocation(code: raw, warehouseCode: raw.substring(0, 3), zone: '') : null,
+      item: bin
+          ? null
+          : const Item(code: 'K', description: 'K', group: '', uom: 'Kg', gtin: '', management: ItemManagement.batch),
+    );
+  }
+}
+
+/// One device with pick list 8 open.
+class _Device {
+  _Device(this._container);
+  final ProviderContainer _container;
+
+  PickingController get _picking => _container.read(pickingControllerProvider(8).notifier);
+  PickingState get _state => _container.read(pickingControllerProvider(8)).requireValue;
+
+  /// Waits until the list was read again after a save.
+  Future<void> opened() => _container.read(pickingControllerProvider(8).future);
+
+  /// Scans [bin] and a batch of K, then sets the row to [qty].
+  Future<void> pick(String bin, String batch, double qty) async {
+    if (_state.sourceBin != bin) await _picking.handleScan(bin);
+    await _picking.handleScan(batch);
+    await setLast(qty);
+    expect((_state.scans.last.bin, _state.scans.last.batch), (bin, batch));
+  }
+
+  Future<void> setLast(double qty) async {
+    await _picking.setPickQty(_state.scans.last.id, qty);
+    expect(_state.scans.last.quantity, qty);
+  }
+
+  /// Types [qty] of [lineNum] in [bin].
+  Future<void> enter(int lineNum, String bin, double qty) async {
+    await _picking.handleScan(bin);
+    await _picking.addEntered(lineNum, qty);
+    expect((_state.scans.last.bin, _state.scans.last.quantity), (bin, qty));
+  }
+
+  Future<PostingResult> save() => _picking.save();
 }
 
 /// What the scanned rows of a document become in SAP: rows of one base line
@@ -245,6 +359,294 @@ void main() {
       [('MGS1', 2.0, null, null), ('MGS3', 3.0, null, null)],
       <Object>[],
     ]);
+  });
+
+  group('Pick list save adds to what SAP holds at that moment', () {
+    late _FakeSl sl;
+    late SlSession session;
+    late LocalActivityRepository activity;
+
+    /// Pick list 8: 50 of K, then 50 of P, nothing picked.
+    setUp(() async {
+      sl = _FakeSl((jsonDecode(jsonEncode({
+        'PickLists(8)': {
+          'Absoluteentry': 8,
+          'PickListsLines': [
+            for (final n in [0, 1])
+              {
+                'LineNumber': n,
+                'BaseObjectType': 17,
+                'OrderEntry': 5,
+                'OrderRowID': n,
+                'PickedQuantity': 0,
+                'ReleasedQuantity': 50,
+                'PreviouslyReleasedQuantity': 50,
+                'BatchNumbers': <Object>[],
+                'SerialNumbers': <Object>[],
+                'DocumentLinesBinAllocations': <Object>[],
+              },
+          ],
+        },
+        'Orders(5)': {
+          'DocEntry': 5,
+          'DocNum': 50,
+          'CardCode': 'C1',
+          'CardName': 'Customer',
+          'DocumentLines': [
+            for (final (n, item) in ['K', 'P'].indexed)
+              {'LineNum': n, 'ItemCode': item, 'WarehouseCode': 'MGS', 'Quantity': 50},
+          ],
+        },
+      })) as _Json).cast<String, _Json>());
+      session = await sl.open();
+      activity = await _activity();
+    });
+
+    _Json pickLine(int n) => ((sl.docs['PickLists(8)']!['PickListsLines'] as List)[n] as _Json);
+
+    /// What SAP holds on a line: the total, then its batch and bin rows.
+    void expectHeld(num total, Map<String, num> batches, Map<int, num> bins, {int line = 0}) {
+      final l = pickLine(line);
+      expect(l['PickedQuantity'], total);
+      expect({for (final b in (l['BatchNumbers'] as List).cast<_Json>()) b['BatchNumber']: b['Quantity']}, batches);
+      expect({for (final b in (l['DocumentLinesBinAllocations'] as List).cast<_Json>()) b['BinAbsEntry']: b['Quantity']}, bins);
+    }
+
+    /// The pick list opened on a device of its own.
+    Future<_Device> open() async {
+      final inv = _Scans(session);
+      final container = ProviderContainer(overrides: [
+        inventoryRepositoryProvider.overrideWithValue(inv),
+        pickListRepositoryProvider.overrideWithValue(SlPickListRepository(session, activity, inv)),
+        barcodeParserProvider.overrideWithValue(const BarcodeParser()),
+        currentUserNameProvider.overrideWithValue('test'),
+      ]);
+      addTearDown(container.dispose);
+      container.listen(pickingControllerProvider(8), (_, _) {});
+      await container.read(pickingControllerProvider(8).future);
+      return _Device(container);
+    }
+
+    Future<String> refusal(Future<Object?> save) =>
+        save.then((_) => 'saved', onError: (Object e) => (e as SapException).message);
+
+    test('40 from one bin, saved, then 10 from another (client, observation of 2026-12)', () async {
+      final a = await open();
+      await a.pick('MGS1', 'X1', 40);
+      expect((await a.save()).partial, isTrue);
+      expectHeld(40, {'X1': 40}, {11: 40});
+
+      final again = await open();
+      await again.pick('MGS2', 'X2', 10);
+      final result = await again.save();
+      expectHeld(50, {'X1': 40, 'X2': 10}, {11: 40, 12: 10});
+      // Only the new pick is reported; line 2 is still open.
+      expect((result.lineCount, result.quantity, result.partial), (1, 10, true));
+      expectHeld(0, {}, {}, line: 1);
+    });
+
+    test('two devices with the list open at the same time', () async {
+      final a = await open(), b = await open();
+      await a.pick('MGS1', 'X1', 40);
+      await a.save();
+      await b.pick('MGS2', 'X2', 10);
+      await b.save();
+      expectHeld(50, {'X1': 40, 'X2': 10}, {11: 40, 12: 10});
+    });
+
+    test('the same bin and batch on both devices adds up', () async {
+      final a = await open(), b = await open();
+      await a.pick('MGS1', 'X1', 5);
+      await b.pick('MGS1', 'X1', 5);
+      await a.save();
+      await b.save();
+      expectHeld(10, {'X1': 10}, {11: 10});
+    });
+
+    test('the last device completing the list is not told it is partial', () async {
+      final a = await open(), b = await open();
+      await a.pick('MGS1', 'X1', 50);
+      await a.save();
+      await b.enter(1, 'MGS3', 50);
+      expect((await b.save()).partial, isFalse);
+      expectHeld(50, {'X1': 50}, {11: 50});
+      expectHeld(50, {}, {13: 50}, line: 1);
+    });
+
+    test('more than the line requires is refused, and can be lowered and saved', () async {
+      final a = await open(), b = await open();
+      await a.pick('MGS1', 'X1', 40);
+      await a.save();
+      await b.pick('MGS2', 'X2', 20);
+      sl.written.clear();
+      expect(
+        await refusal(b.save()),
+        allOf(contains('• K\n   In SAP 40 of 50 · Still open 10 · Picked here 20'), contains('Nothing was saved.')),
+      );
+      expect(sl.written, isEmpty);
+
+      await b.setLast(10);
+      await b.save();
+      expectHeld(50, {'X1': 40, 'X2': 10}, {11: 40, 12: 10});
+    });
+
+    test('a line taken off the list meanwhile is named', () async {
+      final a = await open();
+      await a.pick('MGS1', 'X1', 5);
+      (sl.docs['PickLists(8)']!['PickListsLines'] as List).removeAt(0);
+      expect(await refusal(a.save()), startsWith('Line 1 is no longer on this pick list in SAP.'));
+      expect(sl.written, isEmpty);
+    });
+
+    group('after a save without an answer', () {
+      // The client itself sends such a save twice.
+      test('that SAP did save, the same picks are not added twice', () async {
+        final a = await open();
+        await a.pick('MGS1', 'X1', 20);
+        sl.saves.addAll([_Save.lost, _Save.lost]);
+        expect(await refusal(a.save()), isNot('saved'));
+        expect(pickLine(0)['PickedQuantity'], 20);
+        await a.save();
+        expectHeld(20, {'X1': 20}, {11: 20});
+        // The next picks are added again.
+        await a.opened();
+        await a.pick('MGS1', 'X1', 5);
+        await a.save();
+        expectHeld(25, {'X1': 25}, {11: 25});
+      });
+
+      test('that SAP did save, picks changed since are saved as they are now', () async {
+        final a = await open();
+        await a.pick('MGS1', 'X1', 20);
+        sl.saves.addAll([_Save.lost, _Save.lost, _Save.lost, _Save.lost]);
+        await refusal(a.save());
+        await a.pick('MGS2', 'X2', 7);
+        await refusal(a.save());
+        expect(pickLine(0)['PickedQuantity'], 27);
+        await a.setLast(3);
+        await a.save();
+        expectHeld(23, {'X1': 20, 'X2': 3}, {11: 20, 12: 3});
+      });
+
+      test('that never reached SAP, the picks are added once', () async {
+        final a = await open();
+        await a.pick('MGS1', 'X1', 20);
+        sl.saves.addAll([_Save.unsent, _Save.unsent]);
+        await refusal(a.save());
+        expect(pickLine(0)['PickedQuantity'], 0);
+        await a.save();
+        expectHeld(20, {'X1': 20}, {11: 20});
+      });
+
+      test('whose repeat SAP refused, the picks are not added twice', () async {
+        final a = await open();
+        await a.pick('MGS1', 'X1', 20);
+        sl.saves.addAll([_Save.lost, _Save.refused]);
+        expect(await refusal(a.save()), 'Refused by SAP');
+        await a.save();
+        expectHeld(20, {'X1': 20}, {11: 20});
+      });
+
+      test('and a change by another device, it stops instead of guessing', () async {
+        final a = await open(), b = await open();
+        await a.pick('MGS1', 'X1', 20);
+        sl.saves.addAll([_Save.lost, _Save.lost]);
+        await refusal(a.save());
+        await b.pick('MGS2', 'X2', 5);
+        await b.save();
+        sl.written.clear();
+        expect(await refusal(a.save()), contains('It is not certain whether that save is in SAP.'));
+        expect(sl.written, isEmpty);
+        expectHeld(25, {'X1': 20, 'X2': 5}, {11: 20, 12: 5});
+      });
+    });
+
+    test('after a save SAP refused, the picks are added to those of another device', () async {
+      final a = await open(), b = await open();
+      await b.pick('MGS1', 'X1', 5);
+      sl.saves.add(_Save.refused);
+      expect(await refusal(b.save()), 'Refused by SAP');
+      await a.pick('MGS1', 'X1', 5);
+      await a.save();
+      await b.save();
+      expectHeld(10, {'X1': 10}, {11: 10});
+    });
+
+    group('picks SAP does not describe in full', () {
+      setUp(() async {
+        final a = await open();
+        await a.pick('MGS1', 'X1', 40);
+        await a.save();
+        sl.written.clear();
+      });
+
+      test('are not overwritten with a guess', () async {
+        pickLine(0)['DocumentLinesBinAllocations'] = <Object>[];
+        final a = await open();
+        await a.pick('MGS2', 'X2', 10);
+        expect(await refusal(a.save()), contains('all of the 40 already picked of K came from'));
+        expect(sl.written, isEmpty);
+      });
+
+      test('are not overwritten with a guess for an item without batches either', () async {
+        final a = await open();
+        await a.enter(1, 'MGS3', 4);
+        await a.save();
+        pickLine(1)['DocumentLinesBinAllocations'] = <Object>[];
+        final b = await open();
+        await b.enter(1, 'MGS2', 5);
+        sl.written.clear();
+        expect(await refusal(b.save()), contains('all of the 4 already picked of P came from'));
+        expect(sl.written, isEmpty);
+      });
+
+      test('go back as they are when only another line is picked', () async {
+        pickLine(0)['DocumentLinesBinAllocations'] = <Object>[];
+        final a = await open();
+        await a.enter(1, 'MGS3', 4);
+        await a.save();
+        expectHeld(40, {'X1': 40}, {});
+        expectHeld(4, {}, {13: 4}, line: 1);
+      });
+
+      test('a bin SAP lists for the open quantity is not taken for a pick', () async {
+        (pickLine(0)['DocumentLinesBinAllocations'] as List)
+            .add({'BinAbsEntry': 13, 'Quantity': 10, 'SerialAndBatchNumbersBaseLine': -1});
+        final a = await open();
+        await a.pick('MGS2', 'X2', 10);
+        await a.save();
+        expectHeld(50, {'X1': 40, 'X2': 10}, {11: 40, 12: 10});
+      });
+    });
+
+    test('a serial another device saved counts once, wherever it lies', () {
+      const now = PickLine(
+        lineNum: 0,
+        itemCode: 'S',
+        binCode: 'MGS1',
+        requiredQty: 5,
+        pickedQty: 2,
+        serials: ['S1', 'S2'],
+        pickedByBin: {'MGS1': 2},
+        serialsByBin: {
+          'MGS1': ['S1', 'S2'],
+        },
+      );
+      final whole = withPicks(now, now.savedPicks,
+          const PickInput(lineNum: 0, pickedQty: 2, binCode: 'MGS2', byBin: {'MGS2': 2}, serials: ['S2', 'S3']));
+      expect(whole.pickedQty, 3);
+      expect(whole.serials, ['S1', 'S2', 'S3']);
+
+      const attempts = PickAttempts(held: {0: []}, sent: [
+        {
+          0: [
+            (bin: 'MGS1', quantity: 1, batch: null, serial: 'S1'),
+            (bin: 'MGS2', quantity: 1, batch: null, serial: 'S2'),
+          ],
+        },
+      ]);
+      expect(picksBefore(now, attempts), isEmpty);
+    });
   });
 
   test('Transfer from Request: the scanned batches, source and target bins', () async {

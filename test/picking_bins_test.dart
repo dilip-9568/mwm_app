@@ -89,6 +89,7 @@ class _Scans implements InventoryRepository {
 }
 
 class _PickLists implements PickListRepository {
+  /// What was sent: only the new picks, SAP's own are added by the save.
   List<PickInput>? saved;
   List<PickLine> lines = const [
     PickLine(lineNum: 0, itemCode: 'A', binCode: 'MGS9099', defaultBin: 'MGS9099', requiredQty: 10),
@@ -109,7 +110,8 @@ class _PickLists implements PickListRepository {
       );
 
   @override
-  Future<PostingResult> savePick(int absEntry, List<PickInput> picks, {required String user}) async {
+  Future<PostingResult> savePick(int absEntry, List<PickInput> picks,
+      {required String user, PickAttempts? unanswered}) async {
     saved = picks;
     return PostingResult(object: SapObject.pickList, docNum: absEntry, postedAt: DateTime(2026), lineCount: 1, quantity: 1);
   }
@@ -197,7 +199,7 @@ void main() {
     await c.handleScan('MGS375');
     expect(state().chosenBin(0), 'MGS375');
     await c.save();
-    expect(repo.saved!.single.byBin, {'MGS341': 4, 'MGS375': 1});
+    expect(repo.saved!.single.byBin, {'MGS375': 1});
   });
 
   test('no line is selected when the pick list opens', () async {
@@ -255,13 +257,6 @@ void main() {
     final line0 = repo.saved!.firstWhere((p) => p.lineNum == 0);
     expect(line0.pickedQty, 10);
     expect(line0.byBin, {'MGS9099': 4.0, 'MGS0101B': 6.0});
-  });
-
-  test('a save with lines still open is reported as partial', () async {
-    final c = await open();
-    await c.handleScan('MGS9099');
-    await scanTimes(c, 'A/X1', 3);
-    expect((await c.save()).partial, isTrue);
   });
 
   test('a bin scan selects no line, even the one planned on it: only an item scan does', () async {
@@ -559,12 +554,10 @@ void main() {
       expect(c.maxOf(state().scans.first), 8);
 
       await c.save();
-      expect(repo.saved!.single.pickedQty, 13);
-      expect(repo.saved!.single.byBin, {'MGS1': 4, 'MGS2': 7, 'MGS3': 2});
+      expect(repo.saved!.single.pickedQty, 3);
+      expect(repo.saved!.single.byBin, {'MGS2': 3});
       expect(repo.saved!.single.batchesByBin, {
-        'MGS1': {'X1': 4},
-        'MGS2': {'X2': 7},
-        'MGS3': {'X7': 2},
+        'MGS2': {'X2': 3},
       });
     });
 
@@ -1005,7 +998,7 @@ void main() {
 
       await c.save();
       expect(repo.saved!.single.batchesByBin, {
-        'MGS9099': {'6900000006': 2, 'X1': 2},
+        'MGS9099': {'X1': 2},
       });
     });
 
@@ -1036,10 +1029,10 @@ void main() {
       });
 
       await c.save();
-      expect(repo.saved!.single.pickedQty, 5);
-      expect(repo.saved!.single.byBin, {'MGS10802B': 5});
+      expect(repo.saved!.single.pickedQty, 2);
+      expect(repo.saved!.single.byBin, {'MGS10802B': 2});
       expect(repo.saved!.single.batchesByBin, {
-        'MGS10802B': {'6900000010': 3, '6900000008': 2},
+        'MGS10802B': {'6900000008': 2},
       });
     });
 

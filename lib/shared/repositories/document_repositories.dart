@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../models/documents.dart';
 import '../models/location.dart';
 import '../models/transaction.dart';
+import 'service_layer/service_layer_client.dart' show SapException;
 
 // Repository contracts for SAP document workflows. Every method maps to an
 // endpoint proposed in MWM_API_Requirements.pdf; the Service Layer
@@ -38,6 +39,8 @@ abstract interface class PurchaseOrderRepository {
       {required String user});
 }
 
+/// What was picked on one line since the pick list was opened. A save adds it
+/// to what SAP holds by then.
 @immutable
 class PickInput {
   const PickInput({
@@ -65,12 +68,38 @@ class PickInput {
   final List<String> serials;
 }
 
+/// Pick list saves SAP never answered: it may hold them or not. Handed back
+/// with the next save, so that the same picks are not added twice.
+@immutable
+class PickAttempts {
+  const PickAttempts({required this.held, required this.sent});
+
+  /// What SAP held before them, per line they changed.
+  final Map<int, List<SavedPick>> held;
+
+  /// What each of them made of those lines.
+  final List<Map<int, List<SavedPick>>> sent;
+}
+
+/// The error of a pick list save SAP never answered.
+class UnansweredPickSave extends SapException {
+  UnansweredPickSave(SapException e, this.attempts)
+      : super(e.message, code: e.code, status: e.status, failure: e.failure);
+  final PickAttempts attempts;
+}
+
 /// Pick lists (OPKL).
 abstract interface class PickListRepository {
   /// Pick lists that are not yet fully picked.
   Future<List<PickList>> openPickLists();
   Future<PickList> pickList(int absEntry);
-  Future<PostingResult> savePick(int absEntry, List<PickInput> picks, {required String user});
+
+  /// Adds [picks] to what SAP holds at this moment, which another device may
+  /// have changed since the list was opened here. Throws, before anything is
+  /// saved, when a line would hold more than it requires.
+  /// [unanswered]: from the [UnansweredPickSave] of the save before, if any.
+  Future<PostingResult> savePick(int absEntry, List<PickInput> picks,
+      {required String user, PickAttempts? unanswered});
 }
 
 /// Delivery (ODLN) created from picked pick lists.

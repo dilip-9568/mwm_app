@@ -75,8 +75,9 @@ class _Docs {
     int docNum,
     Iterable<double> quantities,
     String summary,
-    String user,
-  ) =>
+    String user, {
+    bool partial = false,
+  }) =>
       activity.record(
         PostingResult(
           object: object,
@@ -85,6 +86,7 @@ class _Docs {
           lineCount: quantities.length,
           quantity: quantities.fold(0, (s, q) => s + q),
           summary: summary,
+          partial: partial,
         ),
         user,
       );
@@ -287,6 +289,30 @@ Json pickListLine(int lineNum, double pickedQty, List<PickPart> parts,
     ],
     'SerialNumbers': [
       for (final s in serials) serialRow(s, sysNumbers, baseLineNumber: lineNum),
+    ],
+  };
+}
+
+/// The `PickListsLines` entry that leaves a line as SAP holds it ([raw]).
+Json _pickListLineAsHeld(Json raw, {required bool binManaged}) {
+  final n = _int(raw['LineNumber']);
+  return {
+    'LineNumber': n,
+    'PickedQuantity': _num(raw['PickedQuantity']),
+    if (binManaged)
+      'DocumentLinesBinAllocations': [for (final a in _list(raw['DocumentLinesBinAllocations'])) _binRow(a, n)],
+    'BatchNumbers': [
+      for (final b in _list(raw['BatchNumbers']))
+        {'BatchNumber': b['BatchNumber'], 'Quantity': b['Quantity'], 'BaseLineNumber': n},
+    ],
+    'SerialNumbers': [
+      for (final s in _list(raw['SerialNumbers']))
+        {
+          'SystemSerialNumber': ?s['SystemSerialNumber'],
+          'InternalSerialNumber': ?s['InternalSerialNumber'],
+          'Quantity': 1,
+          'BaseLineNumber': n,
+        },
     ],
   };
 }
@@ -593,7 +619,97 @@ String? unknownBatchesMessage(PickList pl, List<PickInput> picks, Map<String, Se
       'Remove ${one ? 'it' : 'them'} from the line and scan a batch that SAP holds. Nothing was saved.';
 }
 
-String _qty(double v) => v == v.roundToDouble() ? v.toInt().toString() : '$v';
+/// [picks] per bin and batch, to compare what SAP holds with what was sent. A
+/// serial is one piece wherever it lies.
+Map<Object, double> _quantities(List<SavedPick> picks) {
+  final out = <Object, double>{};
+  for (final p in picks) {
+    final key = p.serial ?? (p.bin, p.batch);
+    out[key] = (out[key] ?? 0) + p.quantity;
+  }
+  // SAP keeps 6 decimals.
+  return out.map((k, q) => MapEntry(k, (q * 1e6).roundToDouble()));
+}
+
+/// What [line], as SAP holds it now, held before the picks of this session.
+/// That is what it holds now, unless a save that SAP never answered
+/// ([unanswered]) got through after all: then it is what it held before that
+/// one, whose picks are sent again. Throws when the line holds neither.
+@visibleForTesting
+List<SavedPick> picksBefore(PickLine line, PickAttempts? unanswered) {
+  final now = line.savedPicks;
+  final before = unanswered?.held[line.lineNum];
+  if (before == null) return now;
+  final q = _quantities(now);
+  if (mapEquals(q, _quantities(before))) return now;
+  if (unanswered!.sent.any((s) => s[line.lineNum] != null && mapEquals(q, _quantities(s[line.lineNum]!)))) return before;
+  throw SapException('SAP did not answer the last save, and ${line.itemCode} was changed on this pick list since. '
+      'It is not certain whether that save is in SAP.\n\n'
+      'Open the pick list again to see what is still open, and scan only that. Nothing was saved now.');
+}
+
+/// All [line] holds with [add] on top of [before]. A serial it already holds
+/// counts once.
+@visibleForTesting
+PickInput withPicks(PickLine line, List<SavedPick> before, PickInput? add) {
+  final byBin = <String, double>{};
+  final batches = <String, Map<String, double>>{};
+  final serials = {for (final p in before) ?p.serial, ...?add?.serials};
+  void put(String bin, double qty) => byBin[bin] = (byBin[bin] ?? 0) + qty;
+  void putBatch(String bin, String batch, double qty) {
+    final m = batches.putIfAbsent(bin, () => {});
+    m[batch] = (m[batch] ?? 0) + qty;
+  }
+
+  for (final p in before) {
+    put(p.bin, p.quantity);
+    if (p.batch case final batch?) putBatch(p.bin, batch, p.quantity);
+  }
+  if (add != null && add.pickedQty > 0) {
+    (add.byBin.isNotEmpty ? add.byBin : {add.binCode: add.pickedQty}).forEach(put);
+    add.batchesByBin.forEach((bin, m) => m.forEach((batch, qty) => putBatch(bin, batch, qty)));
+  }
+  return PickInput(
+    lineNum: line.lineNum,
+    pickedQty: serials.isNotEmpty ? serials.length.toDouble() : byBin.values.fold(0, (s, q) => s + q),
+    binCode: add?.binCode ?? line.binCode,
+    byBin: byBin,
+    batchesByBin: batches,
+    serials: [...serials],
+  );
+}
+
+/// The message for lines that would hold more than they require, because SAP
+/// holds more of them than when the list was opened here; null when none does.
+/// [held]: before this save, [whole]: with it, [added]: picked here.
+String? _tooMuchPickedMessage(
+    PickList pl, Map<int, List<SavedPick>> held, Map<int, PickInput?> whole, Map<int, PickInput> added) {
+  final rows = <String>[];
+  for (final line in pl.lines) {
+    final n = line.lineNum;
+    if (!added.containsKey(n) || (whole[n]?.pickedQty ?? 0) <= line.requiredQty + 1e-6) continue;
+    final before = held[n]!.fold<double>(0, (s, p) => s + p.quantity);
+    final open = line.requiredQty - before;
+    rows.add('• ${line.itemCode}\n   In SAP ${_qty(before)} of ${_qty(line.requiredQty)}'
+        ' · Still open ${_qty(open > 0 ? open : 0)} · Picked here ${_qty(added[n]!.pickedQty)}');
+  }
+  if (rows.isEmpty) return null;
+  return 'More was picked on this pick list in SAP after it was opened here:\n\n${rows.join('\n')}\n\n'
+      'Lower or remove these scans, or open the pick list again. Nothing was saved.';
+}
+
+/// The message for a [line] whose picks SAP does not describe in full: they
+/// could only be guessed, and a save would overwrite them with the guess.
+String _unreadablePicksMessage(PickLine line) =>
+    'SAP does not say which bin, batch or serial number all of the ${_qty(line.pickedQty)} already picked of '
+    '${line.itemCode} came from, so nothing can be added to this line here. '
+    'Finish it in SAP Business One. Nothing was saved.';
+
+/// To the 6 decimals SAP keeps: 50 - 49.9 is 0.1.
+String _qty(double v) {
+  final r = (v * 1e6).roundToDouble() / 1e6;
+  return r == r.roundToDouble() ? r.toInt().toString() : '$r';
+}
 int _int(Object? v) => (v as num?)?.toInt() ?? 0;
 List<Json> _list(Object? v) => ((v as List?) ?? const []).cast<Json>();
 
@@ -746,6 +862,10 @@ class _PickLists {
     return {for (final (i, k) in keys.indexed) k: docs[i]};
   }
 
+  /// Whether the bin rows [allocs] add up to [quantity].
+  static bool _total(List<Json> allocs, double quantity) =>
+      (allocs.fold<double>(0, (s, a) => s + _num(a['Quantity'])) - quantity).abs() <= 1e-9;
+
   static Json? baseLine(Json pickLine, Map<String, Json> bases) {
     final doc = bases['${pickLine['BaseObjectType']}:${pickLine['OrderEntry']}'];
     return _list(doc?['DocumentLines']).where((l) => l['LineNum'] == pickLine['OrderRowID']).firstOrNull;
@@ -791,7 +911,10 @@ class _PickLists {
       }
 
       if (md.binManaged(whs)) {
-        for (final a in allocs) {
+        // On a batch or serial line only the rows naming one are picks: SAP
+        // may list a bin for the open quantity too.
+        final named = [for (final a in allocs) if (_int(a['SerialAndBatchNumbersBaseLine'] ?? -1) >= 0) a];
+        for (final a in _total(allocs, picked) || !_total(named, picked) ? allocs : named) {
           final code = md.binCode(_int(a['BinAbsEntry']));
           final q = _num(a['Quantity']);
           if (code == null || q <= 0) continue;
@@ -878,13 +1001,50 @@ class SlPickListRepository implements PickListRepository {
     return _p.toModel(raw, await _p.bases([raw]));
   }
 
-  @override
-  Future<PostingResult> savePick(int absEntry, List<PickInput> picks, {required String user}) async {
+  /// Whether SAP names the bin, and the batch or serial, of everything picked
+  /// on [line], so that it can be sent back as it is.
+  Future<bool> _readable(PickLine line, String whs) async {
     final md = _d.session.master;
+    if (line.pickedQty <= 0) return true;
+    if (md.binManaged(whs) && line.pickedByBin.isEmpty) return false;
+    final item = await md.item(line.itemCode);
+    return line.savedPicks.every((p) =>
+        (item?.isBatch ?? false) ? p.batch != null : !(item?.isSerial ?? false) || p.serial != null);
+  }
+
+  @override
+  Future<PostingResult> savePick(int absEntry, List<PickInput> picks,
+      {required String user, PickAttempts? unanswered}) async {
+    final md = _d.session.master;
+    // Read again right here: the save replaces what the lines hold, so it
+    // must start from what SAP holds now, not when the list was opened.
     final raw = await _p.raw(absEntry);
     final bases = await _p.bases([raw]);
     final pl = await _p.toModel(raw, bases);
     final rawLines = {for (final l in _list(raw['PickListsLines'])) _int(l['LineNumber']): l};
+    final added = {for (final p in picks) p.lineNum: p};
+    for (final n in added.keys) {
+      if (pl.lines.every((l) => l.lineNum != n)) {
+        throw SapException('Line ${n + 1} is no longer on this pick list in SAP. '
+            'Open the pick list again. Nothing was saved.');
+      }
+    }
+    // Every line with all it will hold; null = left exactly as SAP has it.
+    final held = <int, List<SavedPick>>{};
+    final whole = <int, PickInput?>{};
+    for (final line in pl.lines) {
+      final n = line.lineNum;
+      final changes = added.containsKey(n) || (unanswered?.held.containsKey(n) ?? false);
+      if (!await _readable(line, pl.warehouseOf(line))) {
+        if (changes) throw SapException(_unreadablePicksMessage(line));
+        whole[n] = null;
+        continue;
+      }
+      final before = picksBefore(line, unanswered);
+      if (changes) held[n] = before;
+      whole[n] = withPicks(line, before, added[n]);
+    }
+    if (_tooMuchPickedMessage(pl, held, whole, added) case final message?) throw SapException(message);
     // Batches picked per base document line: `objType:docEntry` -> line -> parts.
     final baseBatches = <String, Map<int, List<PickPart>>>{};
     // System numbers of the picked serials per item, for the base document too.
@@ -905,13 +1065,13 @@ class SlPickListRepository implements PickListRepository {
       };
     }
     if (unknownBatchesMessage(pl, picks, known) case final message?) throw SapException(message);
-    for (final pick in picks) {
-      final line = pl.lines.firstWhere((l) => l.lineNum == pick.lineNum);
-      final perBin = pick.pickedQty <= 0
-          ? const <String, double>{}
-          : pick.byBin.isNotEmpty
-              ? pick.byBin
-              : {pick.binCode: pick.pickedQty};
+    final sent = <int, List<SavedPick>>{};
+    for (final line in pl.lines) {
+      final pick = whole[line.lineNum];
+      if (pick == null) {
+        lines.add(_pickListLineAsHeld(rawLines[line.lineNum]!, binManaged: md.binManaged(pl.warehouseOf(line))));
+        continue;
+      }
       // Each line is picked in its own warehouse (a list may mix MGS and FGS).
       final whs = pl.warehouseOf(line);
       LocationRef at(String bin) => LocationRef(whs, bin.isEmpty ? null : bin);
@@ -925,10 +1085,10 @@ class SlPickListRepository implements PickListRepository {
           located.add((at(serialBins[s] ?? pick.binCode), _Part(1, serial: s)));
         }
       } else {
-        for (final MapEntry(key: bin, value: qty) in perBin.entries) {
+        for (final MapEntry(key: bin, value: qty) in pick.byBin.entries) {
           if (qty <= 0) continue;
-          // The batches the picker scanned in this bin go as they are; only
-          // a quantity beyond them gets batches from the bin's stock.
+          // The batches picked in this bin go as they are; only a new
+          // quantity beyond them gets batches from the bin's stock.
           final scanned = pick.batchesByBin[bin] ?? const <String, double>{};
           final parts = <_Part>[];
           var left = qty;
@@ -943,6 +1103,11 @@ class SlPickListRepository implements PickListRepository {
             located.add((at(bin), p));
           }
         }
+      }
+      if (held.containsKey(line.lineNum)) {
+        sent[line.lineNum] = [
+          for (final (loc, p) in located) (bin: loc.binCode ?? '', quantity: p.qty, batch: p.batch, serial: p.serial),
+        ];
       }
       final parts = <PickPart>[
         for (final (loc, p) in located)
@@ -966,11 +1131,17 @@ class SlPickListRepository implements PickListRepository {
       // it Service Layer appends to the batches/bins a line already holds
       // and a re-save fails with 1470000341 "Fully allocate item ...".
       await _d.sl.patch('PickLists($absEntry)', {'PickListsLines': lines}, replaceCollections: true);
-    } on SapException {
+    } on SapException catch (e) {
       if (kDebugMode) debugPrint('SL PickLists($absEntry) lines before save: ${jsonEncode(raw['PickListsLines'])}');
-      rethrow;
+      if (e.failure == null) rethrow;
+      throw UnansweredPickSave(
+        e,
+        PickAttempts(held: {...?unanswered?.held, ...held}, sent: [...?unanswered?.sent, sent]),
+      );
     }
-    return _d.record(SapObject.pickList, absEntry, [for (final p in picks) p.pickedQty], pl.customer.name, user);
+    return _d.record(SapObject.pickList, absEntry, [for (final p in picks) p.pickedQty], pl.customer.name, user,
+        // Lines still open, by what SAP holds now.
+        partial: pl.lines.any((l) => (whole[l.lineNum]?.pickedQty ?? l.pickedQty) < l.requiredQty - 1e-9));
   }
 
   /// SAP accepts a picked batch or serial only when the base document line
