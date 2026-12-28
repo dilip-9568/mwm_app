@@ -1065,11 +1065,6 @@ class AppLocalizationsHu extends AppLocalizations {
   }
 
   @override
-  String issueBinsNotCounted(String count) {
-    return '$count tárhely még nincs megszámolva.';
-  }
-
-  @override
   String get lines => 'Sorok';
 
   @override
@@ -1391,9 +1386,6 @@ class AppLocalizationsHu extends AppLocalizations {
   String get picker => 'Komissiózó';
 
   @override
-  String get counter => 'Számláló';
-
-  @override
   String get selectPurchaseOrder => 'Beszerzési rendelés választása';
 
   @override
@@ -1595,16 +1587,6 @@ class AppLocalizationsHu extends AppLocalizations {
   String varianceCount(int count) {
     return '$count eltérés';
   }
-
-  @override
-  String get varianceLines => 'Eltéréses sorok';
-
-  @override
-  String get completeCounting => 'Számlálás lezárása';
-
-  @override
-  String get confirmCompleteCounting =>
-      'A számolt mennyiségek felülírják a könyv szerinti készletet az SAP-ban.';
 
   @override
   String get countingCompletedHint => 'Ez a leltárszámlálás lezárva.';

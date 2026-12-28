@@ -1032,6 +1032,18 @@ void main() {
       return (sl, SlCountingRepository(session, await _activity(), SlInventoryRepository(session)));
     }
 
+    test('counting the last bin only updates the document: nothing is posted or closed', () async {
+      final (sl, repo) = await open([line(1, 'P', counted: 4), line(2, 'K')]);
+      await repo.saveBinCount(3, 'MGS1', const [
+        CountInput(lineNum: 1, itemCode: 'P', quantity: 4),
+        CountInput(lineNum: 2, itemCode: 'K', quantity: 5, batches: {'X1': 5}),
+      ]);
+      expect(sl.written.map((w) => w.path).toSet(), {'InventoryCountings(3)'});
+      expect(sl.written.expand((w) => w.body.keys).toSet(), {'InventoryCountingLines'});
+      final after = await repo.counting(3);
+      expect((after.lines.every((l) => l.isCounted), after.completed), (true, false));
+    });
+
     test('sends the quantity of each batch, and a new line for an item not listed', () async {
       final (sl, repo) = await open([line(1, 'K'), line(2, 'P')]);
       await repo.saveBinCount(3, 'MGS1', [

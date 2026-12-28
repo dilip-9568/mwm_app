@@ -7,9 +7,6 @@ import '../../../core/scanner/scan_notice.dart';
 import '../../../core/utilities/context_ext.dart';
 import '../../../core/utilities/formatters.dart';
 import '../../../core/widgets/document_card.dart';
-import '../../../core/widgets/item_line_tile.dart';
-import '../../../core/widgets/location.dart';
-import '../../../core/widgets/posting.dart';
 import '../../../core/widgets/scan/scan_indicator.dart';
 import '../../../core/widgets/scan/scan_panel.dart';
 import '../../../core/widgets/skeleton.dart';
@@ -21,9 +18,7 @@ import '../../../shared/models/item.dart';
 import '../../../shared/models/scan_resolution.dart';
 import '../../../shared/repositories/providers.dart';
 import '../../../shared/state/data_providers.dart';
-import '../../../shared/state/session_controller.dart';
 import '../../../shared/state/settings_controller.dart';
-import '../../../shared/validation/validators.dart';
 import '../application/stock_take_controller.dart';
 
 /// The page counting [bin]; [scanned] when its label was just scanned.
@@ -70,55 +65,6 @@ class _CountingBinsPageState extends ConsumerState<CountingBinsPage> {
 
   /// A bin opened by a tap still has to be scanned before items count.
   void _open(String bin, {bool scanned = false}) => context.push(binCountPath(widget.docEntry, bin, scanned: scanned));
-
-  Future<void> _complete(InventoryCounting c) async {
-    final l = context.l10n;
-    final catalog = await ref.read(inventoryRepositoryProvider).items(c.lines.map((x) => x.itemCode));
-    if (!mounted) return;
-    final counted = c.lines.where((x) => x.isCounted).toList()
-      ..sort((a, b) {
-        final byBin = a.binCode.compareTo(b.binCode);
-        return byBin != 0 ? byBin : a.lineNum.compareTo(b.lineNum);
-      });
-    await showTransactionReview(
-      context,
-      TransactionReviewPage(
-        title: c.title,
-        object: SapObject.inventoryCounting,
-        issues: DocumentValidators.countingCompletion(c),
-        postLabel: l.completeCounting,
-        confirmMessage: l.confirmCompleteCounting,
-        facts: [
-          ReviewFact(l.warehouse, c.warehouseCode, icon: Icons.warehouse_outlined),
-          ReviewFact(l.binsLabel, l.binsCounted(c.countedBins.length, c.bins.length), icon: Icons.grid_view_rounded),
-          ReviewFact(l.varianceLines, '${counted.where((x) => x.variance != 0).length}', icon: Icons.difference_rounded),
-          ReviewFact(l.counter, ref.read(currentUserNameProvider), icon: Icons.person_outline_rounded),
-        ],
-        lines: [
-          for (final line in counted)
-            ReviewLine(
-              code: line.itemCode,
-              description: catalog[line.itemCode]?.description ?? '',
-              quantity: line.countedQty!,
-              uom: catalog[line.itemCode]?.uom ?? '',
-              // The counted bin, shown like every other review's ⊖ bin.
-              footer: LineLocations(usesFrom: true, from: line.binCode, missing: l.lineScanBin),
-              chips: [
-                LineChip(icon: Icons.inventory_outlined, text: context.l10n.expectedQty(Fmt.qty(line.expectedQty))),
-                if (line.variance != 0)
-                  LineChip(
-                    icon: Icons.difference_rounded,
-                    text: '${line.variance > 0 ? '+' : ''}${Fmt.qty(line.variance)}',
-                    tone: line.variance > 0 ? Tone.info : Tone.danger,
-                  ),
-              ],
-            ),
-        ],
-        returnTo: '/stock-take',
-        onPost: () => completeCounting(ref, c.docEntry),
-      ),
-    );
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -175,7 +121,9 @@ class _CountingBinsPageState extends ConsumerState<CountingBinsPage> {
                 ),
               SliverToBoxAdapter(child: SectionHeader(title: l.binsLabel, count: c.bins.length)),
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(AppSpace.md, 0, AppSpace.md, AppSpace.lg),
+                // The page reaches behind the system's navigation bar.
+                padding: EdgeInsets.fromLTRB(
+                    AppSpace.md, 0, AppSpace.md, AppSpace.lg + MediaQuery.paddingOf(context).bottom),
                 sliver: SliverList.builder(
                   itemCount: c.bins.length,
                   itemBuilder: (_, i) {
@@ -264,29 +212,6 @@ class _CountingBinsPageState extends ConsumerState<CountingBinsPage> {
           );
         },
       ),
-      bottomBar: c == null || c.completed
-          ? null
-          : BottomActionBar(
-              child: Row(
-                children: [
-                  Expanded(
-                    child: BarSummary(
-                      primary: l.binsCounted(c.countedBins.length, c.bins.length),
-                      secondary: Fmt.percent(c.progress),
-                    ),
-                  ),
-                  const SizedBox(width: AppSpace.xs),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 200),
-                    child: FilledButton.icon(
-                      onPressed: c.countedBins.isEmpty ? null : () => _complete(c),
-                      icon: const Icon(Icons.task_alt_rounded, size: 20),
-                      label: FittedBox(fit: BoxFit.scaleDown, child: Text(l.completeCounting)),
-                    ),
-                  ),
-                ],
-              ),
-            ),
     );
   }
 }

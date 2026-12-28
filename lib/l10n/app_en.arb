@@ -369,8 +369,6 @@
   "issuePartialDelivery": "Some lines are only partially picked – a partial delivery will be created.",
   "issueIncompleteLines": "{count} lines are not completely picked – the pick will be saved as partial.",
   "@issueIncompleteLines": {"placeholders": {"count": {"type": "String"}}},
-  "issueBinsNotCounted": "{count} bins are not counted yet.",
-  "@issueBinsNotCounted": {"placeholders": {"count": {"type": "String"}}},
 
   "lines": "Lines",
   "linesCount": "{count, plural, =0{No lines} =1{1 line} other{{count} lines}}",
@@ -484,7 +482,6 @@
   "dueDate": "Due date",
   "progress": "Progress",
   "picker": "Picker",
-  "counter": "Counter",
 
   "selectPurchaseOrder": "Select a purchase order",
   "searchPurchaseOrders": "Search vendor, PO number or item",
@@ -558,9 +555,6 @@
   "@expectedQty": {"placeholders": {"qty": {"type": "String"}}},
   "varianceCount": "{count, plural, =1{1 variance} other{{count} variances}}",
   "@varianceCount": {"placeholders": {"count": {"type": "int"}}},
-  "varianceLines": "Lines with variance",
-  "completeCounting": "Complete count",
-  "confirmCompleteCounting": "Counted quantities replace the book stock in SAP.",
   "countingCompletedHint": "This inventory count is closed.",
   "scanBinToCount": "Scan a bin to start counting",
   "binContents": "Bin content",

@@ -286,7 +286,7 @@ void main() {
       posted += 2;
     }
 
-    // Inventory counting: SAP creates it (the app only counts), then count and post.
+    // Inventory counting: SAP creates it (the app only counts), then count.
     final doc = await sl.post('InventoryCountings', {
       if (postingDate != null) 'CountDate': sapDate(postingDate),
       'Remarks': 'MWM live test',
@@ -300,8 +300,9 @@ void main() {
     await counting.saveBinCount(
         c.docEntry, a.binCode!, [CountInput(lineNum: l.lineNum, itemCode: l.itemCode, quantity: l.expectedQty - 1)]);
     expect((await counting.counting(c.docEntry)).countedBins, contains(a.binCode));
-    final done = await counting.complete(c.docEntry, user: 'test');
-    expect(done.docNum, c.docNum);
+    // The app leaves the document open; the test closes the one it made.
+    expect((await counting.counting(c.docEntry)).completed, isFalse);
+    await sl.postNoContent('InventoryCountings(${c.docEntry})/Close');
     expect((await counting.counting(c.docEntry)).completed, isTrue);
     posted++;
 

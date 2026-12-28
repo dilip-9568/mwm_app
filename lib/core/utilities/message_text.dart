@@ -85,7 +85,6 @@ String issueText(AppLocalizations l, ValidationIssue i) {
     IssueCode.notVerified => l.issueNotVerified(a('count')),
     IssueCode.partialDelivery => l.issuePartialDelivery,
     IssueCode.incompleteLines => l.issueIncompleteLines(a('count')),
-    IssueCode.binsNotCounted => l.issueBinsNotCounted(a('count')),
     IssueCode.noUnitPrice => l.issueNoUnitPrice(a('item')),
     IssueCode.overPicked => l.issueOverPicked(a('item'), a('picked'), a('required')),
   };

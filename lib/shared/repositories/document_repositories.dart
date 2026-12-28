@@ -228,12 +228,12 @@ class CountInput {
   final List<String> serials;
 }
 
-/// Inventory counting (OINC).
+/// Inventory counting (OINC). The app only saves counts: posting the
+/// differences would close the document, so that is left to SAP.
 abstract interface class CountingRepository {
   Future<List<InventoryCounting>> countings();
   Future<InventoryCounting> counting(int docEntry);
   Future<void> saveBinCount(int docEntry, String binCode, List<CountInput> counts);
-  Future<PostingResult> complete(int docEntry, {required String user});
 }
 
 /// Free-entry postings: Goods Receipt (OIGN), Goods Issue (OIGE),

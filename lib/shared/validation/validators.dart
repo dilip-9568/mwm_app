@@ -28,7 +28,6 @@ enum IssueCode {
   notVerified,
   partialDelivery,
   incompleteLines,
-  binsNotCounted,
   noUnitPrice,
   overPicked,
 }
@@ -253,13 +252,5 @@ abstract final class DocumentValidators {
       issues.add(ValidationIssue.error(IssueCode.insufficientStock, {'item': item, 'available': _q(available)}));
     }
     return issues;
-  }
-
-  static List<ValidationIssue> countingCompletion(InventoryCounting c) {
-    final missing = c.bins.length - c.countedBins.length;
-    return [
-      if (c.countedBins.isEmpty) const ValidationIssue.error(IssueCode.noLines),
-      if (missing > 0) ValidationIssue.warning(IssueCode.binsNotCounted, {'count': missing.toString()}),
-    ];
   }
 }

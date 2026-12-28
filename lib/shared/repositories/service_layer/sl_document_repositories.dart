@@ -1453,7 +1453,8 @@ class SlTransferRequestRepository implements TransferRequestRepository {
 }
 
 // ---------------------------------------------------------------------------
-// Inventory counting (OINC) and posting the differences (OIQR)
+// Inventory counting (OINC): the counts are saved, the document stays open.
+// Posting the differences and closing it is done in SAP.
 // ---------------------------------------------------------------------------
 
 class SlCountingRepository implements CountingRepository {
@@ -1713,49 +1714,6 @@ class SlCountingRepository implements CountingRepository {
       throw SapException('SAP did not store the new count of ${wrong.join(', ')} as sent (quantity, batches or serials). '
           'Check inventory counting ${_int(raw['DocumentNumber'])} in SAP before posting it.');
     }
-  }
-
-  @override
-  Future<PostingResult> complete(int docEntry, {required String user}) async {
-    final raw = await _d.sl.get('InventoryCountings($docEntry)');
-    await _loadLines([raw]);
-    final c = _model(raw, _d.session.master);
-    final variances = [
-      for (final l in _list(raw['InventoryCountingLines']))
-        if (l['Counted'] == 'tYES' && l['LineStatus'] != 'clsClosed' && _num(l['Variance']) != 0) l,
-    ];
-    if (variances.isNotEmpty) {
-      final postingLines = <Json>[];
-      for (final l in variances) {
-        // SAP needs a positive price for stock gains of items without cost.
-        final price = _num(l['Variance']) > 0 ? await _fallbackPrice('${l['ItemCode']}') : null;
-        postingLines.add({
-          'BaseType': '${SapObject.inventoryCounting.objType}',
-          'BaseEntry': docEntry,
-          'BaseLine': _int(l['LineNumber']),
-          'Price': ?price,
-        });
-      }
-      await _d.sl.post('InventoryPostings', {
-        if (_d.session.postingDate != null) 'PostingDate': sapDate(_d.session.postingDate!),
-        'Remarks': _comments(['MWM', 'Counting ${c.docNum}']),
-        'InventoryPostingLines': postingLines,
-      });
-    }
-    // Posting closes the counting by itself once every line is posted;
-    // close it explicitly only when lines without variance are left open.
-    final after = await _d.sl.get('InventoryCountings($docEntry)', query: {r'$select': 'DocumentStatus'});
-    if (after['DocumentStatus'] != 'cdsClosed') await _d.sl.postNoContent('InventoryCountings($docEntry)/Close');
-    final counted = c.lines.where((l) => l.isCounted).toList();
-    return _d.record(SapObject.inventoryCounting, c.docNum, [for (final l in counted) l.countedQty!],
-        '${c.warehouseCode} · ${c.title}', user);
-  }
-
-  /// A price only for items that have no cost yet; null keeps SAP's cost.
-  Future<double?> _fallbackPrice(String itemCode) async {
-    final j = await _d.sl.get("Items('${itemCode.replaceAll("'", "''")}')", query: {r'$select': 'AvgStdPrice,ItemPrices'});
-    if (_num(j['AvgStdPrice']) > 0) return null;
-    return _list(j['ItemPrices']).map((p) => _num(p['Price'])).where((p) => p > 0).firstOrNull ?? 0.01;
   }
 }
 

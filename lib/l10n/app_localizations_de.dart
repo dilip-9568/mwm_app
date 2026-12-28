@@ -1083,11 +1083,6 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
-  String issueBinsNotCounted(String count) {
-    return '$count Plätze sind noch nicht gezählt.';
-  }
-
-  @override
   String get lines => 'Zeilen';
 
   @override
@@ -1417,9 +1412,6 @@ class AppLocalizationsDe extends AppLocalizations {
   String get picker => 'Kommissionierer';
 
   @override
-  String get counter => 'Zähler';
-
-  @override
   String get selectPurchaseOrder => 'Bestellung wählen';
 
   @override
@@ -1632,16 +1624,6 @@ class AppLocalizationsDe extends AppLocalizations {
     );
     return '$_temp0';
   }
-
-  @override
-  String get varianceLines => 'Zeilen mit Differenz';
-
-  @override
-  String get completeCounting => 'Zählung abschließen';
-
-  @override
-  String get confirmCompleteCounting =>
-      'Gezählte Mengen ersetzen den Buchbestand in SAP.';
 
   @override
   String get countingCompletedHint =>

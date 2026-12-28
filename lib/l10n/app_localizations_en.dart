@@ -1080,11 +1080,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String issueBinsNotCounted(String count) {
-    return '$count bins are not counted yet.';
-  }
-
-  @override
   String get lines => 'Lines';
 
   @override
@@ -1414,9 +1409,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get picker => 'Picker';
 
   @override
-  String get counter => 'Counter';
-
-  @override
   String get selectPurchaseOrder => 'Select a purchase order';
 
   @override
@@ -1627,16 +1619,6 @@ class AppLocalizationsEn extends AppLocalizations {
     );
     return '$_temp0';
   }
-
-  @override
-  String get varianceLines => 'Lines with variance';
-
-  @override
-  String get completeCounting => 'Complete count';
-
-  @override
-  String get confirmCompleteCounting =>
-      'Counted quantities replace the book stock in SAP.';
 
   @override
   String get countingCompletedHint => 'This inventory count is closed.';

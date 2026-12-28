@@ -6,11 +6,9 @@ import '../../../core/utilities/formatters.dart';
 import '../../../shared/models/documents.dart';
 import '../../../shared/models/item.dart';
 import '../../../shared/models/scan_resolution.dart';
-import '../../../shared/models/transaction.dart';
 import '../../../shared/repositories/document_repositories.dart';
 import '../../../shared/repositories/providers.dart';
 import '../../../shared/state/data_providers.dart';
-import '../../../shared/state/session_controller.dart';
 import '../../../shared/state/settings_controller.dart';
 import '../../../shared/transaction/pallet_scan.dart';
 
@@ -23,14 +21,6 @@ final countingProvider = FutureProvider.autoDispose.family<InventoryCounting, in
   ref.watch(dataRevisionProvider);
   return ref.watch(countingRepositoryProvider).counting(docEntry);
 });
-
-/// Closes a counting document (posts differences).
-Future<PostingResult> completeCounting(WidgetRef ref, int docEntry) async {
-  final result =
-      await ref.read(countingRepositoryProvider).complete(docEntry, user: ref.read(currentUserNameProvider));
-  ref.read(dataRevisionProvider.notifier).bump();
-  return result;
-}
 
 /// Quantities added up per unit, e.g. "60 Kg · 3 Each".
 String totalByUnit(Iterable<(String itemCode, double quantity)> counts, Map<String, Item> items) {

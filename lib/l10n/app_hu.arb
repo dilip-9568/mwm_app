@@ -305,7 +305,6 @@
   "issueNotVerified": "{count} sor még nincs ellenőrizve.",
   "issuePartialDelivery": "Néhány sor csak részben van kiszedve – részszállítás jön létre.",
   "issueIncompleteLines": "{count} sor nincs teljesen kiszedve – a szedés részlegesként mentődik.",
-  "issueBinsNotCounted": "{count} tárhely még nincs megszámolva.",
 
   "lines": "Sorok",
   "linesCount": "{count, plural, =0{Nincs sor} other{{count} sor}}",
@@ -397,7 +396,6 @@
   "dueDate": "Esedékesség",
   "progress": "Haladás",
   "picker": "Komissiózó",
-  "counter": "Számláló",
 
   "selectPurchaseOrder": "Beszerzési rendelés választása",
   "searchPurchaseOrders": "Szállító, rendelésszám vagy cikk keresése",
@@ -462,9 +460,6 @@
   "expected": "Várt",
   "expectedQty": "Várt {qty}",
   "varianceCount": "{count} eltérés",
-  "varianceLines": "Eltéréses sorok",
-  "completeCounting": "Számlálás lezárása",
-  "confirmCompleteCounting": "A számolt mennyiségek felülírják a könyv szerinti készletet az SAP-ban.",
   "countingCompletedHint": "Ez a leltárszámlálás lezárva.",
   "scanBinToCount": "A számláláshoz szkenneljen egy tárhelyet",
   "binContents": "Tárhely tartalma",

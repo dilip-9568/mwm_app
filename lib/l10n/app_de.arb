@@ -305,7 +305,6 @@
   "issueNotVerified": "{count} Zeilen sind noch nicht geprüft.",
   "issuePartialDelivery": "Einige Zeilen sind nur teilweise gepickt – es wird eine Teillieferung erstellt.",
   "issueIncompleteLines": "{count} Zeilen sind nicht vollständig gepickt – der Pick wird als Teilpick gespeichert.",
-  "issueBinsNotCounted": "{count} Plätze sind noch nicht gezählt.",
 
   "lines": "Zeilen",
   "linesCount": "{count, plural, =0{Keine Zeilen} =1{1 Zeile} other{{count} Zeilen}}",
@@ -397,7 +396,6 @@
   "dueDate": "Fälligkeit",
   "progress": "Fortschritt",
   "picker": "Kommissionierer",
-  "counter": "Zähler",
 
   "selectPurchaseOrder": "Bestellung wählen",
   "searchPurchaseOrders": "Lieferant, Bestellnummer oder Artikel suchen",
@@ -462,9 +460,6 @@
   "expected": "Soll",
   "expectedQty": "Soll {qty}",
   "varianceCount": "{count, plural, =1{1 Differenz} other{{count} Differenzen}}",
-  "varianceLines": "Zeilen mit Differenz",
-  "completeCounting": "Zählung abschließen",
-  "confirmCompleteCounting": "Gezählte Mengen ersetzen den Buchbestand in SAP.",
   "countingCompletedHint": "Diese Inventurzählung ist abgeschlossen.",
   "scanBinToCount": "Platz scannen, um mit dem Zählen zu beginnen",
   "binContents": "Platzinhalt",

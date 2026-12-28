@@ -61,6 +61,9 @@ class _Countings implements CountingRepository {
   final saved = <String, List<CountInput>>{};
   bool fail = false;
 
+  /// Whether every bin is counted, and whether SAP closed the document.
+  bool allCounted = false, closed = false;
+
   @override
   Future<InventoryCounting> counting(int docEntry) async => InventoryCounting(
         docEntry: docEntry,
@@ -68,10 +71,17 @@ class _Countings implements CountingRepository {
         warehouseCode: 'MGS',
         title: 'Year end',
         countDate: DateTime(2026),
-        countedBins: const {'MGS10803C'},
+        countedBins: {'MGS10803C', if (allCounted) ...['MGS10801A', 'MGS10802B']},
+        completed: closed,
         lines: [
-          CountLine(lineNum: 1, itemCode: _item.code, binCode: 'MGS10801A', expectedQty: 12500.5),
-          CountLine(lineNum: 2, itemCode: _item.code, binCode: 'MGS10802B', expectedQty: 40),
+          CountLine(
+              lineNum: 1,
+              itemCode: _item.code,
+              binCode: 'MGS10801A',
+              expectedQty: 12500.5,
+              countedQty: allCounted ? 12000 : null),
+          CountLine(
+              lineNum: 2, itemCode: _item.code, binCode: 'MGS10802B', expectedQty: 40, countedQty: allCounted ? 40 : null),
           CountLine(
               lineNum: 3,
               itemCode: _item.code,
@@ -102,8 +112,10 @@ Future<void> _settle(WidgetTester tester) async {
 void main() {
   late _Countings countings;
 
-  Future<void> start(WidgetTester tester, {String locale = 'en'}) async {
-    countings = _Countings();
+  Future<void> start(WidgetTester tester, {String locale = 'en', bool allCounted = false, bool closed = false}) async {
+    countings = _Countings()
+      ..allCounted = allCounted
+      ..closed = closed;
     tester.view.physicalSize = const Size(720, 1280);
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
@@ -181,6 +193,34 @@ void main() {
     expect(openBin(tester), 'MGS10801A');
     expect(state(tester).binConfirmed, isTrue);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a fully counted document stays open: no button closes it, its bins can be counted again',
+      (tester) async {
+    await start(tester, allCounted: true);
+    expect(find.text('3/3 bins counted'), findsOneWidget);
+    expect(find.bySubtype<ButtonStyleButton>(), findsNothing);
+    expect(find.text('This inventory count is closed.'), findsNothing);
+    await scan(tester, 'MGS10801A');
+    expect(openBin(tester), 'MGS10801A');
+    expect(find.text('Bin already counted'), findsOneWidget);
+  });
+
+  testWidgets('the last bin scrolls clear of the system navigation bar', (tester) async {
+    tester.view.padding = const FakeViewPadding(bottom: 96);
+    await start(tester);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -2000));
+    await _settle(tester);
+    expect(tester.getBottomLeft(find.byKey(const ValueKey('bin-total-MGS10803C'))).dy, lessThan(640 - 48));
+  });
+
+  testWidgets('a document closed in SAP can only be looked at', (tester) async {
+    await start(tester, allCounted: true, closed: true);
+    expect(find.text('This inventory count is closed.'), findsOneWidget);
+    expect(find.byType(ScanPanel), findsNothing);
+    await tester.tap(find.text('MGS10801A').last, warnIfMissed: false);
+    await _settle(tester);
+    expect(openBin(tester), isNull);
   });
 
   testWidgets('a bin opened by a tap is scanned before its items', (tester) async {

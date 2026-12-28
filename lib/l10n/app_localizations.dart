@@ -1846,12 +1846,6 @@ abstract class AppLocalizations {
   /// **'{count} lines are not completely picked – the pick will be saved as partial.'**
   String issueIncompleteLines(String count);
 
-  /// No description provided for @issueBinsNotCounted.
-  ///
-  /// In en, this message translates to:
-  /// **'{count} bins are not counted yet.'**
-  String issueBinsNotCounted(String count);
-
   /// No description provided for @lines.
   ///
   /// In en, this message translates to:
@@ -2386,12 +2380,6 @@ abstract class AppLocalizations {
   /// **'Picker'**
   String get picker;
 
-  /// No description provided for @counter.
-  ///
-  /// In en, this message translates to:
-  /// **'Counter'**
-  String get counter;
-
   /// No description provided for @selectPurchaseOrder.
   ///
   /// In en, this message translates to:
@@ -2745,24 +2733,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count, plural, =1{1 variance} other{{count} variances}}'**
   String varianceCount(int count);
-
-  /// No description provided for @varianceLines.
-  ///
-  /// In en, this message translates to:
-  /// **'Lines with variance'**
-  String get varianceLines;
-
-  /// No description provided for @completeCounting.
-  ///
-  /// In en, this message translates to:
-  /// **'Complete count'**
-  String get completeCounting;
-
-  /// No description provided for @confirmCompleteCounting.
-  ///
-  /// In en, this message translates to:
-  /// **'Counted quantities replace the book stock in SAP.'**
-  String get confirmCompleteCounting;
 
   /// No description provided for @countingCompletedHint.
   ///
