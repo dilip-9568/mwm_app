@@ -1666,6 +1666,12 @@ abstract class AppLocalizations {
   /// **'Wrong location – expected {expected}'**
   String noticeWrongBin(String expected);
 
+  /// No description provided for @noticeBinCounted.
+  ///
+  /// In en, this message translates to:
+  /// **'Bin {bin} is already counted. To count it again, set all its counted quantities to zero in SAP Business One.'**
+  String noticeBinCounted(String bin);
+
   /// No description provided for @noticeWrongBatch.
   ///
   /// In en, this message translates to:
@@ -2812,6 +2818,12 @@ abstract class AppLocalizations {
   /// **'All items in {bin} are counted.'**
   String saveCountMessage(String bin);
 
+  /// No description provided for @saveCountLocks.
+  ///
+  /// In en, this message translates to:
+  /// **'Once saved, the bin is locked. It can only be counted again after all its counted quantities are set to zero in SAP Business One.'**
+  String get saveCountLocks;
+
   /// No description provided for @countZeroTitle.
   ///
   /// In en, this message translates to:
@@ -2848,35 +2860,29 @@ abstract class AppLocalizations {
   /// **'Scan bin {bin} first, then its items'**
   String scanThisBinFirst(String bin);
 
-  /// No description provided for @recountBin.
-  ///
-  /// In en, this message translates to:
-  /// **'Re-count bin'**
-  String get recountBin;
-
-  /// No description provided for @recountTitle.
+  /// No description provided for @binCountedTitle.
   ///
   /// In en, this message translates to:
   /// **'Bin already counted'**
-  String get recountTitle;
+  String get binCountedTitle;
 
-  /// No description provided for @recountMessage.
+  /// No description provided for @binPartCountedTitle.
   ///
   /// In en, this message translates to:
-  /// **'{bin} has a saved count. New scans are added to it. Re-count the whole bin from zero, or change only part of it? To re-count one item, tap it under \"Bin content\".'**
-  String recountMessage(String bin);
+  /// **'Part of this bin is counted'**
+  String get binPartCountedTitle;
 
-  /// No description provided for @recountWhole.
+  /// No description provided for @binPartCountedMessage.
   ///
   /// In en, this message translates to:
-  /// **'Re-count whole bin'**
-  String get recountWhole;
+  /// **'The saved count of {bin} is shown below. New scans are added to it, so scan only what is not counted yet.'**
+  String binPartCountedMessage(String bin);
 
-  /// No description provided for @recountPart.
+  /// No description provided for @countNotSavedCounted.
   ///
   /// In en, this message translates to:
-  /// **'Change part'**
-  String get recountPart;
+  /// **'Someone else has counted this bin meanwhile. Your count was not saved.'**
+  String get countNotSavedCounted;
 
   /// No description provided for @recountItem.
   ///

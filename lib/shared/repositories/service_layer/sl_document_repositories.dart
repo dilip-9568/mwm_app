@@ -1517,7 +1517,6 @@ class SlCountingRepository implements CountingRepository {
 
   InventoryCounting _model(Json j, SlMasterData md) {
     final lines = <CountLine>[];
-    final countedByBin = <String, bool>{};
     String? warehouse;
     for (final l in _list(j['InventoryCountingLines'])) {
       if (md.knownItem('${l['ItemCode']}') == null) continue;
@@ -1527,7 +1526,6 @@ class SlCountingRepository implements CountingRepository {
       final bin = binEntry > 0 ? md.binCode(binEntry) ?? whs : whs;
       final counted = l['Counted'] == 'tYES';
       final expected = _num(l['InWarehouseQuantity']);
-      countedByBin[bin] = (countedByBin[bin] ?? true) && counted;
       lines.add(CountLine(
         lineNum: _int(l['LineNumber']),
         itemCode: '${l['ItemCode']}',
@@ -1548,7 +1546,6 @@ class SlCountingRepository implements CountingRepository {
       title: remarks.isEmpty ? 'Inventory counting $docNum' : remarks,
       countDate: parseSapDate(j['CountDate']) ?? DateTime.now(),
       lines: lines,
-      countedBins: {for (final e in countedByBin.entries) if (e.value) e.key},
       completed: j['DocumentStatus'] == 'cdsClosed',
     );
   }
@@ -1587,9 +1584,13 @@ class SlCountingRepository implements CountingRepository {
   }
 
   @override
-  Future<void> saveBinCount(int docEntry, String binCode, List<CountInput> counts) async {
+  Future<void> saveBinCount(int docEntry, String binCode, List<CountInput> counts, {bool retry = false}) async {
     final (raw, stored) = await _storedLines(docEntry);
     final md = _d.session.master;
+    if (!retry) {
+      await _loadLines([raw]);
+      if (_model(raw, md).isLocked(binCode)) throw const BinCountedException();
+    }
     // With only items the document does not list, the bin tells the warehouse.
     final whs = '${counts.map((c) => stored[c.lineNum]).nonNulls.firstOrNull?['WarehouseCode'] ?? //
         md.warehouses[binCode]?.code ?? (await md.bin(binCode))?.bin.warehouseCode ?? ''}';

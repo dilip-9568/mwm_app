@@ -7,6 +7,7 @@ import '../../../core/scanner/scan_notice.dart';
 import '../../../core/utilities/context_ext.dart';
 import '../../../core/utilities/formatters.dart';
 import '../../../core/widgets/document_card.dart';
+import '../../../core/widgets/feedback.dart';
 import '../../../core/widgets/scan/scan_indicator.dart';
 import '../../../core/widgets/scan/scan_panel.dart';
 import '../../../core/widgets/skeleton.dart';
@@ -14,7 +15,6 @@ import '../../../core/widgets/status_badge.dart';
 import '../../../core/widgets/surfaces.dart';
 import '../../../core/widgets/workflow_scaffold.dart';
 import '../../../shared/models/documents.dart';
-import '../../../shared/models/item.dart';
 import '../../../shared/models/scan_resolution.dart';
 import '../../../shared/repositories/providers.dart';
 import '../../../shared/state/data_providers.dart';
@@ -37,6 +37,9 @@ class CountingBinsPage extends ConsumerStatefulWidget {
 class _CountingBinsPageState extends ConsumerState<CountingBinsPage> {
   ScanNotice? _notice = ScanNotice(ScanTone.info, NoticeCode.ready);
 
+  /// A tapped bin is being looked up in SAP.
+  bool _checking = false;
+
   Future<ScanTone> _onScan(InventoryCounting c, String raw) async {
     final scanned = await ref.read(inventoryRepositoryProvider).resolve(raw, ref.read(barcodeParserProvider));
     if (!mounted) return ScanTone.error;
@@ -48,6 +51,11 @@ class _CountingBinsPageState extends ConsumerState<CountingBinsPage> {
     final res = scanned.asLocationScan;
     // A warehouse without bins is counted under its own code.
     final location = res.bin?.code ?? (res.target == ScanTarget.warehouse ? res.warehouse?.code : null);
+    if (location != null && await _refused(c, location)) {
+      if (mounted) setState(() => _notice = ScanNotice(ScanTone.error, NoticeCode.binCounted, {'bin': location}));
+      return ScanTone.error;
+    }
+    if (!mounted) return ScanTone.error;
     if (location != null && c.bins.contains(location)) {
       setState(() => _notice = ScanNotice(ScanTone.success, NoticeCode.binConfirmed, {'bin': location}));
       _open(location, scanned: true);
@@ -66,6 +74,26 @@ class _CountingBinsPageState extends ConsumerState<CountingBinsPage> {
   /// A bin opened by a tap still has to be scanned before items count.
   void _open(String bin, {bool scanned = false}) => context.push(binCountPath(widget.docEntry, bin, scanned: scanned));
 
+  /// A counted bin stays closed, unless it was set to zero in SAP meanwhile.
+  Future<bool> _refused(InventoryCounting c, String bin) async {
+    if (!c.isLocked(bin)) return false;
+    final locked = await isStillLocked(ref.read(countingRepositoryProvider), c, bin);
+    if (!locked && mounted) ref.invalidate(countingProvider(widget.docEntry));
+    return locked;
+  }
+
+  Future<void> _tapped(InventoryCounting c, String bin) async {
+    if (_checking) return;
+    _checking = true;
+    final refused = await _refused(c, bin);
+    _checking = false;
+    if (!mounted) return;
+    if (!refused) return _open(bin);
+    // The scan field, which says so after a scan, may be scrolled away here.
+    showToast(context, context.l10n.noticeBinCounted(bin),
+        tone: Tone.warning, duration: const Duration(seconds: 5));
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
@@ -73,11 +101,6 @@ class _CountingBinsPageState extends ConsumerState<CountingBinsPage> {
     final async = ref.watch(countingProvider(widget.docEntry));
     final whs = ref.watch(warehouseMapProvider);
     final c = async.value;
-    final items = c == null
-        ? const <String, Item>{}
-        : ref.watch(itemsProvider(ItemCodes(c.lines.map((x) => x.itemCode)))).value ?? const <String, Item>{};
-    String total(Iterable<CountLine> lines) =>
-        totalByUnit([for (final x in lines) if (x.isCounted) (x.itemCode, x.countedQty!)], items);
 
     return WorkflowScaffold(
       title: l.moduleStockTake,
@@ -100,7 +123,6 @@ class _CountingBinsPageState extends ConsumerState<CountingBinsPage> {
                   meta: [
                     (Icons.grid_view_rounded, l.binsCounted(c.countedBins.length, c.bins.length)),
                     (Icons.format_list_bulleted_rounded, l.itemsCount(c.lines.length)),
-                    (Icons.scale_rounded, l.countedTotal(total(c.lines))),
                   ],
                 ),
               ),
@@ -130,11 +152,13 @@ class _CountingBinsPageState extends ConsumerState<CountingBinsPage> {
                     final bin = c.bins[i];
                     final lines = c.lines.where((x) => x.binCode == bin).toList();
                     final counted = c.countedBins.contains(bin);
-                    final variance = lines.where((x) => x.isCounted && x.variance != 0).length;
+                    // A bin of zeros is counted like a new one.
+                    final done = !counted && c.isZero(bin) ? const <CountLine>[] : lines.where((x) => x.isCounted).toList();
+                    final variance = done.where((x) => x.variance != 0).length;
                     return Padding(
                       padding: const EdgeInsets.only(bottom: AppSpace.xs),
                       child: AppCard(
-                        onTap: c.completed ? null : () => _open(bin),
+                        onTap: c.completed ? null : () => _tapped(c, bin),
                         padding: const EdgeInsets.all(AppSpace.sm),
                         child: Row(
                           children: [
@@ -179,7 +203,7 @@ class _CountingBinsPageState extends ConsumerState<CountingBinsPage> {
                                     children: [
                                       Expanded(
                                         child: Text(
-                                          l.itemsCountedOf(lines.where((x) => x.isCounted).length, lines.length),
+                                          l.itemsCountedOf(done.length, lines.length),
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: context.text.bodySmall,
@@ -191,16 +215,12 @@ class _CountingBinsPageState extends ConsumerState<CountingBinsPage> {
                                       ],
                                     ],
                                   ),
-                                  if (lines.any((x) => x.isCounted))
-                                    Text(
-                                      l.countedTotal(total(lines)),
-                                      key: ValueKey('bin-total-$bin'),
-                                      style: context.text.labelLarge,
-                                    ),
                                 ],
                               ),
                             ),
-                            if (!c.completed) Icon(Icons.chevron_right_rounded, color: p.textTertiary),
+                            // Only a bin that opens shows the arrow; the space keeps the badges in line.
+                            if (!c.completed)
+                              Icon(c.isLocked(bin) ? null : Icons.chevron_right_rounded, color: p.textTertiary),
                           ],
                         ),
                       ),

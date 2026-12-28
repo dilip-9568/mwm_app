@@ -298,7 +298,7 @@ void main() {
     final c = await counting.counting((doc['DocumentEntry'] as num).toInt());
     final l = c.lines.single;
     await counting.saveBinCount(
-        c.docEntry, a.binCode!, [CountInput(lineNum: l.lineNum, itemCode: l.itemCode, quantity: l.expectedQty - 1)]);
+        c.docEntry, a.binCode!, [CountInput(lineNum: l.lineNum, itemCode: l.itemCode, quantity: l.expectedQty + 1)]);
     expect((await counting.counting(c.docEntry)).countedBins, contains(a.binCode));
     // The app leaves the document open; the test closes the one it made.
     expect((await counting.counting(c.docEntry)).completed, isFalse);

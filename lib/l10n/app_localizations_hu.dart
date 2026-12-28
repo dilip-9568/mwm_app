@@ -926,6 +926,11 @@ class AppLocalizationsHu extends AppLocalizations {
   }
 
   @override
+  String noticeBinCounted(String bin) {
+    return 'A(z) $bin tárhely már meg van számolva. Az újraszámláláshoz állítsa nullára az összes számolt mennyiségét az SAP Business One-ban.';
+  }
+
+  @override
   String noticeWrongBatch(String expected) {
     return 'Hibás sarzs – várt: $expected';
   }
@@ -1634,6 +1639,10 @@ class AppLocalizationsHu extends AppLocalizations {
   }
 
   @override
+  String get saveCountLocks =>
+      'Mentés után a tárhely zárolva lesz. Csak akkor számolható újra, ha az összes számolt mennyiségét az SAP Business One-ban nullára állítják.';
+
+  @override
   String get countZeroTitle => 'Nincs itt ez a cikk?';
 
   @override
@@ -1660,21 +1669,19 @@ class AppLocalizationsHu extends AppLocalizations {
   }
 
   @override
-  String get recountBin => 'Tárhely újraszámlálása';
+  String get binCountedTitle => 'A tárhely már meg van számolva';
 
   @override
-  String get recountTitle => 'A tárhely már meg van számolva';
+  String get binPartCountedTitle => 'A tárhely egy része már meg van számolva';
 
   @override
-  String recountMessage(String bin) {
-    return 'A(z) $bin tárhelynek van mentett számlálása. Az új szkennelések ehhez adódnak. Újraszámolja az egész tárhelyet nulláról, vagy csak egy részét módosítja? Egy cikk újraszámlálásához koppintson rá a tárhely tartalmában.';
+  String binPartCountedMessage(String bin) {
+    return 'A(z) $bin mentett számlálása lent látható. Az új szkennelések ehhez adódnak, ezért csak azt szkennelje, ami még nincs megszámolva.';
   }
 
   @override
-  String get recountWhole => 'Egész tárhely újra';
-
-  @override
-  String get recountPart => 'Rész módosítása';
+  String get countNotSavedCounted =>
+      'Ezt a tárhelyet időközben valaki más megszámolta. Az Ön számlálása nem lett elmentve.';
 
   @override
   String get recountItem => 'Cikk újraszámlálása';

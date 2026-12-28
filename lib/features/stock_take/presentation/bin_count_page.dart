@@ -26,6 +26,7 @@ import '../../../core/widgets/surfaces.dart';
 import '../../../core/widgets/workflow_scaffold.dart';
 import '../../../shared/models/documents.dart';
 import '../../../shared/models/location.dart';
+import '../../../shared/repositories/document_repositories.dart';
 import '../../../shared/repositories/service_layer/service_layer_client.dart';
 import '../application/stock_take_controller.dart';
 import 'count_tiles.dart';
@@ -49,7 +50,7 @@ class _BinCountPageState extends ConsumerState<BinCountPage> {
   final _scanKey = GlobalKey<ScanPanelState>();
   final _scroll = ScrollController();
   bool _saving = false;
-  bool _askedRecount = false;
+  bool _opened = false;
 
   @override
   void initState() {
@@ -96,7 +97,11 @@ class _BinCountPageState extends ConsumerState<BinCountPage> {
     final save = await _choose(
       icon: Icons.save_rounded,
       title: l.leaveCountTitle,
-      message: [l.leaveCountMessage(s.bin), if (uncounted > 0) l.saveCountUncounted(uncounted)].join('\n\n'),
+      message: [
+        l.leaveCountMessage(s.bin),
+        if (uncounted > 0) l.saveCountUncounted(uncounted),
+        if (s.locksOnSave) l.saveCountLocks,
+      ].join('\n\n'),
       yes: l.saveCount,
       no: l.leaveUnsaved,
       cancel: true,
@@ -135,20 +140,29 @@ class _BinCountPageState extends ConsumerState<BinCountPage> {
         ),
       );
 
-  /// A bin counted before: from zero, or only part of it. New scans are added
-  /// to a saved count, so the whole bin scanned again would count double.
-  Future<void> _askRecount(BinCountState s) async {
+  Future<void> _tell({required IconData icon, required Color color, required String title, required String message}) =>
+      showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          scrollable: true,
+          icon: Icon(icon, color: color),
+          title: Text(title, textAlign: TextAlign.center),
+          content: SelectableText(message),
+          actions: [FilledButton(onPressed: () => Navigator.pop(context), child: Text(context.l10n.ok))],
+        ),
+      );
+
+  /// New scans are added to a saved count, so what is counted already would
+  /// count double when scanned again.
+  Future<void> _tellPartCounted(BinCountState s) async {
     final l = context.l10n;
-    final whole = await _choose(
-      icon: Icons.restart_alt_rounded,
-      title: l.recountTitle,
-      message: l.recountMessage(s.bin),
-      yes: l.recountWhole,
-      no: l.recountPart,
+    await _tell(
+      icon: Icons.info_rounded,
+      color: context.palette.warning,
+      title: l.binPartCountedTitle,
+      message: l.binPartCountedMessage(s.bin),
     );
-    if (!mounted) return;
-    if (whole ?? false) _ctrl.clearAll();
-    _scanKey.currentState?.focus();
+    if (mounted) _scanKey.currentState?.focus();
   }
 
   Future<void> _recountItem(BinCountState s, CountLine line) async {
@@ -261,7 +275,10 @@ class _BinCountPageState extends ConsumerState<BinCountPage> {
     final ok = await showConfirmDialog(
       context,
       title: l.saveCountTitle,
-      message: uncounted == 0 ? l.saveCountMessage(s.bin) : l.saveCountUncounted(uncounted),
+      message: [
+        uncounted == 0 ? l.saveCountMessage(s.bin) : l.saveCountUncounted(uncounted),
+        if (s.locksOnSave) l.saveCountLocks,
+      ].join('\n\n'),
       confirmLabel: l.saveCount,
       icon: Icons.save_rounded,
       tone: uncounted == 0 ? Tone.accent : Tone.warning,
@@ -293,18 +310,23 @@ class _BinCountPageState extends ConsumerState<BinCountPage> {
   Future<void> _showSaveError(Object e) {
     final l = context.l10n;
     final denied = e is SapException && e.notPermitted;
-    return showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        icon: Icon(denied ? Icons.lock_outline_rounded : Icons.error_rounded, color: context.palette.danger),
-        title: Text(denied ? l.noPermissionTitle : l.countNotSavedTitle),
-        content: SelectableText(switch (e) {
-          _ when denied => l.noPermissionToPost(SapObject.inventoryCounting.label(l)),
-          SapException(:final message) => message,
-          _ => l.postingFailed,
-        }),
-        actions: [FilledButton(onPressed: () => Navigator.pop(context), child: Text(l.ok))],
-      ),
+    // Counted on another device since this page was opened.
+    final counted = e is BinCountedException;
+    if (counted) ref.invalidate(countingProvider(widget.docEntry));
+    return _tell(
+      icon: denied ? Icons.lock_outline_rounded : Icons.error_rounded,
+      color: context.palette.danger,
+      title: denied
+          ? l.noPermissionTitle
+          : counted
+              ? l.binCountedTitle
+              : l.countNotSavedTitle,
+      message: switch (e) {
+        _ when denied => l.noPermissionToPost(SapObject.inventoryCounting.label(l)),
+        BinCountedException() => '${l.countNotSavedCounted}\n\n${l.noticeBinCounted(widget.binCode)}',
+        SapException(:final message) => message,
+        _ => l.postingFailed,
+      },
     );
   }
 
@@ -312,12 +334,15 @@ class _BinCountPageState extends ConsumerState<BinCountPage> {
   Widget build(BuildContext context) {
     final l = context.l10n;
     final async = ref.watch(binCountProvider(_arg));
-    final s = async.value;
+    // Of a locked bin nothing is shown but that it is locked.
+    final s = (async.value?.locked ?? false) ? null : async.value;
     ref.listen(binCountProvider(_arg), (prev, next) {
       final a = prev?.value, b = next.value;
-      if (b != null && !_askedRecount) {
-        _askedRecount = true;
-        if (b.countedBefore) unawaited(_askRecount(b));
+      if (b != null && !_opened) {
+        _opened = true;
+        // The list that led here does not know yet.
+        if (b.locked) ref.invalidate(countingProvider(widget.docEntry));
+        if (b.partCounted) unawaited(_tellPartCounted(b));
       }
       if (a == null || b == null || !identical(a.counting, b.counting)) return;
       // A new scan comes last; + adds to a card where it is.
@@ -358,6 +383,18 @@ class _BinCountPageState extends ConsumerState<BinCountPage> {
             value: async,
             onRetry: () => ref.invalidate(binCountProvider(_arg)),
             data: (s) {
+              if (s.locked) {
+                return ListView(
+                  padding: const EdgeInsets.all(AppSpace.md),
+                  children: [
+                    InfoBanner(
+                      title: l.binCountedTitle,
+                      message: l.noticeBinCounted(s.bin),
+                      tone: Tone.warning,
+                    ),
+                  ],
+                );
+              }
               final all = [...s.lines, ...s.found];
               final groups = s.groups;
               return Column(
@@ -395,12 +432,6 @@ class _BinCountPageState extends ConsumerState<BinCountPage> {
                               ],
                             ),
                           ),
-                          if (s.hasSaved)
-                            IconButton(
-                              tooltip: l.recountBin,
-                              icon: const Icon(Icons.restart_alt_rounded),
-                              onPressed: _saving ? null : () => _askRecount(s),
-                            ),
                           if (s.unexpectedCount > 0) StatusBadge(label: l.unexpectedCount(s.unexpectedCount), tone: Tone.warning),
                         ],
                       ),

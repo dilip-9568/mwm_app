@@ -171,7 +171,7 @@ class _Countings implements CountingRepository {
   final List<CountLine> lines;
 
   @override
-  Future<void> saveBinCount(int docEntry, String binCode, List<CountInput> counts) async =>
+  Future<void> saveBinCount(int docEntry, String binCode, List<CountInput> counts, {bool retry = false}) async =>
       throw const SapException('SAP did not store the new count');
   @override
   Future<InventoryCounting> counting(int docEntry) async => InventoryCounting(
@@ -691,8 +691,11 @@ void main() {
 
   testWidgets('Inventory Count: a saved count without its serials says so', (tester) async {
     await pump(tester, _countPage,
+        height: 2400,
         countings: _Countings(lines: const [
           CountLine(lineNum: 1, itemCode: 'SER', binCode: 'MGS10802B', expectedQty: 3, countedQty: 3, serials: ['A1']),
+          // Otherwise the bin is counted, and nothing of it is shown.
+          CountLine(lineNum: 2, itemCode: _code, binCode: 'MGS10802B', expectedQty: 10),
         ]));
     await _settle(tester);
     expect(find.text('Serial missing', skipOffstage: false), findsOneWidget);

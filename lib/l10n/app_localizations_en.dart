@@ -941,6 +941,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String noticeBinCounted(String bin) {
+    return 'Bin $bin is already counted. To count it again, set all its counted quantities to zero in SAP Business One.';
+  }
+
+  @override
   String noticeWrongBatch(String expected) {
     return 'Wrong batch – expected $expected';
   }
@@ -1666,6 +1671,10 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get saveCountLocks =>
+      'Once saved, the bin is locked. It can only be counted again after all its counted quantities are set to zero in SAP Business One.';
+
+  @override
   String get countZeroTitle => 'None of this item here?';
 
   @override
@@ -1698,21 +1707,19 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get recountBin => 'Re-count bin';
+  String get binCountedTitle => 'Bin already counted';
 
   @override
-  String get recountTitle => 'Bin already counted';
+  String get binPartCountedTitle => 'Part of this bin is counted';
 
   @override
-  String recountMessage(String bin) {
-    return '$bin has a saved count. New scans are added to it. Re-count the whole bin from zero, or change only part of it? To re-count one item, tap it under \"Bin content\".';
+  String binPartCountedMessage(String bin) {
+    return 'The saved count of $bin is shown below. New scans are added to it, so scan only what is not counted yet.';
   }
 
   @override
-  String get recountWhole => 'Re-count whole bin';
-
-  @override
-  String get recountPart => 'Change part';
+  String get countNotSavedCounted =>
+      'Someone else has counted this bin meanwhile. Your count was not saved.';
 
   @override
   String get recountItem => 'Re-count item';

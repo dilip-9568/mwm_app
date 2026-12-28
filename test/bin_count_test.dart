@@ -10,6 +10,7 @@ import 'package:mwm_app/shared/models/scan_resolution.dart';
 import 'package:mwm_app/shared/repositories/document_repositories.dart';
 import 'package:mwm_app/shared/repositories/inventory_repository.dart';
 import 'package:mwm_app/shared/repositories/providers.dart';
+import 'package:mwm_app/shared/repositories/service_layer/service_layer_client.dart';
 import 'package:mwm_app/shared/state/settings_controller.dart';
 
 const _items = {
@@ -55,6 +56,8 @@ class _Inventory implements InventoryRepository {
 
 class _Countings implements CountingRepository {
   List<CountInput>? saved;
+  final retries = <bool>[];
+  Object? fail;
   List<CountLine> lines = const [
     CountLine(lineNum: 1, itemCode: 'K', binCode: 'MGS1', expectedQty: 5),
     CountLine(lineNum: 2, itemCode: 'P', binCode: 'MGS1', expectedQty: 3),
@@ -65,7 +68,11 @@ class _Countings implements CountingRepository {
   Future<InventoryCounting> counting(int docEntry) async => InventoryCounting(
       docEntry: docEntry, docNum: 1, warehouseCode: 'MGS', title: '', countDate: DateTime(2026), lines: lines);
   @override
-  Future<void> saveBinCount(int docEntry, String binCode, List<CountInput> counts) async => saved = counts;
+  Future<void> saveBinCount(int docEntry, String binCode, List<CountInput> counts, {bool retry = false}) async {
+    retries.add(retry);
+    if (fail case final e?) throw e;
+    saved = counts;
+  }
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -185,6 +192,7 @@ void main() {
       CountLine(
           lineNum: 1, itemCode: 'K', binCode: 'MGS1', expectedQty: 5, countedQty: 6, batches: {'X1': 2, 'X2': 3}),
       CountLine(lineNum: 2, itemCode: 'P', binCode: 'MGS1', expectedQty: 3, countedQty: 0),
+      CountLine(lineNum: 4, itemCode: 'N', binCode: 'MGS1', expectedQty: 3),
     ];
     await open();
     // 1 was saved without a batch by an earlier version.
@@ -198,6 +206,78 @@ void main() {
 
     c.clearAll();
     expect((s().rows.length, s().countedLines), (0, 0));
+  });
+
+  group('a counted bin', () {
+    CountLine k(double? qty, {Map<String, double> batches = const {}}) =>
+        CountLine(lineNum: 1, itemCode: 'K', binCode: 'MGS1', expectedQty: 5, countedQty: qty, batches: batches);
+    CountLine p(double? qty) =>
+        CountLine(lineNum: 2, itemCode: 'P', binCode: 'MGS1', expectedQty: 3, countedQty: qty);
+    CountLine other(double? qty) =>
+        CountLine(lineNum: 3, itemCode: 'P', binCode: 'MGS2', expectedQty: 9, countedQty: qty);
+
+    test('is locked once all its items are counted and one is not zero', () async {
+      for (final (lines, locked, zero) in [
+        ([k(null), p(null)], false, false),
+        ([k(5), p(null)], false, false),
+        ([k(0), p(null)], false, false),
+        ([k(5), p(0)], true, false),
+        ([k(5), p(3)], true, false),
+        ([k(0), p(0)], false, true),
+        ([k(null), p(null), other(9)], false, false),
+      ]) {
+        countings.lines = lines;
+        final c = await countings.counting(1);
+        expect((c.isLocked('MGS1'), c.isZero('MGS1')), (locked, zero),
+            reason: '${lines.map((l) => l.countedQty)}');
+      }
+      // Closed in SAP, a zero is the result.
+      countings.lines = [k(0), p(0), other(null)];
+      final open = await countings.counting(1);
+      expect(open.countedBins, isEmpty);
+      expect(open.copyWith(completed: true).countedBins, {'MGS1'});
+      countings.lines = [other(9)];
+      expect((await countings.counting(1)).isLocked('MGS2'), isTrue);
+      expect((await countings.counting(1)).isLocked('MGS9'), isFalse);
+    });
+
+    test('set to zero in SAP is counted like a new one: what is not counted again is taken back', () async {
+      // SAP may keep the batches of the count before.
+      countings.lines = [k(0, batches: {'X1': 5}), p(0)];
+      await open();
+      expect((s().locked, s().partCounted, s().rows.length, s().countedLines), (false, false, 0, 0));
+      // Opened and left again: nothing to save.
+      expect((s().dirty, s().canSave), (false, false));
+      await c.handleScan('K/X2/4');
+      expect((s().dirty, s().locksOnSave), (true, false));
+      await c.save();
+      expect([for (final i in countings.saved!) (i.lineNum, i.quantity, i.batches.toString())],
+          [(1, 4, '{X2: 4.0}'), (2, null, '{}')]);
+      c.addEntered(2, 0);
+      expect(s().locksOnSave, isTrue);
+    });
+
+    test('is not moved on to; once set to zero in SAP it is', () async {
+      countings.lines = [k(null), other(9)];
+      await open();
+      expect(await c.handleScan('MGS2'), ScanTone.error);
+      expect((s().notice!.code, s().notice!.args['bin'], c.takeNextBin()), (NoticeCode.binCounted, 'MGS2', null));
+      countings.lines = [k(null), other(0)];
+      expect(await c.handleScan('MGS2'), ScanTone.info);
+      expect(c.takeNextBin(), 'MGS2');
+    });
+
+    test('is overwritten only by a save that failed before', () async {
+      await open();
+      await c.handleScan('K/X1');
+      countings.fail = const BinCountedException();
+      await expectLater(c.save(), throwsA(isA<BinCountedException>()));
+      countings.fail = const SapException('no answer');
+      await expectLater(c.save(), throwsA(isA<SapException>()));
+      countings.fail = null;
+      await c.save();
+      expect(countings.retries, [false, false, true]);
+    });
   });
 
   test('nothing is counted before the bin is scanned', () async {
@@ -292,7 +372,7 @@ void main() {
       CountLine(lineNum: 4, itemCode: 'N', binCode: 'MGS1', expectedQty: 3),
     ];
     await open();
-    expect((s().dirty, s().hasSaved), (false, true));
+    expect((s().dirty, s().partCounted), (false, true));
     await c.handleScan('K/X1');
     expect(s().dirty, isTrue);
     c.removeRow(s().rows.last.id);
@@ -307,6 +387,6 @@ void main() {
     c.clearCount(2);
     expect(s().dirty, isTrue);
     c.clearAll();
-    expect((s().dirty, s().hasSaved, s().countedBefore), (true, false, true));
+    expect((s().dirty, s().partCounted), (true, true));
   });
 }

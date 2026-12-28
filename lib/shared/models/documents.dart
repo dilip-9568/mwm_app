@@ -439,7 +439,6 @@ class InventoryCounting {
     required this.title,
     required this.countDate,
     required this.lines,
-    this.countedBins = const {},
     this.completed = false,
   });
 
@@ -449,7 +448,6 @@ class InventoryCounting {
   final String title;
   final DateTime countDate;
   final List<CountLine> lines;
-  final Set<String> countedBins;
   final bool completed;
 
   List<String> get bins {
@@ -459,13 +457,30 @@ class InventoryCounting {
 
   double get progress => bins.isEmpty ? 0 : countedBins.length / bins.length;
 
+  /// The bins with every item counted. One with only zeros is not among them
+  /// while the document is open: it was found empty, or was set to zero in SAP
+  /// to be counted again, and SAP does not tell which.
+  Set<String> get countedBins => {
+        for (final l in lines) if (l.isCounted && (completed || l.countedQty! > 0)) l.binCode,
+      }.difference({for (final l in lines) if (!l.isCounted) l.binCode});
+
+  /// As in the old app a counted bin is not counted again, unless its counted
+  /// quantities are set to zero in SAP.
+  bool isLocked(String bin) => countedBins.contains(bin);
+
+  /// SAP holds a zero for every item of [bin] (see [countedBins]).
+  bool isZero(String bin) {
+    final own = lines.where((l) => l.binCode == bin);
+    return own.isNotEmpty && own.every((l) => l.countedQty == 0);
+  }
+
   CountingStatus get status {
     if (completed) return CountingStatus.completed;
     if (lines.any((l) => l.isCounted)) return CountingStatus.inProgress;
     return CountingStatus.open;
   }
 
-  InventoryCounting copyWith({List<CountLine>? lines, Set<String>? countedBins, bool? completed}) =>
+  InventoryCounting copyWith({List<CountLine>? lines, bool? completed}) =>
       InventoryCounting(
         docEntry: docEntry,
         docNum: docNum,
@@ -473,7 +488,6 @@ class InventoryCounting {
         title: title,
         countDate: countDate,
         lines: lines ?? this.lines,
-        countedBins: countedBins ?? this.countedBins,
         completed: completed ?? this.completed,
       );
 }

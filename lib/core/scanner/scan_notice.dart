@@ -42,6 +42,7 @@ enum NoticeCode {
   allComplete,
   binConfirmed,
   wrongBin,
+  binCounted,
   wrongBatch,
   lineVerified,
   alreadyVerified,

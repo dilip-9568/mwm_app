@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mwm_app/app/theme/app_theme.dart';
 import 'package:mwm_app/core/scanner/barcode_parser.dart';
 import 'package:mwm_app/core/widgets/scan/scan_panel.dart';
+import 'package:mwm_app/core/widgets/surfaces.dart';
 import 'package:mwm_app/features/stock_take/application/stock_take_controller.dart';
 import 'package:mwm_app/features/stock_take/presentation/bin_count_page.dart';
 import 'package:mwm_app/features/stock_take/presentation/count_tiles.dart';
@@ -59,41 +61,41 @@ class _Inventory implements InventoryRepository {
 
 class _Countings implements CountingRepository {
   final saved = <String, List<CountInput>>{};
-  bool fail = false;
+  Object? fail;
 
   /// Whether every bin is counted, and whether SAP closed the document.
   bool allCounted = false, closed = false;
 
+  /// What SAP holds for the item in MGS10803C, and whether a second item
+  /// there is not counted yet.
+  double third = 60;
+  bool partly = false;
+
   @override
-  Future<InventoryCounting> counting(int docEntry) async => InventoryCounting(
-        docEntry: docEntry,
-        docNum: 1,
-        warehouseCode: 'MGS',
-        title: 'Year end',
-        countDate: DateTime(2026),
-        countedBins: {'MGS10803C', if (allCounted) ...['MGS10801A', 'MGS10802B']},
-        completed: closed,
-        lines: [
-          CountLine(
-              lineNum: 1,
-              itemCode: _item.code,
-              binCode: 'MGS10801A',
-              expectedQty: 12500.5,
-              countedQty: allCounted ? 12000 : null),
-          CountLine(
-              lineNum: 2, itemCode: _item.code, binCode: 'MGS10802B', expectedQty: 40, countedQty: allCounted ? 40 : null),
-          CountLine(
-              lineNum: 3,
-              itemCode: _item.code,
-              binCode: 'MGS10803C',
-              expectedQty: 100,
-              countedQty: 60,
-              batches: const {'B1': 60}),
-        ],
-      );
+  Future<InventoryCounting> counting(int docEntry) async {
+    CountLine line(int n, String bin, double expected, double? counted, {Map<String, double> batches = const {}}) =>
+        CountLine(
+            lineNum: n, itemCode: _item.code, binCode: bin, expectedQty: expected, countedQty: counted, batches: batches);
+    final lines = [
+      line(1, 'MGS10801A', 12500.5, allCounted ? 12000 : null),
+      line(2, 'MGS10802B', 40, allCounted ? 40 : null),
+      line(3, 'MGS10803C', 100, third, batches: {if (third > 0) 'B1': third}),
+      if (partly) line(4, 'MGS10803C', 5, null),
+    ];
+    return InventoryCounting(
+      docEntry: docEntry,
+      docNum: 1,
+      warehouseCode: 'MGS',
+      title: 'Year end',
+      countDate: DateTime(2026),
+      completed: closed,
+      lines: lines,
+    );
+  }
+
   @override
-  Future<void> saveBinCount(int docEntry, String binCode, List<CountInput> counts) async {
-    if (fail) throw const SapException('refused');
+  Future<void> saveBinCount(int docEntry, String binCode, List<CountInput> counts, {bool retry = false}) async {
+    if (fail case final e?) throw e;
     saved[binCode] = counts;
   }
 
@@ -180,12 +182,15 @@ void main() {
     await _settle(tester);
   }
 
-  testWidgets('the bin list shows what is counted per bin, and asks for the bin first', (tester) async {
+  testWidgets('the bin list shows no counted quantity, and asks for the bin first', (tester) async {
     await start(tester);
-    expect(find.byKey(const ValueKey('bin-total-MGS10801A')), findsNothing);
-    await tester.drag(find.byType(CustomScrollView), const Offset(0, -400));
+    // High enough for the header and every bin.
+    tester.view.physicalSize = const Size(720, 2400);
     await _settle(tester);
-    expect(tester.widget<Text>(find.byKey(const ValueKey('bin-total-MGS10803C'))).data, 'Total counted: 60 Kg');
+    expect(find.text('Counted'), findsOneWidget);
+    expect(find.text('Not counted'), findsNWidgets(2));
+    expect(find.textContaining('60'), findsNothing);
+    expect(find.textContaining('Total counted'), findsNothing);
     await scan(tester, 'B1');
     expect(openBin(tester), isNull);
     expect(find.textContaining('scan the bin location first'), findsOneWidget);
@@ -195,15 +200,132 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('a fully counted document stays open: no button closes it, its bins can be counted again',
-      (tester) async {
+  /// The arrow of a bin that can be opened.
+  final opens = find.byIcon(Icons.chevron_right_rounded);
+  const locked =
+      'Bin MGS10803C is already counted. To count it again, set all its counted quantities to zero in SAP Business One.';
+
+  testWidgets('a fully counted document stays open, with every bin locked and no button to close it', (tester) async {
     await start(tester, allCounted: true);
     expect(find.text('3/3 bins counted'), findsOneWidget);
     expect(find.bySubtype<ButtonStyleButton>(), findsNothing);
     expect(find.text('This inventory count is closed.'), findsNothing);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -400));
+    await _settle(tester);
+    expect(opens, findsNothing);
+    for (final bin in ['MGS10801A', 'MGS10802B', 'MGS10803C']) {
+      await scan(tester, bin);
+      expect(openBin(tester), isNull);
+    }
+  });
+
+  testWidgets('a counted bin opens neither by a scan nor by a tap, until it is set to zero in SAP', (tester) async {
+    await start(tester);
+    await scan(tester, 'MGS10803C');
+    expect(openBin(tester), isNull);
+    expect(find.text(locked), findsOneWidget);
+
+    await start(tester);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -400));
+    await _settle(tester);
+    expect(opens, findsNWidgets(2));
+    await tap(tester, 'MGS10803C');
+    expect(openBin(tester), isNull);
+    expect(find.descendant(of: find.byType(SnackBar), matching: find.text(locked)), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+    await _settle(tester);
+
+    // Set to zero in SAP while the list is open: the next tap opens the bin,
+    // as one not counted yet.
+    countings.third = 0;
+    await tap(tester, 'MGS10803C');
+    expect(openBin(tester), 'MGS10803C');
+    expect(find.byType(AlertDialog), findsNothing);
+    expect((state(tester).rows.length, state(tester).countedLines), (0, 0));
+    await back(tester);
+    expect(openBin(tester), isNull);
+    expect(find.text('Counted'), findsNothing);
+    expect(find.text('Not counted'), findsNWidgets(3));
+    expect(find.text('0/3 bins counted'), findsOneWidget);
+    expect(find.text('0 of 1 items counted'), findsNWidgets(3));
+    expect(find.textContaining('variance'), findsNothing);
+    expect(opens, findsNWidgets(3));
+    await scan(tester, 'MGS10803C');
+    await scan(tester, 'B1');
+    await back(tester);
+    await tap(tester, 'Save count');
+    expect(countings.saved['MGS10803C']!.single.batches, {'B1': 20});
+    await tester.pump(const Duration(seconds: 5));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a bin counted on another device meanwhile shows nothing of its count', (tester) async {
+    await start(tester);
+    countings.allCounted = true;
     await scan(tester, 'MGS10801A');
     expect(openBin(tester), 'MGS10801A');
     expect(find.text('Bin already counted'), findsOneWidget);
+    expect(find.byType(CountLineTile), findsNothing);
+    expect(find.byType(CompactCountTile), findsNothing);
+    expect(find.byType(ScanPanel), findsNothing);
+    expect(find.text('Total counted: 12,000 Kg'), findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.f3);
+    await _settle(tester);
+    expect(find.byType(AlertDialog), findsNothing);
+    // The list knows it now.
+    await back(tester);
+    expect(openBin(tester), isNull);
+    expect(find.text('3/3 bins counted'), findsOneWidget);
+  });
+
+  testWidgets('counted on another device during the count: not overwritten, and said so', (tester) async {
+    await start(tester);
+    await scan(tester, 'MGS10801A');
+    await scan(tester, 'B1');
+    countings
+      ..allCounted = true
+      ..fail = const BinCountedException();
+    await tester.sendKeyEvent(LogicalKeyboardKey.f3);
+    await _settle(tester);
+    await tap(tester, 'Save count');
+    expect(find.text('Bin already counted'), findsOneWidget);
+    expect(find.textContaining('Your count was not saved.'), findsOneWidget);
+    await tap(tester, 'OK');
+    await back(tester);
+    await tap(tester, "Don't save");
+    expect(openBin(tester), isNull);
+    expect(find.text('3/3 bins counted'), findsOneWidget);
+    expect(countings.saved, isEmpty);
+  });
+
+  testWidgets('a bin counted in part goes on; saving says when it will be locked', (tester) async {
+    await start(tester);
+    countings.partly = true;
+    await scan(tester, 'MGS10803C');
+    expect(openBin(tester), 'MGS10803C');
+    expect(find.text('Part of this bin is counted'), findsOneWidget);
+    await tap(tester, 'OK');
+    expect(state(tester).rows.single.quantity, 60);
+    expect(find.byTooltip('Re-count bin'), findsNothing);
+
+    Future<void> save({required bool locks}) async {
+      await tester.sendKeyEvent(LogicalKeyboardKey.f3);
+      await _settle(tester);
+      expect(find.textContaining('Once saved, the bin is locked.'), locks ? findsOneWidget : findsNothing);
+    }
+
+    await scan(tester, 'B1');
+    await save(locks: false);
+    await tap(tester, 'Cancel');
+    ProviderScope.containerOf(tester.element(find.byType(BinCountPage)))
+        .read(binCountProvider((5, 'MGS10803C')).notifier)
+        .addEntered(4, 0);
+    await _settle(tester);
+    await save(locks: true);
+    await tap(tester, 'Save count');
+    expect([for (final i in countings.saved['MGS10803C']!) i.quantity], [80, 0]);
+    await tester.pump(const Duration(seconds: 5));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('the last bin scrolls clear of the system navigation bar', (tester) async {
@@ -211,7 +333,7 @@ void main() {
     await start(tester);
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -2000));
     await _settle(tester);
-    expect(tester.getBottomLeft(find.byKey(const ValueKey('bin-total-MGS10803C'))).dy, lessThan(640 - 48));
+    expect(tester.getBottomLeft(find.byType(AppCard).last).dy, lessThan(640 - 48));
   });
 
   testWidgets('a document closed in SAP can only be looked at', (tester) async {
@@ -328,13 +450,13 @@ void main() {
     expect((openBin(tester), state(tester).rows.length), ('MGS10801A', 3));
 
     // Refused by SAP: the count stays.
-    countings.fail = true;
+    countings.fail = const SapException('refused');
     await back(tester);
     await tap(tester, 'Save count');
     await tap(tester, 'OK');
     expect((openBin(tester), state(tester).rows.length), ('MGS10801A', 3));
 
-    countings.fail = false;
+    countings.fail = null;
     await back(tester);
     await tap(tester, 'Save count');
     expect(openBin(tester), isNull);
@@ -374,34 +496,29 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('a counted bin is counted again as a whole or in part', (tester) async {
-    await start(tester);
-    await scan(tester, 'MGS10803C');
-    expect(find.text('Bin already counted'), findsOneWidget);
-    await tap(tester, 'Change part');
-    expect(state(tester).rows.single.quantity, 60);
-    await back(tester);
-    expect(openBin(tester), isNull);
-
-    await scan(tester, 'MGS10803C');
-    await tap(tester, 'Re-count whole bin');
-    expect(state(tester).rows, isEmpty);
-    await scan(tester, 'B1');
-    await back(tester);
-    await tap(tester, 'Save count');
-    expect(countings.saved['MGS10803C']!.single.quantity, 20);
-    await tester.pump(const Duration(seconds: 5));
-  });
-
   for (final locale in ['en', 'de', 'hu']) {
     testWidgets('$locale: nothing overlaps on a small screen, cards are two rows', (tester) async {
       await start(tester, locale: locale);
       expect(tester.takeException(), isNull);
       await scan(tester, 'MGS10803C');
+      expect(openBin(tester), isNull);
+      expect(tester.takeException(), isNull);
+      countings.partly = true;
+      await scan(tester, 'MGS10803C');
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byType(FilledButton).last);
+      await _settle(tester);
+      await scan(tester, 'A-VERY-LONG-BATCH-NO');
+      ProviderScope.containerOf(tester.element(find.byType(BinCountPage)))
+          .read(binCountProvider((5, 'MGS10803C')).notifier)
+          .addEntered(4, 0);
+      await _settle(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.f3);
+      await _settle(tester);
+      expect(find.byType(AlertDialog), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.tap(find.byType(OutlinedButton).last);
       await _settle(tester);
-      await scan(tester, 'A-VERY-LONG-BATCH-NO');
       for (final e in find.byType(CompactCountTile).evaluate()) {
         expect(e.size!.height, lessThan(75));
       }

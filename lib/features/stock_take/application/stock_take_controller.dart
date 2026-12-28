@@ -22,6 +22,17 @@ final countingProvider = FutureProvider.autoDispose.family<InventoryCounting, in
   return ref.watch(countingRepositoryProvider).counting(docEntry);
 });
 
+/// Whether [bin] is locked in SAP now. It may have been set to zero there, to
+/// be counted again, since [known] was read.
+Future<bool> isStillLocked(CountingRepository repository, InventoryCounting known, String bin) async {
+  if (!known.isLocked(bin)) return false;
+  try {
+    return (await repository.counting(known.docEntry)).isLocked(bin);
+  } catch (_) {
+    return true;
+  }
+}
+
 /// Quantities added up per unit, e.g. "60 Kg · 3 Each".
 String totalByUnit(Iterable<(String itemCode, double quantity)> counts, Map<String, Item> items) {
   final totals = <String, double>{};
@@ -115,6 +126,7 @@ class BinCountState {
     this.rows = const [],
     this.zeros = const {},
     this.binConfirmed = false,
+    this.fromZero = false,
     this.blind = false,
     this.selected,
     this.selectedRow,
@@ -137,6 +149,10 @@ class BinCountState {
 
   /// The bin's label was scanned. Until then nothing is counted.
   final bool binConfirmed;
+
+  /// SAP holds only zeros for this bin (see [InventoryCounting.isZero]):
+  /// it is counted like a new one, and [lines] do not carry the zeros.
+  final bool fromZero;
 
   /// Hide expected quantities to avoid biased counting.
   final bool blind;
@@ -188,13 +204,14 @@ class BinCountState {
   /// Everything counted in this bin, per unit.
   String get total => totalByUnit(rows.map((r) => (r.itemCode, r.quantity)), items);
 
-  /// SAP already holds a count of this bin.
-  bool get countedBefore => lines.any((l) => l.isCounted);
+  /// Counted already: nothing of it is shown or changed here.
+  bool get locked => counting.isLocked(bin);
 
-  /// A saved count is still on the screen, so new scans are added to it.
-  bool get hasSaved =>
-      rows.any((r) => r.source == CountSource.saved) ||
-      lines.any((l) => l.countedQty == 0 && zeros.contains(l.lineNum));
+  /// SAP already holds a count of part of this bin; new scans are added.
+  bool get partCounted => !locked && lines.any((l) => l.isCounted);
+
+  /// Saved like this, the bin is locked.
+  bool get locksOnSave => rows.isNotEmpty && lines.every((l) => countedOf(l.lineNum) != null);
 
   /// The count differs from what SAP holds, so leaving would lose it.
   bool get dirty {
@@ -238,6 +255,7 @@ class BinCountState {
         rows: rows ?? this.rows,
         zeros: zeros ?? this.zeros,
         binConfirmed: binConfirmed ?? this.binConfirmed,
+        fromZero: fromZero,
         blind: blind ?? this.blind,
         selected: clearSelection ? null : (selected ?? this.selected),
         selectedRow: clearSelection || clearSelectedRow ? null : (selectedRow ?? this.selectedRow),
@@ -252,6 +270,9 @@ class BinCountController extends AsyncNotifier<BinCountState> {
 
   /// The bin's label was scanned, here or to open this screen.
   bool _confirmed = false;
+
+  /// A save failed. SAP may hold part of it, or all.
+  bool _failed = false;
 
   /// Another bin of the document, scanned here: the page moves on to it.
   String? _nextBin;
@@ -273,7 +294,14 @@ class BinCountController extends AsyncNotifier<BinCountState> {
     final (docEntry, bin) = arg;
     final counting = await ref.read(countingRepositoryProvider).counting(docEntry);
     final items = await ref.read(inventoryRepositoryProvider).items(counting.lines.map((l) => l.itemCode));
-    final lines = counting.lines.where((l) => l.binCode == bin).toList();
+    final fromZero = counting.isZero(bin);
+    final lines = [
+      for (final l in counting.lines)
+        if (l.binCode == bin)
+          fromZero
+              ? CountLine(lineNum: l.lineNum, itemCode: l.itemCode, binCode: bin, expectedQty: l.expectedQty)
+              : l,
+    ];
     return BinCountState(
       counting: counting,
       bin: bin,
@@ -283,6 +311,7 @@ class BinCountController extends AsyncNotifier<BinCountState> {
       zeros: {for (final l in lines) if (l.countedQty == 0) l.lineNum},
       // A warehouse without bins has no bin label to scan.
       binConfirmed: _confirmed || bin == counting.warehouseCode,
+      fromZero: fromZero,
       notice: ScanNotice(ScanTone.info, NoticeCode.ready),
     );
   }
@@ -331,6 +360,12 @@ class BinCountController extends AsyncNotifier<BinCountState> {
         if (location == _s.bin) {
           confirmBin();
           return _say(ScanTone.success, NoticeCode.binConfirmed, {'bin': _s.bin});
+        }
+        final locked =
+            location != null && await isStillLocked(ref.read(countingRepositoryProvider), _s.counting, location);
+        if (!ref.mounted) return ScanTone.error;
+        if (locked) {
+          return _say(ScanTone.error, NoticeCode.binCounted, {'bin': location});
         }
         if (_s.counting.bins.contains(location)) {
           _nextBin = location;
@@ -538,7 +573,8 @@ class BinCountController extends AsyncNotifier<BinCountState> {
   /// Saves the bin: one count per line with the quantity of each batch, and
   /// a new line per item the document does not list. Lines not counted are
   /// left out: saved as 0 they would read as counted, and posting would write
-  /// their stock off. One whose saved count was removed is taken back.
+  /// their stock off. One whose saved count was removed is taken back, and so
+  /// is a zero that was not counted again.
   Future<void> save() async {
     final s = _s;
     CountInput input(CountLine l) {
@@ -560,12 +596,18 @@ class BinCountController extends AsyncNotifier<BinCountState> {
       );
     }
 
-    await ref
-        .read(countingRepositoryProvider)
-        .saveBinCount(s.counting.docEntry, s.bin, [
+    final counts = [
       for (final l in [...s.lines, ...s.found])
-        if (s.countedOf(l.lineNum) != null || l.isCounted) input(l),
-    ]);
+        if (s.countedOf(l.lineNum) != null || l.isCounted || s.fromZero) input(l),
+    ];
+    try {
+      await ref.read(countingRepositoryProvider).saveBinCount(s.counting.docEntry, s.bin, counts, retry: _failed);
+    } on BinCountedException {
+      rethrow;
+    } catch (_) {
+      _failed = true;
+      rethrow;
+    }
     ref.read(dataRevisionProvider.notifier).bump();
   }
 }

@@ -228,12 +228,21 @@ class CountInput {
   final List<String> serials;
 }
 
+/// The bin is counted already and locked (see [InventoryCounting.isLocked]).
+class BinCountedException implements Exception {
+  const BinCountedException();
+}
+
 /// Inventory counting (OINC). The app only saves counts: posting the
 /// differences would close the document, so that is left to SAP.
 abstract interface class CountingRepository {
   Future<List<InventoryCounting>> countings();
   Future<InventoryCounting> counting(int docEntry);
-  Future<void> saveBinCount(int docEntry, String binCode, List<CountInput> counts);
+
+  /// Throws a [BinCountedException] when the bin was counted meanwhile, e.g.
+  /// on another device. A [retry] of a save that failed may find its own
+  /// count there, so it is let through.
+  Future<void> saveBinCount(int docEntry, String binCode, List<CountInput> counts, {bool retry = false});
 }
 
 /// Free-entry postings: Goods Receipt (OIGN), Goods Issue (OIGE),

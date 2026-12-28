@@ -944,6 +944,11 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
+  String noticeBinCounted(String bin) {
+    return 'Platz $bin ist bereits gezählt. Um ihn erneut zu zählen, setzen Sie alle seine gezählten Mengen in SAP Business One auf null.';
+  }
+
+  @override
   String noticeWrongBatch(String expected) {
     return 'Falsche Charge – erwartet $expected';
   }
@@ -1672,6 +1677,10 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
+  String get saveCountLocks =>
+      'Nach dem Speichern ist der Platz gesperrt. Er kann erst wieder gezählt werden, wenn alle seine gezählten Mengen in SAP Business One auf null gesetzt sind.';
+
+  @override
   String get countZeroTitle => 'Artikel nicht vorhanden?';
 
   @override
@@ -1704,21 +1713,19 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
-  String get recountBin => 'Platz neu zählen';
+  String get binCountedTitle => 'Platz bereits gezählt';
 
   @override
-  String get recountTitle => 'Platz bereits gezählt';
+  String get binPartCountedTitle => 'Dieser Platz ist teilweise gezählt';
 
   @override
-  String recountMessage(String bin) {
-    return 'Für $bin ist eine Zählung gespeichert. Neue Scans werden dazugezählt. Den ganzen Platz von null neu zählen oder nur einen Teil ändern? Um einen Artikel neu zu zählen, tippen Sie ihn unter „Platzinhalt“ an.';
+  String binPartCountedMessage(String bin) {
+    return 'Die gespeicherte Zählung von $bin steht unten. Neue Scans werden dazugezählt – scannen Sie nur, was noch nicht gezählt ist.';
   }
 
   @override
-  String get recountWhole => 'Ganzen Platz neu zählen';
-
-  @override
-  String get recountPart => 'Teil ändern';
+  String get countNotSavedCounted =>
+      'Dieser Platz wurde inzwischen von jemand anderem gezählt. Ihre Zählung wurde nicht gespeichert.';
 
   @override
   String get recountItem => 'Artikel neu zählen';

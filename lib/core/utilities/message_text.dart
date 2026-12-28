@@ -42,6 +42,7 @@ String noticeText(AppLocalizations l, ScanNotice n) {
     NoticeCode.allComplete => l.noticeAllComplete,
     NoticeCode.binConfirmed => l.noticeBinConfirmed(a('bin')),
     NoticeCode.wrongBin => l.noticeWrongBin(a('expected')),
+    NoticeCode.binCounted => l.noticeBinCounted(a('bin')),
     NoticeCode.wrongBatch => l.noticeWrongBatch(a('expected')),
     NoticeCode.lineVerified => l.noticeLineVerified(a('item')),
     NoticeCode.alreadyVerified => l.noticeAlreadyVerified(a('item')),

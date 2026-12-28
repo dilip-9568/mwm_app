@@ -1115,7 +1115,7 @@ void main() {
         throwsA(isA<SapException>().having((e) => e.message, 'message', contains('did not store the new count of K, S as sent'))),
       );
       sl.dropDetails = false;
-      await repo.saveBinCount(3, 'MGS1', counts);
+      await repo.saveBinCount(3, 'MGS1', counts, retry: true);
       final lines = (await repo.counting(3)).lines;
       // P, not listed, has one line although it was saved twice.
       expect([for (final l in lines) (l.itemCode, l.countedQty)], [('K', 5), ('S', 1), ('P', 4)]);
@@ -1171,12 +1171,12 @@ void main() {
     });
 
     test('a count SAP holds without its batch gets it when scanned again', () async {
-      final (sl, repo) = await open([line(1, 'K', counted: 290)]);
+      final (sl, repo) = await open([line(1, 'K', counted: 290), line(2, 'P')]);
       await repo.saveBinCount(3, 'MGS1', const [
         CountInput(lineNum: 1, itemCode: 'K', quantity: 290, batches: {'X1': 290}),
       ]);
       expect(sl.written.single.replace, isFalse);
-      expect((await repo.counting(3)).lines.single.batches, {'X1': 290});
+      expect((await repo.counting(3)).lines.first.batches, {'X1': 290});
     });
 
     test('a quantity SAP rounds is not reported as lost', () async {
@@ -1189,7 +1189,7 @@ void main() {
     });
 
     test('saved again unchanged, the batches SAP holds are not sent a second time', () async {
-      final (sl, repo) = await open([line(1, 'K', counted: 5, batches: {'X1': 5})]);
+      final (sl, repo) = await open([line(1, 'K', counted: 5, batches: {'X1': 5}), line(2, 'P')]);
       await repo.saveBinCount(3, 'MGS1', const [
         CountInput(lineNum: 1, itemCode: 'K', quantity: 5, batches: {'X1': 5}),
       ]);
@@ -1203,7 +1203,7 @@ void main() {
       final (sl, repo) = await open([
         line(1, 'K', counted: 5, batches: {'X1': 5}),
         line(2, 'K', counted: 4, batches: {'X7': 4}, bin: 'MGS2'),
-        line(3, 'P', bin: 'MGS3'),
+        line(3, 'P'),
       ]);
       await repo.saveBinCount(3, 'MGS1', const [
         CountInput(lineNum: 1, itemCode: 'K', quantity: 3, batches: {'X2': 3}),
@@ -1233,8 +1233,36 @@ void main() {
       ]);
     });
 
+    test('a bin counted meanwhile is not overwritten, unless a failed save is repeated', () async {
+      final (sl, repo) = await open([
+        line(1, 'K', counted: 5, batches: {'X1': 5}),
+        line(2, 'P', counted: 0),
+        line(3, 'P', bin: 'MGS2'),
+      ]);
+      const counts = [CountInput(lineNum: 1, itemCode: 'K', quantity: 3, batches: {'X1': 3})];
+      await expectLater(repo.saveBinCount(3, 'MGS1', counts), throwsA(isA<BinCountedException>()));
+      expect(sl.written, isEmpty);
+      // The other bins of the document are counted as before.
+      await repo.saveBinCount(3, 'MGS2', const [CountInput(lineNum: 3, itemCode: 'P', quantity: 1)]);
+      expect(sl.written.length, 1);
+      await repo.saveBinCount(3, 'MGS1', counts, retry: true);
+      expect((await repo.counting(3)).lines.first.countedQty, 3);
+    });
+
+    test('a bin set to zero in SAP is counted again; batches left there are replaced', () async {
+      final (sl, repo) = await open([line(1, 'K', counted: 0, batches: {'X1': 5}), line(2, 'P', counted: 0)]);
+      expect(((await repo.counting(3)).isLocked('MGS1'), (await repo.counting(3)).isZero('MGS1')), (false, true));
+      await repo.saveBinCount(3, 'MGS1', const [
+        CountInput(lineNum: 1, itemCode: 'K', quantity: 3, batches: {'X2': 3}),
+        CountInput(lineNum: 2, itemCode: 'P', quantity: null),
+      ]);
+      expect(sl.written.single.replace, isTrue);
+      final lines = (await repo.counting(3)).lines;
+      expect([for (final l in lines) (l.countedQty, l.batches.toString())], [(3, '{X2: 3.0}'), (null, '{}')]);
+    });
+
     test('a recount SAP did not store as sent is reported', () async {
-      final (sl, repo) = await open([line(1, 'K', counted: 5, batches: {'X1': 5})]);
+      final (sl, repo) = await open([line(1, 'K', counted: 5, batches: {'X1': 5}), line(2, 'P')]);
       sl.ignorePatch = true;
       await expectLater(
         repo.saveBinCount(3, 'MGS1', const [
