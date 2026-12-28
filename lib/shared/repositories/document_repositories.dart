@@ -3,7 +3,6 @@ import 'package:flutter/foundation.dart';
 import '../models/documents.dart';
 import '../models/location.dart';
 import '../models/transaction.dart';
-import 'service_layer/service_layer_client.dart' show SapException;
 
 // Repository contracts for SAP document workflows. Every method maps to an
 // endpoint proposed in MWM_API_Requirements.pdf; the Service Layer
@@ -68,24 +67,82 @@ class PickInput {
   final List<String> serials;
 }
 
+/// Whether SAP holds the same with [a] as with [b], per bin and batch. A
+/// serial is one piece wherever it lies.
+bool samePicks(List<SavedPick> a, List<SavedPick> b) {
+  Map<Object, double> quantities(List<SavedPick> picks) {
+    final out = <Object, double>{};
+    for (final p in picks) {
+      final key = p.serial ?? (p.bin, p.batch);
+      out[key] = (out[key] ?? 0) + p.quantity;
+    }
+    // SAP keeps 6 decimals.
+    return out.map((k, q) => MapEntry(k, (q * 1e6).roundToDouble()));
+  }
+
+  return mapEquals(quantities(a), quantities(b));
+}
+
 /// Pick list saves SAP never answered: it may hold them or not. Handed back
 /// with the next save, so that the same picks are not added twice.
 @immutable
 class PickAttempts {
   const PickAttempts({required this.held, required this.sent});
 
+  factory PickAttempts.fromJson(Map<String, Object?> j) => PickAttempts(
+        held: _linesFromJson(j['held']),
+        sent: [for (final s in j['sent'] as List) _linesFromJson(s)],
+      );
+
+  Map<String, Object?> toJson() => {
+        'held': _linesToJson(held),
+        'sent': [for (final s in sent) _linesToJson(s)],
+      };
+
   /// What SAP held before them, per line they changed.
   final Map<int, List<SavedPick>> held;
 
   /// What each of them made of those lines.
   final List<Map<int, List<SavedPick>>> sent;
-}
 
-/// The error of a pick list save SAP never answered.
-class UnansweredPickSave extends SapException {
-  UnansweredPickSave(SapException e, this.attempts)
-      : super(e.message, code: e.code, status: e.status, failure: e.failure);
-  final PickAttempts attempts;
+  /// What [line], as SAP holds it now, held before these saves: what it holds
+  /// now, unless one of them got through after all. Null when it holds
+  /// neither, so that nobody can tell.
+  List<SavedPick>? before(PickLine line) {
+    final now = line.savedPicks;
+    final before = held[line.lineNum];
+    if (before == null || samePicks(now, before)) return now;
+    return sent.any((s) => s[line.lineNum] != null && samePicks(now, s[line.lineNum]!)) ? before : null;
+  }
+
+  /// These saves without [lines], for which it is known what became of them;
+  /// null when no line is left.
+  PickAttempts? without(Set<int> lines) {
+    Map<int, List<SavedPick>> rest(Map<int, List<SavedPick>> m) =>
+        {for (final MapEntry(:key, :value) in m.entries) if (!lines.contains(key)) key: value};
+    final left = rest(held);
+    return left.isEmpty ? null : PickAttempts(held: left, sent: [for (final s in sent) rest(s)]);
+  }
+
+  static Map<String, Object?> _linesToJson(Map<int, List<SavedPick>> lines) => {
+        for (final MapEntry(key: line, value: picks) in lines.entries)
+          '$line': [
+            for (final p in picks) {'bin': p.bin, 'qty': p.quantity, 'batch': p.batch, 'serial': p.serial},
+          ],
+      };
+
+  static Map<int, List<SavedPick>> _linesFromJson(Object? json) => {
+        for (final MapEntry(key: line, value: picks) in (json as Map<String, Object?>).entries)
+          int.parse(line): [
+            for (final p in (picks as List).cast<Map<String, Object?>>())
+              (
+                bin: p['bin'] as String,
+                quantity: (p['qty'] as num).toDouble(),
+                batch: p['batch'] as String?,
+                serial: p['serial'] as String?,
+              ),
+          ],
+      };
 }
 
 /// Pick lists (OPKL).
@@ -97,9 +154,11 @@ abstract interface class PickListRepository {
   /// Adds [picks] to what SAP holds at this moment, which another device may
   /// have changed since the list was opened here. Throws, before anything is
   /// saved, when a line would hold more than it requires.
-  /// [unanswered]: from the [UnansweredPickSave] of the save before, if any.
+  /// [onSend] is awaited right before the save is sent: from then on SAP may
+  /// hold it, whether it answers or not. What it is given goes into the next
+  /// save as [unanswered], unless SAP answered this one.
   Future<PostingResult> savePick(int absEntry, List<PickInput> picks,
-      {required String user, PickAttempts? unanswered});
+      {required String user, PickAttempts? unanswered, Future<void> Function(PickAttempts)? onSend});
 }
 
 /// Delivery (ODLN) created from picked pick lists.

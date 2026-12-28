@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mwm_app/core/scanner/barcode_parser.dart';
 import 'package:mwm_app/core/scanner/scan_notice.dart';
+import 'package:mwm_app/features/picking/application/pick_drafts.dart';
 import 'package:mwm_app/features/picking/application/picking_controller.dart';
 import 'package:mwm_app/shared/models/documents.dart';
 import 'package:mwm_app/shared/models/item.dart';
@@ -9,11 +10,16 @@ import 'package:mwm_app/shared/models/location.dart';
 import 'package:mwm_app/shared/models/scan_resolution.dart';
 import 'package:mwm_app/shared/models/stock.dart';
 import 'package:mwm_app/shared/models/transaction.dart';
+import 'package:mwm_app/shared/models/user.dart';
 import 'package:mwm_app/shared/repositories/document_repositories.dart';
 import 'package:mwm_app/shared/repositories/inventory_repository.dart';
 import 'package:mwm_app/shared/repositories/providers.dart';
+import 'package:mwm_app/shared/repositories/service_layer/service_layer_client.dart' show SapException;
+import 'package:mwm_app/shared/repositories/settings_repository.dart';
+import 'package:mwm_app/shared/state/session_controller.dart';
 import 'package:mwm_app/shared/state/settings_controller.dart';
 import 'package:mwm_app/shared/validation/validators.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 const _itemA = Item(code: 'A', description: 'Item A', group: '', uom: 'Kg', gtin: '', management: ItemManagement.batch);
 const _itemB = Item(code: 'B', description: 'Item B', group: '', uom: 'Kg', gtin: '');
@@ -25,7 +31,8 @@ const _items = {'A': _itemA, 'B': _itemB, 'C': _itemC, '02HXX000R2-0518': _itemR
 /// Bins are codes starting with "MGS" or "FGS" (OTHER… is a warehouse no
 /// line uses);
 /// anything else is the item of that code, "A/X1" being item A of batch X1
-/// and "A/X1/#25" the same on a 2D label of 2.5 kg (AI 3101, tenths).
+/// and "A/X1/#25" the same on a 2D label of 2.5 kg (AI 3101, tenths). "NVE…"
+/// is a pallet of 2 of A in batch X1 and 3 of B.
 class _Scans implements InventoryRepository {
   @override
   Future<ScanResolution> resolve(String raw, BarcodeParser parser) async {
@@ -35,6 +42,21 @@ class _Scans implements InventoryRepository {
         parsed: parsed,
         target: ScanTarget.bin,
         bin: BinLocation(code: raw, warehouseCode: raw.startsWith('OTHER') ? 'OTH' : raw.substring(0, 3), zone: ''),
+      );
+    }
+    if (raw.startsWith('NVE')) {
+      const lines = [
+        PalletLine(itemCode: 'A', quantity: 2, batch: 'X1'),
+        PalletLine(itemCode: 'B', quantity: 3),
+      ];
+      return ScanResolution(
+        parsed: parsed,
+        target: ScanTarget.pallet,
+        pallet: Pallet(sscc: raw, lines: lines),
+        contents: [
+          for (final l in lines)
+            ScanResolution.palletLine(parsed: parsed, item: _items[l.itemCode], palletLine: l),
+        ],
       );
     }
     final [code, ...batch] = raw.split('/');
@@ -62,6 +84,10 @@ class _Scans implements InventoryRepository {
   final stock = <String, double>{};
   int lookups = 0;
 
+  /// What reading stock fails with.
+  SapException? stockError;
+  void Function(String itemCode)? onLookup;
+
   /// Batches SAP holds per item; another batch is in no bin.
   final sapBatches = <String, Set<String>>{
     'A': {'X1', 'X2', 'X7'},
@@ -71,6 +97,8 @@ class _Scans implements InventoryRepository {
   @override
   Future<List<StockRecord>> itemStockAt(String itemCode, LocationRef location) async {
     lookups++;
+    onLookup?.call(itemCode);
+    if (stockError case final error?) throw error;
     final inBin = '$itemCode|${location.binCode}';
     return [
       for (final batch in sapBatches[itemCode] ?? const {null})
@@ -111,7 +139,7 @@ class _PickLists implements PickListRepository {
 
   @override
   Future<PostingResult> savePick(int absEntry, List<PickInput> picks,
-      {required String user, PickAttempts? unanswered}) async {
+      {required String user, PickAttempts? unanswered, Future<void> Function(PickAttempts)? onSend}) async {
     saved = picks;
     return PostingResult(object: SapObject.pickList, docNum: absEntry, postedAt: DateTime(2026), lineCount: 1, quantity: 1);
   }
@@ -125,14 +153,25 @@ void main() {
   late _PickLists repo;
   late _Scans inv;
 
-  setUp(() {
-    repo = _PickLists();
-    inv = _Scans();
+  late SharedPreferences prefs;
+
+  /// The app, started again on the same device when called a second time.
+  void start({Session? session}) {
     container = ProviderContainer(overrides: [
       inventoryRepositoryProvider.overrideWithValue(inv),
       pickListRepositoryProvider.overrideWithValue(repo),
       barcodeParserProvider.overrideWithValue(const BarcodeParser()),
+      sharedPreferencesProvider.overrideWithValue(prefs),
     ]);
+    if (session != null) container.read(sessionProvider.notifier).start(session);
+  }
+
+  setUp(() async {
+    repo = _PickLists();
+    inv = _Scans();
+    SharedPreferences.setMockInitialValues({});
+    prefs = await SharedPreferences.getInstance();
+    start();
   });
   tearDown(() => container.dispose());
 
@@ -1398,7 +1437,11 @@ void main() {
         (c) async => c.setPickQty(idOf('A'), 9),
         (c) async => c.select(1),
       ]) {
-        container.invalidate(pickingControllerProvider(3));
+        // Afresh, not resumed.
+        await prefs.clear();
+        container
+          ..invalidate(pickDraftsProvider)
+          ..invalidate(pickingControllerProvider(3));
         final c = await fullOnDefaultBin();
         await c.handleScan('B');
         c.awaitRowBin(idOf('A'));
@@ -1508,6 +1551,330 @@ void main() {
       expect(state().binFor, isNull);
       expect(await c.changeRowBin(saved, 'MGS0101B'), isNull);
       expect(state().pickedBins(0), {'MGS9099': 4});
+    });
+  });
+
+  group('pause and resume', () {
+    Map<int, PickDraft> drafts() => container.read(pickDraftsProvider);
+    List<(String, String, double, String?)> scans() =>
+        [for (final p in state().scans) (state().line(p.lineNum).itemCode, p.bin, p.quantity, p.batch)];
+
+    /// The app is closed and the list opened again.
+    Future<PickingController> restart() async {
+      container.dispose();
+      start();
+      return open();
+    }
+
+    /// Three scans: 2.5 of A, 1 of A from another bin, 4 of B.
+    Future<PickingController> pickThree() async {
+      final c = await open();
+      await c.handleScan('MGS0101B');
+      await c.handleScan('A/X1/#25');
+      await c.handleScan('MGS0202B');
+      await c.handleScan('A/X2');
+      await c.addEntered(1, 4);
+      return c;
+    }
+
+    const three = [('A', 'MGS0101B', 2.5, 'X1'), ('A', 'MGS0202B', 1.0, 'X2'), ('B', 'MGS0202B', 4.0, null)];
+
+    test('Back and opening the list again brings back every scan', () async {
+      final sub = container.listen(pickingControllerProvider(3), (_, _) {});
+      final c = await container.read(pickingControllerProvider(3).future).then(
+          (_) => container.read(pickingControllerProvider(3).notifier));
+      await c.handleScan('MGS0101B');
+      await c.handleScan('A/X1/#25');
+      sub.close();
+      await pumpEventQueue();
+      expect(container.exists(pickingControllerProvider(3)), isFalse);
+
+      await open();
+      expect(scans(), [('A', 'MGS0101B', 2.5, 'X1')]);
+    });
+
+    test('closing the app and opening the list again brings back every scan', () async {
+      await pickThree();
+      final c = await restart();
+      expect(scans(), three);
+      expect(state().notice!.code, NoticeCode.scansRestored);
+      expect(state().notice!.arg('count'), '3');
+      expect(state().picks.map((p) => p.id).toSet(), hasLength(state().picks.length));
+      expect(state().openOf(0), 6.5);
+
+      // They are changed, corrected, removed and saved as before.
+      final [a, b, d] = state().scans;
+      expect(a.step, 2.5);
+      expect(await c.setPickQty(a.id, 5), isNull);
+      expect(await c.changeRowBin(b.id, 'MGS0303B'), ScanTone.success);
+      c.removePick(d.id);
+      await c.save();
+      expect(repo.saved!.single.byBin, {'MGS0101B': 5, 'MGS0303B': 1});
+      expect(repo.saved!.single.batchesByBin, {
+        'MGS0101B': {'X1': 5},
+        'MGS0303B': {'X2': 1},
+      });
+    });
+
+    test('changes made after resuming are kept too', () async {
+      await pickThree();
+      var c = await restart();
+      await c.setPickQty(state().scans.first.id, 5);
+      c.removePick(state().scans.last.id);
+      c = await restart();
+      expect(scans(), [('A', 'MGS0101B', 5, 'X1'), ('A', 'MGS0202B', 1, 'X2')]);
+    });
+
+    test('a list only opened and left is not paused', () async {
+      final c = await open();
+      await c.handleScan('MGS0101B');
+      c.select(1);
+      expect(drafts(), isEmpty);
+      expect(prefs.getKeys(), isEmpty);
+    });
+
+    test('nothing is kept once it is saved, or removed', () async {
+      var c = await pickThree();
+      expect(drafts()[3]!.scans, hasLength(3));
+      await c.save();
+      expect(drafts(), isEmpty);
+      expect(prefs.getKeys(), isEmpty);
+
+      c = await restart();
+      expect(state().scans, isEmpty);
+      await c.handleScan('B');
+      expect(drafts()[3]!.scans, hasLength(1));
+      c.removePick(state().scans.single.id);
+      expect(prefs.getKeys(), isEmpty);
+
+      await c.handleScan('B');
+      c.resetAll();
+      expect(prefs.getKeys(), isEmpty);
+    });
+
+    test('a scan still waiting for its bin takes the bin scanned after resuming', () async {
+      var c = await open();
+      await c.handleScan('A/X1');
+      c = await restart();
+      expect(state().current, 0);
+      expect(state().scans.single.waiting, isTrue);
+      await c.handleScan('MGS0101B');
+      expect(scans(), [('A', 'MGS0101B', 1, 'X1')]);
+      expect(state().sourceBin, isNull);
+    });
+
+    test('also when it waits in another bin than the default one', () async {
+      var c = await open();
+      await c.handleScan('MGS0101B');
+      await c.handleScan('A/X1');
+      await c.handleScan('MGS0101B');
+      await c.handleScan('A/X1');
+      expect(state().scans.last.waiting, isTrue);
+      c = await restart();
+      await c.handleScan('MGS9099');
+      expect(scans(), [('A', 'MGS0101B', 1, 'X1'), ('A', 'MGS9099', 1, 'X1')]);
+    });
+
+    test('a quantity typed before any bin is still only missing its bin', () async {
+      var c = await open();
+      expect(await c.addEntered(2, 4), isNull);
+      expect(scans(), [('C', '', 4, null)]);
+      inv.stock['C|'] = 0;
+      c = await restart();
+      expect(c.problemsOf(state().scans.single), isEmpty);
+      expect(c.validate().where((i) => i.isError).single.code, IssueCode.missingBin);
+      expect(await c.changeRowBin(state().scans.single.id, 'MGS0101B'), ScanTone.success);
+      expect(c.validate().hasErrors, isFalse);
+    });
+
+    test('a pallet taken in before the break is not taken in again', () async {
+      var c = await open();
+      await c.handleScan('MGS0101B');
+      expect(await c.handleScan('NVE1'), ScanTone.success);
+      c = await restart();
+      expect(scans(), [('A', 'MGS0101B', 2, 'X1'), ('B', 'MGS0101B', 3, null)]);
+      expect(await c.handleScan('NVE1'), ScanTone.warning);
+      expect(state().notice!.code, NoticeCode.duplicateBarcode);
+      expect(state().scans, hasLength(2));
+    });
+
+    test('a pallet refused half way leaves nothing behind', () async {
+      final c = await open();
+      await c.handleScan('MGS0101B');
+      inv.stock['B|MGS0101B'] = 1;
+      // Nor does an app closed half way: the pallet is scanned again then.
+      final halfWay = <int>[];
+      inv.onLookup = (item) {
+        if (item == 'B') halfWay.addAll([state().scans.length, prefs.getKeys().length]);
+      };
+      expect(await c.handleScan('NVE1'), ScanTone.error);
+      expect(halfWay, [1, 0]);
+      expect(prefs.getKeys(), isEmpty);
+    });
+
+    test('more than the line needs by now is marked, and blocks saving until lowered', () async {
+      await pickThree();
+      repo.lines = [
+        const PickLine(
+          lineNum: 0,
+          itemCode: 'A',
+          binCode: 'MGS9099',
+          defaultBin: 'MGS9099',
+          requiredQty: 10,
+          pickedQty: 8,
+          pickedByBin: {'MGS9099': 8},
+          batchesByBin: {
+            'MGS9099': {'X1': 8},
+          },
+        ),
+        ...repo.lines.skip(1),
+      ];
+      final c = await restart();
+      expect(scans(), three);
+      expect([for (final p in state().scans) c.problemsOf(p)], [
+        [PickProblem.overLine],
+        [PickProblem.overLine],
+        isEmpty,
+      ]);
+      expect(state().overOf(0), 1.5);
+      expect(state().notice!.code, NoticeCode.scansMisfit);
+      expect(state().notice!.arg('misfits'), '2');
+      expect(c.validate().where((i) => i.isError).single.code, IssueCode.exceedsOpen);
+
+      await c.setPickQty(state().scans.first.id, 1);
+      expect(state().scans.expand(c.problemsOf), isEmpty);
+      expect(c.validate().hasErrors, isFalse);
+    });
+
+    test('stock moved meanwhile is marked, and blocks saving until the bin is corrected', () async {
+      await pickThree();
+      inv.stock.addAll({'A|MGS0101B|X1': 2, 'B|MGS0202B': 0});
+      final c = await restart();
+      expect(scans(), three);
+      expect([for (final p in state().scans) c.problemsOf(p)], [
+        [PickProblem.binShort],
+        isEmpty,
+        [PickProblem.notInBin],
+      ]);
+      expect([
+        for (final i in c.validate())
+          if (i.isError) (i.code, i.args['item'], i.args['available']),
+      ], [
+        (IssueCode.insufficientStock, 'A · X1', '2'),
+        (IssueCode.insufficientStock, 'B', '0'),
+      ]);
+
+      expect(await c.changeRowBin(state().scans.first.id, 'MGS0303B'), ScanTone.success);
+      expect(await c.changeRowBin(state().scans.last.id, 'MGS0303B'), ScanTone.success);
+      expect(c.validate().hasErrors, isFalse);
+    });
+
+    test('scans of a line SAP removed or changed are shown before they are dropped', () async {
+      await pickThree();
+      repo.lines = const [
+        PickLine(lineNum: 0, itemCode: 'C', binCode: 'MGS9099', defaultBin: 'MGS9099', requiredQty: 10),
+        PickLine(lineNum: 1, itemCode: 'B', binCode: 'MGS9098', defaultBin: 'MGS9098', requiredQty: 10),
+      ];
+      await restart();
+      expect([for (final g in state().gone) (g.itemCode, g.pick.quantity)], [('A', 2.5), ('A', 1.0)]);
+      expect(scans(), [('B', 'MGS0202B', 4, null)]);
+      // Not seen yet: they are shown again.
+      final c = await restart();
+      expect(state().gone, hasLength(2));
+      c.dropGone();
+      expect(state().gone, isEmpty);
+      expect(drafts()[3]!.scans, hasLength(1));
+    });
+
+    test('a serial SAP holds by now is not picked again', () async {
+      Pick serial(int id, String serial) => Pick(id: id, lineNum: 0, bin: 'MGS1', quantity: 1, serial: serial);
+      await container.read(pickDraftsProvider.notifier).put(
+            container.read(pickDraftOwnerProvider),
+            PickDraft(
+              absEntry: 3,
+              customer: 'Customer',
+              changedAt: DateTime(2026, 12, 27, 12, 31),
+              scans: [serial(1, 'S1'), serial(2, 'S2')],
+              items: const {0: 'C'},
+            ),
+          );
+      repo.lines = const [
+        PickLine(
+          lineNum: 0,
+          itemCode: 'C',
+          binCode: 'MGS1',
+          defaultBin: 'MGS1',
+          requiredQty: 5,
+          pickedQty: 1,
+          serials: ['S1'],
+          pickedByBin: {'MGS1': 1},
+          serialsByBin: {
+            'MGS1': ['S1'],
+          },
+        ),
+      ];
+      final c = await restart();
+      expect(state().scans.single.serial, 'S2');
+      expect(state().pickedOf(0), 2);
+      expect(state().notice!.code, NoticeCode.scansMisfit);
+      // The fake stock holds no serials, so S2 is not in its bin.
+      expect(c.problemsOf(state().scans.single), [PickProblem.notInBin]);
+      expect(c.validate().where((i) => i.isError).single.args, {'item': 'C · S2', 'available': '0'});
+    });
+
+    test('scans belong to the user and company they were made in', () async {
+      Session as(String user, [String db = 'DB1']) => Session(
+            user: UserProfile(
+                userCode: user, displayName: user, role: '', defaultWarehouse: '', shiftName: '', shiftStart: 0, shiftEnd: 0),
+            company: Company(dbName: db, name: db, country: ''),
+            startedAt: DateTime(2026),
+          );
+      Future<int> rowsFor(Session s) async {
+        container.dispose();
+        start(session: s);
+        await open();
+        return state().scans.length;
+      }
+
+      container.dispose();
+      start(session: as('anna'));
+      await pickThree();
+      expect(await rowsFor(as('ben')), 0);
+      expect(await rowsFor(as('anna', 'DB2')), 0);
+      expect(await rowsFor(as('ANNA')), 3);
+
+      // Signing in as somebody else in the running app.
+      expect(drafts(), hasLength(1));
+      container.read(sessionProvider.notifier).start(as('ben'));
+      expect(drafts(), isEmpty);
+    });
+
+    test('a user SAP does not let read stock still gets the scans back', () async {
+      await pickThree();
+      inv.stockError = const SapException('No permission', code: -3000, status: 403);
+      final c = await restart();
+      expect(scans(), three);
+      expect(state().scans.expand(c.problemsOf), isEmpty);
+    });
+
+    test('without an answer from SAP the list does not open, and the scans stay', () async {
+      await pickThree();
+      inv.stockError = const SapException('No answer', failure: 'timeout@wait');
+      container.dispose();
+      start();
+      container.listen(pickingControllerProvider(3), (_, _) {});
+      await pumpEventQueue();
+      expect(container.read(pickingControllerProvider(3)).error, isA<SapException>());
+      inv.stockError = null;
+      await restart();
+      expect(scans(), three);
+    });
+
+    test('a draft that can not be read is left alone', () async {
+      await prefs.setString('mwm.pick_draft.v1|||3', '{"list":3}');
+      await restart();
+      expect(state().scans, isEmpty);
+      expect(state().notice!.code, NoticeCode.ready);
     });
   });
 }

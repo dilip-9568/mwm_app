@@ -3549,6 +3549,144 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Data loaded from cache'**
   String get cacheDataLoaded;
+
+  /// No description provided for @noticeScansRestored.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 scan} other{{count} scans}} from {time} restored'**
+  String noticeScansRestored(int count, String time);
+
+  /// No description provided for @noticeScansMisfit.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 scan} other{{count} scans}} restored. {misfits, plural, =1{1 no longer fits SAP: check the marked row.} other{{misfits} no longer fit SAP: check the marked rows.}}'**
+  String noticeScansMisfit(int count, int misfits);
+
+  /// No description provided for @noticeScansPartInSap.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 scan} other{{count} scans}} restored. {saved, plural, =1{1 was already saved in SAP.} other{{saved} were already saved in SAP.}}'**
+  String noticeScansPartInSap(int count, int saved);
+
+  /// No description provided for @noticeScansInSap.
+  ///
+  /// In en, this message translates to:
+  /// **'{saved, plural, =1{The paused scan is} other{All {saved} paused scans are}} already saved in SAP'**
+  String noticeScansInSap(int saved);
+
+  /// No description provided for @statusPaused.
+  ///
+  /// In en, this message translates to:
+  /// **'Paused'**
+  String get statusPaused;
+
+  /// No description provided for @pausedScans.
+  ///
+  /// In en, this message translates to:
+  /// **'Paused · {count}'**
+  String pausedScans(int count);
+
+  /// No description provided for @pausedToast.
+  ///
+  /// In en, this message translates to:
+  /// **'Paused: {count, plural, =1{1 scan is} other{{count} scans are}} kept on this device'**
+  String pausedToast(int count);
+
+  /// No description provided for @statusNotOpenInSap.
+  ///
+  /// In en, this message translates to:
+  /// **'Not open in SAP'**
+  String get statusNotOpenInSap;
+
+  /// No description provided for @pickOverLine.
+  ///
+  /// In en, this message translates to:
+  /// **'{qty} too much'**
+  String pickOverLine(String qty);
+
+  /// No description provided for @pickBinShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Not enough in bin'**
+  String get pickBinShort;
+
+  /// No description provided for @pickNotInBin.
+  ///
+  /// In en, this message translates to:
+  /// **'Not in this bin'**
+  String get pickNotInBin;
+
+  /// No description provided for @scansGoneTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Lines no longer on this pick list'**
+  String get scansGoneTitle;
+
+  /// No description provided for @scansGoneMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'SAP removed or changed the lines of these scans. They can\'t be saved and are removed here.'**
+  String get scansGoneMessage;
+
+  /// No description provided for @scansUnsureTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Are these scans in SAP?'**
+  String get scansUnsureTitle;
+
+  /// No description provided for @scansUnsureMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'SAP did not answer when they were saved, and somebody changed the same lines since. Check the pick list in SAP.'**
+  String get scansUnsureMessage;
+
+  /// No description provided for @scansNotInSap.
+  ///
+  /// In en, this message translates to:
+  /// **'Not in SAP: keep them'**
+  String get scansNotInSap;
+
+  /// No description provided for @scansAreInSap.
+  ///
+  /// In en, this message translates to:
+  /// **'In SAP: remove them here'**
+  String get scansAreInSap;
+
+  /// No description provided for @inSapNow.
+  ///
+  /// In en, this message translates to:
+  /// **'SAP now: {qty} of {total}'**
+  String inSapNow(String qty, String total);
+
+  /// No description provided for @pausedClosedMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'This pick list is not open in SAP any more: it was completed, closed or removed. These scans are only on this device.'**
+  String get pausedClosedMessage;
+
+  /// No description provided for @openPickList.
+  ///
+  /// In en, this message translates to:
+  /// **'Open pick list'**
+  String get openPickList;
+
+  /// No description provided for @deleteScans.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete scans'**
+  String get deleteScans;
+
+  /// No description provided for @noPausedLists.
+  ///
+  /// In en, this message translates to:
+  /// **'No paused pick lists'**
+  String get noPausedLists;
+
+  /// No description provided for @noPausedListsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Scans you leave a pick list with are kept on this device and shown here until they are saved in SAP.'**
+  String get noPausedListsHint;
 }
 
 class _AppLocalizationsDelegate

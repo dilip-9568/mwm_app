@@ -2080,4 +2080,99 @@ class AppLocalizationsHu extends AppLocalizations {
 
   @override
   String get cacheDataLoaded => 'Adatok betöltve a gyorsítótárból';
+
+  @override
+  String noticeScansRestored(int count, String time) {
+    return '$count beolvasás visszaállítva ($time)';
+  }
+
+  @override
+  String noticeScansMisfit(int count, int misfits) {
+    return '$count beolvasás visszaállítva. $misfits már nem egyezik az SAP-val: ellenőrizze a megjelölt sorokat.';
+  }
+
+  @override
+  String noticeScansPartInSap(int count, int saved) {
+    return '$count beolvasás visszaállítva. $saved már mentve volt az SAP-ban.';
+  }
+
+  @override
+  String noticeScansInSap(int saved) {
+    String _temp0 = intl.Intl.pluralLogic(
+      saved,
+      locale: localeName,
+      other: 'Mind a(z) $saved szüneteltetett beolvasás',
+      one: 'A szüneteltetett beolvasás',
+    );
+    return '$_temp0 már mentve van az SAP-ban';
+  }
+
+  @override
+  String get statusPaused => 'Szünetel';
+
+  @override
+  String pausedScans(int count) {
+    return 'Szünetel · $count';
+  }
+
+  @override
+  String pausedToast(int count) {
+    return 'Szünetel: $count beolvasás ezen az eszközön marad';
+  }
+
+  @override
+  String get statusNotOpenInSap => 'Nincs nyitva az SAP-ban';
+
+  @override
+  String pickOverLine(String qty) {
+    return '$qty többlet';
+  }
+
+  @override
+  String get pickBinShort => 'Kevés a tárhelyen';
+
+  @override
+  String get pickNotInBin => 'Nincs a tárhelyen';
+
+  @override
+  String get scansGoneTitle => 'Sorok, amelyek már nincsenek a listán';
+
+  @override
+  String get scansGoneMessage =>
+      'Az SAP eltávolította vagy módosította e beolvasások sorait. Nem menthetők, ezért innen törlődnek.';
+
+  @override
+  String get scansUnsureTitle => 'Benne vannak ezek a beolvasások az SAP-ban?';
+
+  @override
+  String get scansUnsureMessage =>
+      'Az SAP nem válaszolt a mentéskor, és ugyanezeket a sorokat azóta módosították. Ellenőrizze a szedési listát az SAP-ban.';
+
+  @override
+  String get scansNotInSap => 'Nincsenek: megtartás';
+
+  @override
+  String get scansAreInSap => 'Benne vannak: törlés innen';
+
+  @override
+  String inSapNow(String qty, String total) {
+    return 'Most az SAP-ban: $qty / $total';
+  }
+
+  @override
+  String get pausedClosedMessage =>
+      'Ez a szedési lista már nincs nyitva az SAP-ban: befejezték, lezárták vagy törölték. Ezek a beolvasások csak ezen az eszközön vannak.';
+
+  @override
+  String get openPickList => 'Lista megnyitása';
+
+  @override
+  String get deleteScans => 'Beolvasások törlése';
+
+  @override
+  String get noPausedLists => 'Nincs szüneteltetett szedési lista';
+
+  @override
+  String get noPausedListsHint =>
+      'Ha elhagy egy szedési listát, a beolvasások ezen az eszközön maradnak, és itt láthatók, amíg nincsenek mentve az SAP-ban.';
 }

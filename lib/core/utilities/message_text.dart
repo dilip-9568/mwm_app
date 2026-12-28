@@ -58,6 +58,10 @@ String noticeText(AppLocalizations l, ScanNotice n) {
     NoticeCode.rowsTargetSet => l.noticeRowsTargetSet(a('location'), a('count')),
     NoticeCode.labelFilled => l.noticeLabelFilled(a('item')),
     NoticeCode.scanItemLabel => l.noticeScanItemLabel,
+    NoticeCode.scansRestored => l.noticeScansRestored(int.tryParse(a('count')) ?? 0, a('time')),
+    NoticeCode.scansMisfit => l.noticeScansMisfit(int.tryParse(a('count')) ?? 0, int.tryParse(a('misfits')) ?? 0),
+    NoticeCode.scansPartInSap => l.noticeScansPartInSap(int.tryParse(a('count')) ?? 0, int.tryParse(a('saved')) ?? 0),
+    NoticeCode.scansInSap => l.noticeScansInSap(int.tryParse(a('saved')) ?? 0),
   };
 }
 

@@ -11,6 +11,7 @@ import '../../../core/utilities/context_ext.dart';
 import '../../../core/utilities/formatters.dart';
 import '../../../core/utilities/labels.dart';
 import '../../../core/widgets/document_card.dart';
+import '../../../core/widgets/feedback.dart';
 import '../../../core/widgets/item_line_tile.dart';
 import '../../../core/widgets/location.dart';
 import '../../../core/widgets/posting.dart';
@@ -27,7 +28,9 @@ import '../../../shared/models/item.dart';
 import '../../../shared/models/location.dart';
 import '../../../shared/state/data_providers.dart';
 import '../../../shared/state/session_controller.dart';
+import '../application/pick_drafts.dart';
 import '../application/picking_controller.dart';
+import 'scans_dialog.dart';
 
 /// Guided picking for one pick list: go to bin → scan bin → scan item.
 class PickingPage extends ConsumerStatefulWidget {
@@ -169,6 +172,50 @@ class _PickingPageState extends ConsumerState<PickingPage> {
     );
   }
 
+  /// What only the picker can settle about the scans of a paused list. No
+  /// scan is taken before it is answered.
+  bool _asking = false;
+  Future<void> _askAboutScans(PickingState s) async {
+    if (_asking) return;
+    _asking = true;
+    final l = context.l10n;
+    if (s.gone.isNotEmpty) {
+      await showScansDialog(
+        context,
+        title: l.scansGoneTitle,
+        message: l.scansGoneMessage,
+        scans: s.gone,
+        confirmLabel: l.ok,
+        mustAnswer: true,
+      );
+      if (!mounted) return;
+      _ctrl.dropGone();
+    }
+    if (s.unsure.isNotEmpty) {
+      final keep = await showScansDialog(
+        context,
+        title: l.scansUnsureTitle,
+        message: l.scansUnsureMessage,
+        details: [
+          for (final line in s.pickList.lines)
+            if (s.unsure.contains(line.lineNum))
+              '${line.itemCode}\n${l.inSapNow(Fmt.qty(line.pickedQty), Fmt.qty(line.requiredQty))}',
+        ],
+        scans: [
+          for (final p in s.scans)
+            if (s.unsure.contains(p.lineNum)) (itemCode: s.line(p.lineNum).itemCode, pick: p),
+        ],
+        confirmLabel: l.scansNotInSap,
+        otherLabel: l.scansAreInSap,
+        mustAnswer: true,
+      );
+      if (!mounted) return;
+      if (keep != null) _ctrl.settleUnsure(inSap: !keep);
+    }
+    _asking = false;
+    _scanKey.currentState?.focus();
+  }
+
   Future<void> _removeAll() async {
     if (await confirmRemoveAll(context)) _ctrl.resetAll();
     _scanKey.currentState?.focus();
@@ -235,6 +282,7 @@ class _PickingPageState extends ConsumerState<PickingPage> {
 
     ref.listen(pickingControllerProvider(widget.absEntry), (prev, next) {
       final a = prev?.value, b = next.value;
+      if (b != null && (b.gone.isNotEmpty || b.unsure.isNotEmpty)) unawaited(_askAboutScans(b));
       // Only picks on the same list: a reload (after saving) animates nothing.
       if (a == null || b == null || !identical(a.pickList, b.pickList)) return;
       if (b.picks.length > a.picks.length) scrollToLastRow(_scroll);
@@ -266,173 +314,183 @@ class _PickingPageState extends ConsumerState<PickingPage> {
       FnKey(LogicalKeyboardKey.tab, 'Tab', l.fnSkip, Icons.skip_next_rounded, current == null ? null : _ctrl.skip),
     ];
 
-    return FunctionKeyScope(
-      keys: keys,
-      allowDelete: () => _scanKey.currentState?.isFieldEmpty ?? true,
-      child: WorkflowScaffold(
-        title: l.modulePicking,
-        object: SapObject.pickList,
-        subtitle: s == null ? null : '${Fmt.doc(SapObject.pickList, s.pickList.absEntry)} · ${l.salesOrderRef(s.pickList.salesOrderNum)}',
-        actions: const [ScanIndicator()],
-        header: s == null
-            ? null
-            : LocationHeader(
-                from: s.sourceBin != null
-                    ? LocationRef(s.sourceWarehouse ?? s.pickList.warehouseCode, s.sourceBin)
-                    : current == null
-                        ? null
-                        : LocationRef(s.warehouseOf(current.lineNum), s.chosenBin(current.lineNum)),
-                usesFrom: true,
-                locked: s.locked || s.sourceBin != null,
-                onPickFrom: current == null ? null : () => _changeBin(s, current),
-                onToggleLock: _ctrl.toggleBinLock,
-              ),
-        body: AsyncValueView(
-          value: async,
-          onRetry: () => ref.invalidate(pickingControllerProvider(widget.absEntry)),
-          data: (s) {
-            final shown = s.pickList.lines.where((l) => !s.isDone(l) || _leaving.contains(l.lineNum)).toList();
-            final scans = s.scans;
-            return Column(
-              children: [
-                // Fixed, so its message stays in sight while the rows scroll.
-                ScanPanel(
-                  key: _scanKey,
-                  onScan: _ctrl.handleScan,
-                  notice: s.notice,
-                  hint: row != null
-                      ? l.lineScanBin
-                      : s.sourceBin != null || (current != null && s.binConfirmed)
-                          ? l.scanItemHint
-                          : null,
+    return PopScope(
+      onPopInvokedWithResult: (popped, _) {
+        final paused = ref.read(pickDraftsProvider)[widget.absEntry];
+        if (popped && paused != null) {
+          showToast(context, l.pausedToast(paused.scans.length), icon: Icons.pause_circle_rounded);
+        }
+      },
+      child: FunctionKeyScope(
+        keys: keys,
+        allowDelete: () => _scanKey.currentState?.isFieldEmpty ?? true,
+        child: WorkflowScaffold(
+          title: l.modulePicking,
+          object: SapObject.pickList,
+          subtitle: s == null ? null : '${Fmt.doc(SapObject.pickList, s.pickList.absEntry)} · ${l.salesOrderRef(s.pickList.salesOrderNum)}',
+          actions: const [ScanIndicator()],
+          header: s == null
+              ? null
+              : LocationHeader(
+                  from: s.sourceBin != null
+                      ? LocationRef(s.sourceWarehouse ?? s.pickList.warehouseCode, s.sourceBin)
+                      : current == null
+                          ? null
+                          : LocationRef(s.warehouseOf(current.lineNum), s.chosenBin(current.lineNum)),
+                  usesFrom: true,
+                  locked: s.locked || s.sourceBin != null,
+                  onPickFrom: current == null ? null : () => _changeBin(s, current),
+                  onToggleLock: _ctrl.toggleBinLock,
                 ),
-                Expanded(
-                  child: CustomScrollView(
-                    controller: _scroll,
-                    slivers: [
-                      SliverToBoxAdapter(
-                        child: DocumentHeader(
-                          object: SapObject.salesOrder,
-                          docNum: s.pickList.salesOrderNum,
-                          title: s.pickList.customer.name,
-                          subtitle: s.pickList.shipTo,
-                          progress: s.progress,
-                          badges: [StatusBadge(label: s.pickList.priority.label(l), tone: s.pickList.priority.tone)],
-                          meta: [
-                            (Icons.checklist_rounded, l.linesDone(s.doneLines, s.pickList.lines.length)),
-                            (Icons.warehouse_outlined, s.pickList.warehouseLabel),
-                          ],
+          body: AsyncValueView(
+            value: async,
+            onRetry: () => ref.invalidate(pickingControllerProvider(widget.absEntry)),
+            data: (s) {
+              final shown = s.pickList.lines.where((l) => !s.isDone(l) || _leaving.contains(l.lineNum)).toList();
+              final scans = s.scans;
+              return Column(
+                children: [
+                  // Fixed, so its message stays in sight while the rows scroll.
+                  ScanPanel(
+                    key: _scanKey,
+                    onScan: _ctrl.handleScan,
+                    notice: s.notice,
+                    hint: row != null
+                        ? l.lineScanBin
+                        : s.sourceBin != null || (current != null && s.binConfirmed)
+                            ? l.scanItemHint
+                            : null,
+                  ),
+                  Expanded(
+                    child: CustomScrollView(
+                      controller: _scroll,
+                      slivers: [
+                        SliverToBoxAdapter(
+                          child: DocumentHeader(
+                            object: SapObject.salesOrder,
+                            docNum: s.pickList.salesOrderNum,
+                            title: s.pickList.customer.name,
+                            subtitle: s.pickList.shipTo,
+                            progress: s.progress,
+                            badges: [StatusBadge(label: s.pickList.priority.label(l), tone: s.pickList.priority.tone)],
+                            meta: [
+                              (Icons.checklist_rounded, l.linesDone(s.doneLines, s.pickList.lines.length)),
+                              (Icons.warehouse_outlined, s.pickList.warehouseLabel),
+                            ],
+                          ),
                         ),
-                      ),
-                      if (s.pickList.lines.isNotEmpty && s.doneLines == s.pickList.lines.length)
-                        const SliverToBoxAdapter(child: _AllPickedCard()),
-                      SliverToBoxAdapter(child: SectionHeader(title: l.pickLines, count: s.shownLines.length)),
-                      SliverPadding(
-                        padding: const EdgeInsets.fromLTRB(AppSpace.md, 0, AppSpace.md, AppSpace.lg),
-                        sliver: SliverList.builder(
-                          itemCount: shown.length,
-                          itemBuilder: (_, i) {
-                            final line = shown[i];
-                            final started = s.scannedOn(line.lineNum);
-                            final done = s.isDone(line);
-                            final p = context.palette;
-                            final stock = done ? null : _ctrl.stockOfLine(line.lineNum);
-                            final tile = Padding(
-                              key: ValueKey(line.lineNum),
-                              padding: const EdgeInsets.only(bottom: AppSpace.xs),
-                              child: ItemLineTile(
-                                code: line.itemCode,
-                                description: s.items[line.itemCode]?.description ?? '',
-                                selected: s.current == line.lineNum,
-                                statusColor: done ? p.success : (started ? p.warning : p.borderStrong),
-                                leading: Icon(
-                                  done ? Icons.check_circle_rounded : (started ? Icons.timelapse_rounded : Icons.radio_button_unchecked_rounded),
-                                  color: done ? p.success : (started ? p.warning : p.textTertiary),
-                                  size: 22,
-                                ),
-                                onTap: () {
-                                  _ctrl.select(line.lineNum);
-                                  _enterQty(s, line);
-                                },
-                                onLongPress: () => _enterQty(s, line),
-                                chips: [
-                                  if (stock != null)
-                                    AvailableChip(stock.onHand, tone: stock.enough ? Tone.neutral : Tone.warning),
-                                ],
-                                // ⊖ the warehouse, until a bin is scanned or
-                                // chosen for the line (old app).
-                                footer: LineLocations(
-                                    usesFrom: true,
-                                    from: s.chosenBin(line.lineNum) ?? s.warehouseOf(line.lineNum),
-                                    missing: l.lineScanBin),
-                                // As in the old app, only what is left to
-                                // pick, counted down by each scan.
-                                trailing: QtyText(
-                                  key: ValueKey('left-${line.lineNum}'),
-                                  quantity: Fmt.qty(s.openOf(line.lineNum)),
-                                  uom: s.items[line.itemCode]?.uom ?? '',
-                                  color: done ? p.success : null,
-                                ),
-                              ),
-                            );
-                            if (!done) return tile;
-                            return _LeavingLine(
-                              key: ValueKey('leaving-${line.lineNum}'),
-                              onGone: () {
-                                if (mounted) setState(() => _leaving.remove(line.lineNum));
-                              },
-                              child: tile,
-                            );
-                          },
-                        ),
-                      ),
-                      // Every scan is its own row (old app), the latest last.
-                      // What SAP already holds only counts on its pick line.
-                      if (scans.isNotEmpty) ...[
-                        SliverToBoxAdapter(child: SectionHeader(title: l.scannedRows, count: scans.length)),
+                        if (s.pickList.lines.isNotEmpty && s.doneLines == s.pickList.lines.length)
+                          const SliverToBoxAdapter(child: _AllPickedCard()),
+                        SliverToBoxAdapter(child: SectionHeader(title: l.pickLines, count: s.shownLines.length)),
                         SliverPadding(
                           padding: const EdgeInsets.fromLTRB(AppSpace.md, 0, AppSpace.md, AppSpace.lg),
                           sliver: SliverList.builder(
-                            itemCount: scans.length,
+                            itemCount: shown.length,
                             itemBuilder: (_, i) {
-                              final pick = scans[i];
-                              return _PickTile(
-                                key: ValueKey('pick-${pick.id}'),
-                                pick: pick,
-                                item: s.items[s.line(pick.lineNum).itemCode],
-                                code: s.line(pick.lineNum).itemCode,
-                                selected: s.selectedPick == pick.id,
-                                max: _ctrl.maxOf(pick),
-                                available: _ctrl.stockOfPick(pick),
-                                onTap: () => _editPick(s, pick),
-                                onChangeBin: () => _changeRowBin(s, pick),
-                                onQty: (q) => _check(() => _ctrl.setPickQty(pick.id, q)),
-                                onRemove: () => _ctrl.removePick(pick.id),
+                              final line = shown[i];
+                              final started = s.scannedOn(line.lineNum);
+                              final done = s.isDone(line);
+                              final p = context.palette;
+                              final stock = done ? null : _ctrl.stockOfLine(line.lineNum);
+                              final tile = Padding(
+                                key: ValueKey(line.lineNum),
+                                padding: const EdgeInsets.only(bottom: AppSpace.xs),
+                                child: ItemLineTile(
+                                  code: line.itemCode,
+                                  description: s.items[line.itemCode]?.description ?? '',
+                                  selected: s.current == line.lineNum,
+                                  statusColor: done ? p.success : (started ? p.warning : p.borderStrong),
+                                  leading: Icon(
+                                    done ? Icons.check_circle_rounded : (started ? Icons.timelapse_rounded : Icons.radio_button_unchecked_rounded),
+                                    color: done ? p.success : (started ? p.warning : p.textTertiary),
+                                    size: 22,
+                                  ),
+                                  onTap: () {
+                                    _ctrl.select(line.lineNum);
+                                    _enterQty(s, line);
+                                  },
+                                  onLongPress: () => _enterQty(s, line),
+                                  chips: [
+                                    if (stock != null)
+                                      AvailableChip(stock.onHand, tone: stock.enough ? Tone.neutral : Tone.warning),
+                                  ],
+                                  // ⊖ the warehouse, until a bin is scanned or
+                                  // chosen for the line (old app).
+                                  footer: LineLocations(
+                                      usesFrom: true,
+                                      from: s.chosenBin(line.lineNum) ?? s.warehouseOf(line.lineNum),
+                                      missing: l.lineScanBin),
+                                  // As in the old app, only what is left to
+                                  // pick, counted down by each scan.
+                                  trailing: QtyText(
+                                    key: ValueKey('left-${line.lineNum}'),
+                                    quantity: Fmt.qty(s.openOf(line.lineNum)),
+                                    uom: s.items[line.itemCode]?.uom ?? '',
+                                    color: done ? p.success : null,
+                                  ),
+                                ),
+                              );
+                              if (!done) return tile;
+                              return _LeavingLine(
+                                key: ValueKey('leaving-${line.lineNum}'),
+                                onGone: () {
+                                  if (mounted) setState(() => _leaving.remove(line.lineNum));
+                                },
+                                child: tile,
                               );
                             },
                           ),
                         ),
+                        // Every scan is its own row (old app), the latest last.
+                        // What SAP already holds only counts on its pick line.
+                        if (scans.isNotEmpty) ...[
+                          SliverToBoxAdapter(child: SectionHeader(title: l.scannedRows, count: scans.length)),
+                          SliverPadding(
+                            padding: const EdgeInsets.fromLTRB(AppSpace.md, 0, AppSpace.md, AppSpace.lg),
+                            sliver: SliverList.builder(
+                              itemCount: scans.length,
+                              itemBuilder: (_, i) {
+                                final pick = scans[i];
+                                return _PickTile(
+                                  key: ValueKey('pick-${pick.id}'),
+                                  pick: pick,
+                                  item: s.items[s.line(pick.lineNum).itemCode],
+                                  code: s.line(pick.lineNum).itemCode,
+                                  selected: s.selectedPick == pick.id,
+                                  max: _ctrl.maxOf(pick),
+                                  available: _ctrl.stockOfPick(pick),
+                                  problems: _ctrl.problemsOf(pick),
+                                  over: s.overOf(pick.lineNum),
+                                  onTap: () => _editPick(s, pick),
+                                  onChangeBin: () => _changeRowBin(s, pick),
+                                  onQty: (q) => _check(() => _ctrl.setPickQty(pick.id, q)),
+                                  onRemove: () => _ctrl.removePick(pick.id),
+                                );
+                              },
+                            ),
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
+                ],
+              );
+            },
+          ),
+          bottomBar: s == null
+              ? null
+              : ScanActionBar(
+                  keys: keys,
+                  summary: l.linesDone(s.doneLines, s.pickList.lines.length),
+                  detail: l.totalUnits(Fmt.qty(s.scannedTotal)),
+                  saveTooltip: l.savePick,
+                  onSave: s.changed ? () => _save(s) : null,
+                  onRemoveAll: s.changed ? _removeAll : null,
+                  onRemoveSelected: s.pick(s.selectedPick) != null || s.scannedOn(current?.lineNum)
+                      ? () => _removeSelected(s)
+                      : null,
                 ),
-              ],
-            );
-          },
         ),
-        bottomBar: s == null
-            ? null
-            : ScanActionBar(
-                keys: keys,
-                summary: l.linesDone(s.doneLines, s.pickList.lines.length),
-                detail: l.totalUnits(Fmt.qty(s.scannedTotal)),
-                saveTooltip: l.savePick,
-                onSave: s.changed ? () => _save(s) : null,
-                onRemoveAll: s.changed ? _removeAll : null,
-                onRemoveSelected: s.pick(s.selectedPick) != null || s.scannedOn(current?.lineNum)
-                    ? () => _removeSelected(s)
-                    : null,
-              ),
       ),
     );
   }
@@ -448,6 +506,8 @@ class _PickTile extends StatelessWidget {
     required this.selected,
     required this.max,
     required this.available,
+    required this.problems,
+    required this.over,
     required this.onTap,
     required this.onChangeBin,
     required this.onQty,
@@ -462,6 +522,10 @@ class _PickTile extends StatelessWidget {
 
   /// What the row's bin holds of its batch; null while it has no bin.
   final double? available;
+
+  /// Why it can't be saved as it is, and how much too much its line holds.
+  final List<PickProblem> problems;
+  final double over;
   final VoidCallback onTap;
   final VoidCallback onChangeBin;
   final ValueChanged<double> onQty;
@@ -470,6 +534,8 @@ class _PickTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final l = context.l10n;
+    final wrongBin = problems.any((v) => v != PickProblem.overLine);
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpace.xs),
       child: SwipeToRemove(
@@ -479,7 +545,7 @@ class _PickTile extends StatelessWidget {
           code: code,
           description: item?.description ?? '',
           selected: selected,
-          statusColor: pick.bin.isEmpty ? p.warning : p.success,
+          statusColor: problems.isNotEmpty ? p.danger : (pick.bin.isEmpty ? p.warning : p.success),
           onTap: onTap,
           onLongPress: onTap,
           footer: LineLocations(
@@ -501,7 +567,17 @@ class _PickTile extends StatelessWidget {
           chips: [
             if (pick.batch != null) LineChip(icon: Icons.layers_rounded, text: pick.batch!),
             if (pick.serial != null) LineChip(icon: Icons.tag_rounded, text: pick.serial!),
-            if (available case final stock?) AvailableChip(stock),
+            if (available case final stock?) AvailableChip(stock, tone: wrongBin ? Tone.danger : Tone.neutral),
+            for (final problem in problems)
+              LineChip(
+                icon: Icons.warning_amber_rounded,
+                tone: Tone.danger,
+                text: switch (problem) {
+                  PickProblem.overLine => l.pickOverLine('${Fmt.qty(over)} ${item?.uom ?? ''}'.trim()),
+                  PickProblem.binShort => l.pickBinShort,
+                  PickProblem.notInBin => l.pickNotInBin,
+                },
+              ),
           ],
           trailing: RowQuantity(
             value: pick.quantity,

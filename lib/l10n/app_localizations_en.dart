@@ -2132,4 +2132,135 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get cacheDataLoaded => 'Data loaded from cache';
+
+  @override
+  String noticeScansRestored(int count, String time) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count scans',
+      one: '1 scan',
+    );
+    return '$_temp0 from $time restored';
+  }
+
+  @override
+  String noticeScansMisfit(int count, int misfits) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count scans',
+      one: '1 scan',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      misfits,
+      locale: localeName,
+      other: '$misfits no longer fit SAP: check the marked rows.',
+      one: '1 no longer fits SAP: check the marked row.',
+    );
+    return '$_temp0 restored. $_temp1';
+  }
+
+  @override
+  String noticeScansPartInSap(int count, int saved) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count scans',
+      one: '1 scan',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      saved,
+      locale: localeName,
+      other: '$saved were already saved in SAP.',
+      one: '1 was already saved in SAP.',
+    );
+    return '$_temp0 restored. $_temp1';
+  }
+
+  @override
+  String noticeScansInSap(int saved) {
+    String _temp0 = intl.Intl.pluralLogic(
+      saved,
+      locale: localeName,
+      other: 'All $saved paused scans are',
+      one: 'The paused scan is',
+    );
+    return '$_temp0 already saved in SAP';
+  }
+
+  @override
+  String get statusPaused => 'Paused';
+
+  @override
+  String pausedScans(int count) {
+    return 'Paused · $count';
+  }
+
+  @override
+  String pausedToast(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count scans are',
+      one: '1 scan is',
+    );
+    return 'Paused: $_temp0 kept on this device';
+  }
+
+  @override
+  String get statusNotOpenInSap => 'Not open in SAP';
+
+  @override
+  String pickOverLine(String qty) {
+    return '$qty too much';
+  }
+
+  @override
+  String get pickBinShort => 'Not enough in bin';
+
+  @override
+  String get pickNotInBin => 'Not in this bin';
+
+  @override
+  String get scansGoneTitle => 'Lines no longer on this pick list';
+
+  @override
+  String get scansGoneMessage =>
+      'SAP removed or changed the lines of these scans. They can\'t be saved and are removed here.';
+
+  @override
+  String get scansUnsureTitle => 'Are these scans in SAP?';
+
+  @override
+  String get scansUnsureMessage =>
+      'SAP did not answer when they were saved, and somebody changed the same lines since. Check the pick list in SAP.';
+
+  @override
+  String get scansNotInSap => 'Not in SAP: keep them';
+
+  @override
+  String get scansAreInSap => 'In SAP: remove them here';
+
+  @override
+  String inSapNow(String qty, String total) {
+    return 'SAP now: $qty of $total';
+  }
+
+  @override
+  String get pausedClosedMessage =>
+      'This pick list is not open in SAP any more: it was completed, closed or removed. These scans are only on this device.';
+
+  @override
+  String get openPickList => 'Open pick list';
+
+  @override
+  String get deleteScans => 'Delete scans';
+
+  @override
+  String get noPausedLists => 'No paused pick lists';
+
+  @override
+  String get noPausedListsHint =>
+      'Scans you leave a pick list with are kept on this device and shown here until they are saved in SAP.';
 }

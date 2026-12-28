@@ -58,6 +58,10 @@ enum NoticeCode {
   rowsTargetSet,
   labelFilled,
   scanItemLabel,
+  scansRestored,
+  scansMisfit,
+  scansPartInSap,
+  scansInSap,
 }
 
 /// A message shown under the scan field after a scan or action.

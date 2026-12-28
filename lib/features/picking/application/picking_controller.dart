@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -13,65 +14,33 @@ import '../../../shared/models/stock.dart';
 import '../../../shared/models/transaction.dart';
 import '../../../shared/repositories/document_repositories.dart';
 import '../../../shared/repositories/providers.dart';
+import '../../../shared/repositories/service_layer/service_layer_client.dart' show SapException;
 import '../../../shared/state/data_providers.dart';
 import '../../../shared/state/session_controller.dart';
 import '../../../shared/state/settings_controller.dart';
 import '../../../shared/transaction/pallet_scan.dart';
 import '../../../shared/validation/validators.dart';
+import 'pick.dart';
+import 'pick_drafts.dart';
+
+export 'pick.dart';
 
 final openPickListsProvider = FutureProvider.autoDispose<List<PickList>>((ref) {
   ref.watch(dataRevisionProvider);
   return ref.watch(pickListRepositoryProvider).openPickLists();
 });
 
-/// One scan (or one quantity typed on a line), its own row as in the old
-/// app: changing or removing it never touches what another scan picked.
-@immutable
-class Pick {
-  const Pick({
-    required this.id,
-    required this.lineNum,
-    required this.bin,
-    required this.quantity,
-    this.batch,
-    this.serial,
-    this.step = 1,
-    this.waiting = false,
-    this.saved = false,
-  });
+/// Why a scanned row can't be saved as it is: SAP changed after the scan was
+/// checked, usually while the pick list was paused.
+enum PickProblem {
+  /// Its line holds more than it requires.
+  overLine,
 
-  final int id;
-  final int lineNum;
-  final String bin;
-  final double quantity;
-  final String? batch;
-  final String? serial;
+  /// Its bin holds some of it, but less than this list takes from there.
+  binShort,
 
-  /// What +/− adds or takes away: the scanned label's quantity (a 2.5 kg
-  /// tin steps by 2.5), else 1.
-  final double step;
-
-  /// Picked with the lock off before a bin was scanned: it sits on the
-  /// default bin until the picker scans or chooses the bin it really
-  /// came from, which then takes it.
-  final bool waiting;
-
-  /// Already on the pick list in SAP when it was opened. As in the old app it
-  /// counts for what the line still needs but is not listed with the scans,
-  /// and it can't be lowered or removed here: a save only adds to it.
-  final bool saved;
-
-  Pick copyWith({String? bin, double? quantity, bool? waiting}) => Pick(
-        id: id,
-        lineNum: lineNum,
-        bin: bin ?? this.bin,
-        quantity: quantity ?? this.quantity,
-        batch: batch,
-        serial: serial,
-        step: step,
-        waiting: waiting ?? this.waiting,
-        saved: saved,
-      );
+  /// Its bin does not hold it any more.
+  notInBin,
 }
 
 @immutable
@@ -89,6 +58,8 @@ class PickingState {
     this.sourceBin,
     this.sourceWarehouse,
     this.notice,
+    this.gone = const [],
+    this.unsure = const {},
   });
 
   final PickList pickList;
@@ -151,6 +122,14 @@ class PickingState {
   final String? sourceWarehouse;
   final ScanNotice? notice;
 
+  /// Scans kept on the device whose line SAP removed or gave to another item
+  /// meanwhile, for the picker to see before they are dropped.
+  final List<({String itemCode, Pick pick})> gone;
+
+  /// Lines whose scans may already be in SAP: it never answered their save,
+  /// and somebody changed them since. Only the picker can tell.
+  final Set<int> unsure;
+
   /// The quantity on [lineNum]'s last scanned 2D label (a 2.5 kg tin), which
   /// the keypad's quick-add chips step by.
   double stepOf(int lineNum) => picksOf(lineNum).lastOrNull?.step ?? 1;
@@ -171,6 +150,18 @@ class PickingState {
   String warehouseOf(int lineNum) => pickList.warehouseOf(line(lineNum));
   PickLine? get currentLine => current == null ? null : line(current!);
   double pickedOf(int lineNum) => picksOf(lineNum).fold(0, (s, p) => s + p.quantity);
+
+  /// How much more than it requires [lineNum] holds.
+  double overOf(int lineNum) {
+    final over = pickedOf(lineNum) - line(lineNum).requiredQty;
+    return over > 1e-9 ? over : 0;
+  }
+
+  /// Quantity of [itemCode] (in [batch], when given) this list takes from
+  /// [bin], over all its lines.
+  double takenFrom(String itemCode, String bin, {String? batch}) => picks
+      .where((p) => p.bin == bin && (batch == null || p.batch == batch) && line(p.lineNum).itemCode == itemCode)
+      .fold(0.0, (s, p) => s + p.quantity);
 
   /// What was scanned on [lineNum] since the list was opened.
   double scannedOf(int lineNum) => picksOf(lineNum).where((p) => !p.saved).fold(0, (s, p) => s + p.quantity);
@@ -227,6 +218,8 @@ class PickingState {
     String? sourceWarehouse,
     bool clearSourceBin = false,
     ScanNotice? notice,
+    List<({String itemCode, Pick pick})>? gone,
+    Set<int>? unsure,
   }) {
     final next = clearCurrent ? null : (current ?? this.current);
     var rows = picks ?? this.picks;
@@ -246,6 +239,8 @@ class PickingState {
       sourceBin: clearSourceBin ? null : sourceBin ?? this.sourceBin,
       sourceWarehouse: clearSourceBin ? null : sourceWarehouse ?? this.sourceWarehouse,
       notice: notice ?? this.notice,
+      gone: gone ?? this.gone,
+      unsure: unsure ?? this.unsure,
     );
   }
 
@@ -271,19 +266,27 @@ class PickingController extends AsyncNotifier<PickingState> {
   /// the same picks twice.
   PickAttempts? _unanswered;
 
+  /// Where the scans are kept on the device, and for whom.
+  late PickDrafts _drafts;
+  late String _owner;
+
   @override
   Future<PickingState> build() async {
     _stock.clear();
     _outdated.clear();
     _pallets.clear();
     _unanswered = null;
+    _drafts = ref.read(pickDraftsProvider.notifier);
+    _owner = ref.read(pickDraftOwnerProvider);
+    final draft = ref.read(pickDraftsProvider)[absEntry];
     final pl = await ref.read(pickListRepositoryProvider).pickList(absEntry);
     final items = await ref.read(inventoryRepositoryProvider).items(pl.lines.map((l) => l.itemCode));
+    if (draft != null) return _resume(draft, pl, items);
     return PickingState(
       pickList: pl,
       items: items,
       // A line saved from several bins comes back as 4 + 4 + 2, not 10 in one.
-      picks: [for (final l in pl.lines) ..._savedPicks(l)],
+      picks: [for (final l in pl.lines) ..._savedPicks(l.lineNum, l.savedPicks)],
       bins: {for (final l in pl.lines) l.lineNum: l.defaultBin},
       // No line is selected until the picker taps one or scans a bin/item.
       current: null,
@@ -291,12 +294,145 @@ class PickingController extends AsyncNotifier<PickingState> {
     );
   }
 
-  /// What SAP already holds for [l]: one per bin and batch, one per serial.
-  List<Pick> _savedPicks(PickLine l) => [
-        for (final p in l.savedPicks)
+  /// Goes on with a paused pick list: every row scanned then is back, checked
+  /// against what SAP holds now, as others may have picked or moved stock
+  /// meanwhile. Nothing is dropped without telling the picker.
+  Future<PickingState> _resume(PickDraft draft, PickList pl, Map<String, Item> items) async {
+    final attempts = draft.unanswered;
+    bool isGone(Pick p) => !pl.lines.any((l) => l.lineNum == p.lineNum && l.itemCode == draft.items[p.lineNum]);
+    final gone = [for (final p in draft.scans) if (isGone(p)) (itemCode: draft.items[p.lineNum] ?? '', pick: p)];
+    var scans = [for (final p in draft.scans) if (!isGone(p)) p];
+
+    // What SAP holds of each line apart from these scans. The last save may
+    // have got through without an answer: its picks must not count twice.
+    final held = <int, List<SavedPick>>{};
+    // Lines for which it is known what became of that save.
+    final known = {for (final g in gone) g.pick.lineNum};
+    final unsure = <int>{};
+    for (final l in pl.lines) {
+      final n = l.lineNum;
+      final now = l.savedPicks;
+      held[n] = now;
+      if (attempts == null || !attempts.held.containsKey(n) || known.contains(n)) continue;
+      final mine = [for (final p in scans) if (p.lineNum == n) p];
+      final before = attempts.before(l);
+      if (before == null) {
+        unsure.add(n);
+      } else if (mine.isNotEmpty && samePicks([...before, for (final p in mine) p.inSap], now)) {
+        known.add(n);
+        scans = [for (final p in scans) if (p.lineNum != n) p];
+      } else {
+        held[n] = before;
+      }
+    }
+    // A serial SAP holds is picked, whoever picked it.
+    final serials = {for (final picks in held.values) for (final p in picks) ?p.serial};
+    scans = [for (final p in scans) if (!serials.contains(p.serial)) p];
+    // That also settles a line of serials, and there is nothing to ask about
+    // a line without scans.
+    for (final n in [...unsure]) {
+      if (scans.any((p) => p.lineNum == n && p.serial == null)) continue;
+      unsure.remove(n);
+      known.add(n);
+    }
+    _unanswered = attempts?.without(known);
+    _pallets.addAll(draft.pallets);
+    final inSap = draft.scans.length - gone.length - scans.length;
+
+    // SAP takes one request at a time.
+    for (final p in scans) {
+      if (p.bin.isEmpty) continue;
+      try {
+        await _readStock(pl, pl.lines.firstWhere((l) => l.lineNum == p.lineNum), p.bin);
+      } on SapException catch (e) {
+        // Without an answer the list can't be opened. A user SAP does not let
+        // read stock goes on; the save checks it.
+        if (e.failure != null) rethrow;
+        break;
+      }
+    }
+
+    scans = [for (final p in scans) p.withId(++_seq)];
+    // The bin scanned next is still for the rows waiting for theirs.
+    final waiting = scans.where((p) => p.waiting).firstOrNull;
+    final s = PickingState(
+      pickList: pl,
+      items: items,
+      picks: [for (final MapEntry(key: n, value: picks) in held.entries) ..._savedPicks(n, picks), ...scans],
+      bins: {
+        for (final l in pl.lines) l.lineNum: l.defaultBin,
+        if (waiting != null) waiting.lineNum: waiting.bin,
+      },
+      current: waiting?.lineNum,
+      gone: gone,
+      unsure: unsure,
+    );
+    final misfits = scans.where((p) => _problemsOf(s, p).isNotEmpty).length;
+    final now = DateTime.now(), at = draft.changedAt;
+    final today = (at.year, at.month, at.day) == (now.year, now.month, now.day);
+    final args = {
+      'count': '${scans.length}',
+      'saved': '$inSap',
+      'misfits': '$misfits',
+      'time': today ? Fmt.time(at) : Fmt.dateTime(at),
+    };
+    // Kept as it is until the picker has seen what is dropped.
+    if (gone.isEmpty) await _store(s, at);
+    return s.copyWith(
+      notice: switch ((scans.length, misfits, inSap)) {
+        (0, _, 0) => ScanNotice(ScanTone.info, NoticeCode.ready),
+        (0, _, _) => ScanNotice(ScanTone.success, NoticeCode.scansInSap, args),
+        (_, > 0, _) => ScanNotice(ScanTone.warning, NoticeCode.scansMisfit, args),
+        (_, _, > 0) => ScanNotice(ScanTone.info, NoticeCode.scansPartInSap, args),
+        _ => ScanNotice(ScanTone.info, NoticeCode.scansRestored, args),
+      },
+    );
+  }
+
+  /// The picker has seen the scans that no longer fit ([PickingState.gone]).
+  void dropGone() {
+    _emit(_s.copyWith(gone: const []));
+    unawaited(_keep());
+  }
+
+  /// The picker's answer about the scans of [PickingState.unsure]: they are
+  /// not in SAP and still to be saved, or they are and leave the list here.
+  void settleUnsure({required bool inSap}) {
+    final lines = _s.unsure;
+    _unanswered = _unanswered?.without(lines);
+    _emit(_s.copyWith(
+      picks: [for (final p in _s.picks) if (p.saved || !inSap || !lines.contains(p.lineNum)) p],
+      unsure: const {},
+    ));
+  }
+
+  /// Keeps what is scanned on the device, after every change, until it is
+  /// saved in SAP or removed: the picker can stop at any moment.
+  Future<void> _keep() => _inPallet ? Future.value() : _store(_s, DateTime.now());
+
+  Future<void> _store(PickingState s, DateTime changedAt) {
+    final scans = s.scans;
+    if (scans.isEmpty) return _drafts.remove(_owner, absEntry);
+    return _drafts.put(
+      _owner,
+      PickDraft(
+        absEntry: absEntry,
+        customer: s.pickList.customer.name,
+        changedAt: changedAt,
+        scans: scans,
+        items: {for (final p in scans) p.lineNum: s.line(p.lineNum).itemCode},
+        pallets: {..._pallets},
+        unanswered: _unanswered,
+      ),
+    );
+  }
+
+  /// What SAP already holds of a line: one per bin and batch, one per serial.
+  List<Pick> _savedPicks(int lineNum, List<SavedPick> picks) => [
+        for (final p in picks)
           Pick(
             id: ++_seq,
-            lineNum: l.lineNum,
+            lineNum: lineNum,
             bin: p.bin,
             quantity: p.quantity,
             batch: p.batch,
@@ -306,7 +442,11 @@ class PickingController extends AsyncNotifier<PickingState> {
       ];
 
   PickingState get _s => state.requireValue;
-  void _emit(PickingState s) => state = AsyncData(s);
+  void _emit(PickingState s) {
+    final before = _s.picks;
+    state = AsyncData(s);
+    if (!identical(before, s.picks)) unawaited(_keep());
+  }
 
   ScanTone _say(ScanTone tone, NoticeCode code, [Map<String, String> args = const {}]) {
     _emit(_s.copyWith(notice: ScanNotice(tone, code, args)));
@@ -314,12 +454,6 @@ class PickingController extends AsyncNotifier<PickingState> {
   }
 
   String binOf(int lineNum) => _s.bins[lineNum]!;
-
-  /// Quantity of [itemCode] (in [batch], when given) this list takes from
-  /// [bin], over all its lines.
-  double _takenFrom(String itemCode, String bin, {String? batch}) => _s.picks
-      .where((p) => p.bin == bin && (batch == null || p.batch == batch) && _s.line(p.lineNum).itemCode == itemCode)
-      .fold(0.0, (s, p) => s + p.quantity);
 
   /// What SAP holds of [itemCode] (in [batch], when given) in [bin], as last
   /// looked up; null when it was not.
@@ -330,7 +464,7 @@ class PickingController extends AsyncNotifier<PickingState> {
   /// [_onHand] beyond what this list takes.
   double? _freeIn(String itemCode, String bin, {String? batch}) {
     final stock = _onHand(itemCode, bin, batch: batch);
-    return stock == null ? null : max(0, stock - _takenFrom(itemCode, bin, batch: batch));
+    return stock == null ? null : max(0, stock - _s.takenFrom(itemCode, bin, batch: batch));
   }
 
   /// Shown on a scanned row: what its bin holds of its batch (of the item,
@@ -349,12 +483,12 @@ class PickingController extends AsyncNotifier<PickingState> {
   }
 
   /// Looks up what [bin] holds of [line]'s item, unless that is known.
-  Future<void> _readStock(PickLine line, String bin) async {
+  Future<void> _readStock(PickList pl, PickLine line, String bin) async {
     final key = (line.itemCode, bin);
     if (_stock.containsKey(key) && !_outdated.contains(key)) return;
     final rows = await ref
         .read(inventoryRepositoryProvider)
-        .itemStockAt(line.itemCode, LocationRef(_s.warehouseOf(line.lineNum), bin));
+        .itemStockAt(line.itemCode, LocationRef(pl.warehouseOf(line), bin));
     _stock[key] = rows;
     _outdated.remove(key);
   }
@@ -366,10 +500,10 @@ class PickingController extends AsyncNotifier<PickingState> {
   /// here. Returns the error tone (and says why) when it does not, else null.
   Future<ScanTone?> _lacksStock(PickLine line, String bin, double extra, {String? batch}) async {
     if (bin.isEmpty) return null;
-    await _readStock(line, bin);
+    await _readStock(_s.pickList, line, bin);
     if (!ref.mounted) return ScanTone.error;
     final stock = _onHand(line.itemCode, bin, batch: batch)!;
-    final need = _takenFrom(line.itemCode, bin, batch: batch) + extra;
+    final need = _s.takenFrom(line.itemCode, bin, batch: batch) + extra;
     // A bin holding none of the item is refused even before anything is
     // picked from it: nothing could be picked there.
     if (stock > 1e-9 && need <= stock + 1e-9) return null;
@@ -471,20 +605,29 @@ class PickingController extends AsyncNotifier<PickingState> {
   /// NVEs taken in on this screen (legacy `_allreadyScannedNves`).
   final _pallets = <String>{};
 
+  /// A pallet is being taken in, all or nothing: kept once it is complete.
+  bool _inPallet = false;
+
   Future<ScanTone> _scanPallet(ScanResolution res) async {
     final sscc = res.pallet!.sscc;
     if (_pallets.contains(sscc)) return _say(ScanTone.warning, NoticeCode.duplicateBarcode, {'code': sscc});
     final before = _s;
-    final tone = await scanPalletContents(
-      res,
-      scanLine: _pickItem,
-      notice: () => _s.notice,
-      rollback: (keep) => _emit(before.copyWith(notice: keep)),
-      say: _say,
-      mounted: () => ref.mounted,
-    );
-    if (tone != ScanTone.error) _pallets.add(sscc);
-    return tone;
+    _inPallet = true;
+    try {
+      final tone = await scanPalletContents(
+        res,
+        scanLine: _pickItem,
+        notice: () => _s.notice,
+        rollback: (keep) => _emit(before.copyWith(notice: keep)),
+        say: _say,
+        mounted: () => ref.mounted,
+      );
+      if (tone != ScanTone.error) _pallets.add(sscc);
+      return tone;
+    } finally {
+      _inPallet = false;
+      if (ref.mounted) unawaited(_keep());
+    }
   }
 
   /// A bin of warehouse [whs] scanned while [current] is selected. It never
@@ -579,7 +722,7 @@ class PickingController extends AsyncNotifier<PickingState> {
     // then checked too. A serial was already found in its bin above: its
     // stock is only read to be shown.
     if (item.isSerial) {
-      await _readStock(line, bin);
+      await _readStock(_s.pickList, line, bin);
       if (!ref.mounted) return ScanTone.error;
     } else {
       final short = await _lacksStock(line, bin, qty, batch: batch);
@@ -693,11 +836,36 @@ class PickingController extends AsyncNotifier<PickingState> {
 
   /// [_lacksStock] for a serial: [bin] must hold that very one.
   Future<ScanTone?> _lacksSerial(PickLine line, String bin, String serial) async {
-    await _readStock(line, bin);
+    await _readStock(_s.pickList, line, bin);
     if (!ref.mounted) return ScanTone.error;
-    if (_stock[(line.itemCode, bin)]!.any((r) => r.serial == serial && r.quantity > 0)) return null;
+    if (_holdsSerial(line.itemCode, bin, serial)!) return null;
     _outdated.add((line.itemCode, bin));
     return _say(ScanTone.error, NoticeCode.serialNotInSource, {'serial': serial, 'location': bin});
+  }
+
+  /// Whether [bin] holds that very serial, as last looked up; null when it
+  /// was not.
+  bool? _holdsSerial(String itemCode, String bin, String serial) =>
+      _stock[(itemCode, bin)]?.any((r) => r.serial == serial && r.quantity > 0);
+
+  /// Why [pick] can't be saved as it is, by the stock last looked up here;
+  /// empty when nothing is known against it.
+  List<PickProblem> problemsOf(Pick pick) => _problemsOf(_s, pick);
+
+  List<PickProblem> _problemsOf(PickingState s, Pick p) {
+    final item = s.line(p.lineNum).itemCode;
+    final stock = _onHand(item, p.bin, batch: p.batch);
+    final gone = switch (p.serial) {
+      null => stock != null && stock <= 1e-9,
+      final serial => _holdsSerial(item, p.bin, serial) == false,
+    };
+    return [
+      if (gone)
+        PickProblem.notInBin
+      else if (stock != null && s.takenFrom(item, p.bin, batch: p.batch) > stock + 1e-9)
+        PickProblem.binShort,
+      if (s.overOf(p.lineNum) > 0) PickProblem.overLine,
+    ];
   }
 
   void skip() {
@@ -918,14 +1086,18 @@ class PickingController extends AsyncNotifier<PickingState> {
   }
 
   /// Checked before the review. Stock is what was last looked up here: every
-  /// pick was already checked against it, so this only catches one that got
-  /// past that.
+  /// pick was already checked against it when it was scanned, so this catches
+  /// what no longer fits since ([problemsOf]).
   List<ValidationIssue> validate() {
     final short = <String, double>{};
     for (final p in _s.scans) {
       final item = _s.line(p.lineNum).itemCode;
-      final stock = _onHand(item, p.bin, batch: p.batch);
-      if (stock != null && _takenFrom(item, p.bin, batch: p.batch) > stock + 1e-9) short[_named(item, p.batch)] = stock;
+      final problems = problemsOf(p);
+      if (problems.contains(PickProblem.notInBin)) {
+        short[_named(item, p.batch ?? p.serial)] = 0;
+      } else if (problems.contains(PickProblem.binShort)) {
+        short[_named(item, p.batch)] = _onHand(item, p.bin, batch: p.batch)!;
+      }
     }
     return DocumentValidators.picking(
       _s.pickList,
@@ -954,15 +1126,30 @@ class PickingController extends AsyncNotifier<PickingState> {
             serials: added.serialsOf(l.lineNum),
           ),
     ];
+    final before = _unanswered;
     final PostingResult result;
     try {
-      result = await ref
-          .read(pickListRepositoryProvider)
-          .savePick(absEntry, picks, user: ref.read(currentUserNameProvider), unanswered: _unanswered);
-    } on UnansweredPickSave catch (e) {
-      _unanswered = e.attempts;
+      result = await ref.read(pickListRepositoryProvider).savePick(
+        absEntry,
+        picks,
+        user: ref.read(currentUserNameProvider),
+        unanswered: before,
+        // Kept on the device before it is sent: the app may be closed, or the
+        // battery empty, before SAP answers.
+        onSend: (attempts) {
+          _unanswered = attempts;
+          return _keep();
+        },
+      );
+    } on SapException catch (e) {
+      // SAP answered that it did not save it.
+      if (e.failure == null && !identical(_unanswered, before)) {
+        _unanswered = before;
+        unawaited(_keep());
+      }
       rethrow;
     }
+    unawaited(_drafts.remove(_owner, absEntry));
     ref.read(dataRevisionProvider.notifier).bump();
     if (ref.mounted) ref.invalidateSelf();
     return result;

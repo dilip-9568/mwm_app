@@ -619,33 +619,17 @@ String? unknownBatchesMessage(PickList pl, List<PickInput> picks, Map<String, Se
       'Remove ${one ? 'it' : 'them'} from the line and scan a batch that SAP holds. Nothing was saved.';
 }
 
-/// [picks] per bin and batch, to compare what SAP holds with what was sent. A
-/// serial is one piece wherever it lies.
-Map<Object, double> _quantities(List<SavedPick> picks) {
-  final out = <Object, double>{};
-  for (final p in picks) {
-    final key = p.serial ?? (p.bin, p.batch);
-    out[key] = (out[key] ?? 0) + p.quantity;
-  }
-  // SAP keeps 6 decimals.
-  return out.map((k, q) => MapEntry(k, (q * 1e6).roundToDouble()));
-}
-
 /// What [line], as SAP holds it now, held before the picks of this session.
 /// That is what it holds now, unless a save that SAP never answered
 /// ([unanswered]) got through after all: then it is what it held before that
 /// one, whose picks are sent again. Throws when the line holds neither.
 @visibleForTesting
 List<SavedPick> picksBefore(PickLine line, PickAttempts? unanswered) {
-  final now = line.savedPicks;
-  final before = unanswered?.held[line.lineNum];
-  if (before == null) return now;
-  final q = _quantities(now);
-  if (mapEquals(q, _quantities(before))) return now;
-  if (unanswered!.sent.any((s) => s[line.lineNum] != null && mapEquals(q, _quantities(s[line.lineNum]!)))) return before;
-  throw SapException('SAP did not answer the last save, and ${line.itemCode} was changed on this pick list since. '
-      'It is not certain whether that save is in SAP.\n\n'
-      'Open the pick list again to see what is still open, and scan only that. Nothing was saved now.');
+  if (unanswered == null) return line.savedPicks;
+  return unanswered.before(line) ??
+      (throw SapException('SAP did not answer the last save, and ${line.itemCode} was changed on this pick list '
+          'since. It is not certain whether that save is in SAP.\n\n'
+          'Go back and open the pick list again: it then asks what to do with these scans. Nothing was saved now.'));
 }
 
 /// All [line] holds with [add] on top of [before]. A serial it already holds
@@ -1014,7 +998,7 @@ class SlPickListRepository implements PickListRepository {
 
   @override
   Future<PostingResult> savePick(int absEntry, List<PickInput> picks,
-      {required String user, PickAttempts? unanswered}) async {
+      {required String user, PickAttempts? unanswered, Future<void> Function(PickAttempts)? onSend}) async {
     final md = _d.session.master;
     // Read again right here: the save replaces what the lines hold, so it
     // must start from what SAP holds now, not when the list was opened.
@@ -1126,18 +1110,15 @@ class SlPickListRepository implements PickListRepository {
     }
     await _allocateOnBase(bases, baseBatches, serialSys);
     if (kDebugMode) debugPrint('MWMDBG PATCH PickLists($absEntry) ${jsonEncode({'PickListsLines': lines})}');
+    await onSend?.call(PickAttempts(held: {...?unanswered?.held, ...held}, sent: [...?unanswered?.sent, sent]));
     try {
       // Every line is sent, so replacing collections drops no line; without
       // it Service Layer appends to the batches/bins a line already holds
       // and a re-save fails with 1470000341 "Fully allocate item ...".
       await _d.sl.patch('PickLists($absEntry)', {'PickListsLines': lines}, replaceCollections: true);
-    } on SapException catch (e) {
+    } on SapException {
       if (kDebugMode) debugPrint('SL PickLists($absEntry) lines before save: ${jsonEncode(raw['PickListsLines'])}');
-      if (e.failure == null) rethrow;
-      throw UnansweredPickSave(
-        e,
-        PickAttempts(held: {...?unanswered?.held, ...held}, sent: [...?unanswered?.sent, sent]),
-      );
+      rethrow;
     }
     return _d.record(SapObject.pickList, absEntry, [for (final p in picks) p.pickedQty], pl.customer.name, user,
         // Lines still open, by what SAP holds now.

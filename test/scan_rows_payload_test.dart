@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mwm_app/core/scanner/barcode_parser.dart';
+import 'package:mwm_app/core/scanner/scan_notice.dart';
 import 'package:mwm_app/features/picking/application/picking_controller.dart';
 import 'package:mwm_app/shared/models/documents.dart';
 import 'package:mwm_app/shared/models/item.dart';
@@ -17,6 +18,7 @@ import 'package:mwm_app/shared/repositories/service_layer/service_layer_client.d
 import 'package:mwm_app/shared/repositories/service_layer/sl_document_repositories.dart';
 import 'package:mwm_app/shared/repositories/service_layer/sl_inventory_repository.dart';
 import 'package:mwm_app/shared/repositories/service_layer/sl_session.dart';
+import 'package:mwm_app/shared/repositories/settings_repository.dart';
 import 'package:mwm_app/shared/state/session_controller.dart';
 import 'package:mwm_app/shared/state/settings_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -60,6 +62,9 @@ class _FakeSl {
 
   /// How the next pick list saves go; [_Save.ok] once empty.
   final saves = <_Save>[];
+
+  /// Called when a pick list save arrives, before it is stored.
+  void Function()? onPickSave;
 
   /// `$batch` requests answered.
   int batches = 0;
@@ -136,6 +141,7 @@ class _FakeSl {
     } else if (req.method == 'PATCH') {
       final patch = jsonDecode(body) as _Json;
       final save = path.startsWith('PickLists(') && saves.isNotEmpty ? saves.removeAt(0) : _Save.ok;
+      if (path.startsWith('PickLists(')) onPickSave?.call();
       if (save == _Save.unsent || save == _Save.refused) {
         req.response.statusCode = save == _Save.unsent ? 502 : 400;
         if (save == _Save.refused) {
@@ -224,8 +230,11 @@ class _Scans extends SlInventoryRepository {
 
 /// One device with pick list 8 open.
 class _Device {
-  _Device(this._container);
+  _Device(this._container, this.prefs);
   final ProviderContainer _container;
+
+  /// What is stored on it.
+  final SharedPreferences prefs;
 
   PickingController get _picking => _container.read(pickingControllerProvider(8).notifier);
   PickingState get _state => _container.read(pickingControllerProvider(8)).requireValue;
@@ -254,6 +263,9 @@ class _Device {
   }
 
   Future<PostingResult> save() => _picking.save();
+
+  /// What is kept of the scans, as stored.
+  String? get kept => prefs.getString('mwm.pick_draft.v1|||8');
 }
 
 /// What the scanned rows of a document become in SAP: rows of one base line
@@ -412,19 +424,23 @@ void main() {
       expect({for (final b in (l['DocumentLinesBinAllocations'] as List).cast<_Json>()) b['BinAbsEntry']: b['Quantity']}, bins);
     }
 
-    /// The pick list opened on a device of its own.
-    Future<_Device> open() async {
+    /// The pick list opened on a device of its own, or on [again], where the
+    /// app was closed.
+    Future<_Device> open({_Device? again}) async {
       final inv = _Scans(session);
+      if (again == null) SharedPreferences.setMockInitialValues({});
+      final prefs = again?.prefs ?? await SharedPreferences.getInstance();
       final container = ProviderContainer(overrides: [
         inventoryRepositoryProvider.overrideWithValue(inv),
         pickListRepositoryProvider.overrideWithValue(SlPickListRepository(session, activity, inv)),
         barcodeParserProvider.overrideWithValue(const BarcodeParser()),
         currentUserNameProvider.overrideWithValue('test'),
+        sharedPreferencesProvider.overrideWithValue(prefs),
       ]);
       addTearDown(container.dispose);
       container.listen(pickingControllerProvider(8), (_, _) {});
       await container.read(pickingControllerProvider(8).future);
-      return _Device(container);
+      return _Device(container, prefs);
     }
 
     Future<String> refusal(Future<Object?> save) =>
@@ -559,6 +575,150 @@ void main() {
         expect(sl.written, isEmpty);
         expectHeld(25, {'X1': 20, 'X2': 5}, {11: 20, 12: 5});
       });
+    });
+
+    group('resumed after a save without an answer', () {
+      List<(String, double)> scans(_Device d) => [for (final p in d._state.scans) (p.batch ?? '', p.quantity)];
+
+      test('that SAP did save, nothing is left to save', () async {
+        final a = await open();
+        await a.pick('MGS1', 'X1', 20);
+        sl.saves.addAll([_Save.lost, _Save.lost]);
+        await refusal(a.save());
+
+        final again = await open(again: a);
+        expect(scans(again), isEmpty);
+        expect((again._state.notice!.code, again._state.notice!.arg('saved')), (NoticeCode.scansInSap, '1'));
+        expect(again.kept, isNull);
+        await again.pick('MGS1', 'X1', 5);
+        await again.save();
+        expectHeld(25, {'X1': 25}, {11: 25});
+      });
+
+      test('that SAP did save, scans added since are saved with it', () async {
+        final a = await open();
+        await a.pick('MGS1', 'X1', 20);
+        sl.saves.addAll([_Save.lost, _Save.lost]);
+        await refusal(a.save());
+        await a.pick('MGS2', 'X2', 7);
+
+        final again = await open(again: a);
+        expect(scans(again), [('X1', 20), ('X2', 7)]);
+        expect(again._state.pickedOf(0), 27);
+        await again.save();
+        expectHeld(27, {'X1': 20, 'X2': 7}, {11: 20, 12: 7});
+      });
+
+      test('that SAP did save, only the scans of other lines are left', () async {
+        final a = await open();
+        await a.pick('MGS1', 'X1', 20);
+        sl.saves.addAll([_Save.lost, _Save.lost]);
+        await refusal(a.save());
+        await a.enter(1, 'MGS3', 4);
+
+        // Twice: what the first one found out is kept.
+        final again = await open(again: await open(again: a));
+        expect(scans(again), [('', 4)]);
+        expect(again._state.pickedOf(0), 20);
+        await again.save();
+        expectHeld(20, {'X1': 20}, {11: 20});
+        expectHeld(4, {}, {13: 4}, line: 1);
+      });
+
+      test('that never reached SAP, the scans are saved once', () async {
+        final a = await open();
+        await a.pick('MGS1', 'X1', 20);
+        sl.saves.addAll([_Save.unsent, _Save.unsent]);
+        await refusal(a.save());
+
+        final again = await open(again: a);
+        expect(scans(again), [('X1', 20)]);
+        expect(again._state.notice!.code, NoticeCode.scansRestored);
+        await again.save();
+        expectHeld(20, {'X1': 20}, {11: 20});
+      });
+
+      for (final landed in [true, false]) {
+        test('because the app died, SAP ${landed ? 'has' : 'does not have'} it', () async {
+          final a = await open();
+          await a.pick('MGS1', 'X1', 20);
+          // What the device holds when the save goes out is what is left.
+          String? kept;
+          sl.onPickSave = () => kept ??= a.kept;
+          if (!landed) sl.saves.addAll([_Save.unsent, _Save.unsent]);
+          await refusal(a.save());
+          sl.onPickSave = null;
+          await a.prefs.setString('mwm.pick_draft.v1|||8', kept!);
+
+          final again = await open(again: a);
+          expect(scans(again), landed ? isEmpty : [('X1', 20)]);
+          if (!landed) await again.save();
+          expectHeld(20, {'X1': 20}, {11: 20});
+        });
+      }
+
+      group('and a change by another device,', () {
+        late _Device a;
+        setUp(() async {
+          a = await open();
+          final b = await open();
+          await a.pick('MGS1', 'X1', 20);
+          sl.saves.addAll([_Save.lost, _Save.lost]);
+          await refusal(a.save());
+          await b.pick('MGS2', 'X2', 5);
+          await b.save();
+        });
+
+        test('the picker says they are in SAP', () async {
+          final again = await open(again: a);
+          expect(again._state.unsure, {0});
+          expect(scans(again), [('X1', 20)]);
+          again._picking.settleUnsure(inSap: true);
+          expect(scans(again), isEmpty);
+          expect(again._state.unsure, isEmpty);
+          expect(again.kept, isNull);
+          await again.pick('MGS1', 'X1', 1);
+          await again.save();
+          expectHeld(26, {'X1': 21, 'X2': 5}, {11: 21, 12: 5});
+        });
+
+        test('the picker says they are not', () async {
+          var again = await open(again: a);
+          // Not answered yet: asked again.
+          again = await open(again: again);
+          expect(again._state.unsure, {0});
+          again._picking.settleUnsure(inSap: false);
+          again = await open(again: again);
+          expect(again._state.unsure, isEmpty);
+          expect(scans(again), [('X1', 20)]);
+          await again.save();
+          expectHeld(45, {'X1': 40, 'X2': 5}, {11: 40, 12: 5});
+        });
+
+        test('a line without scans is not asked about and stays as SAP has it', () async {
+          a._picking.removePick(a._state.scans.single.id);
+          await a.enter(1, 'MGS3', 4);
+          final again = await open(again: a);
+          expect(again._state.unsure, isEmpty);
+          await again.save();
+          expectHeld(25, {'X1': 20, 'X2': 5}, {11: 20, 12: 5});
+          expectHeld(4, {}, {13: 4}, line: 1);
+        });
+      });
+    });
+
+    test('resumed after a save SAP refused, the picks are added to those of another device', () async {
+      final a = await open(), b = await open();
+      await b.pick('MGS1', 'X1', 5);
+      sl.saves.add(_Save.refused);
+      await refusal(b.save());
+      expect((jsonDecode(b.kept!) as _Json)['unanswered'], isNull);
+      await a.pick('MGS1', 'X1', 5);
+      await a.save();
+      final again = await open(again: b);
+      expect(again._state.unsure, isEmpty);
+      await again.save();
+      expectHeld(10, {'X1': 10}, {11: 10});
     });
 
     test('after a save SAP refused, the picks are added to those of another device', () async {
