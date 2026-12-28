@@ -64,6 +64,9 @@ abstract interface class InventoryRepository {
 
   Future<double> available(String itemCode, LocationRef location, {String? batch, String? serial});
 
+  /// What [location] holds of [itemCode], per batch or serial.
+  Future<List<StockRecord>> itemStockAt(String itemCode, LocationRef location);
+
   /// Item cost in a warehouse (OITW.AvgPrice; 0 when the item has no row
   /// there), the price the legacy backend put on Goods Receipt lines. Null
   /// when the company keeps no perpetual inventory (OADM.ContInvnt), where

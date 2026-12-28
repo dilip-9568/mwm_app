@@ -42,6 +42,21 @@ class LineChip extends StatelessWidget {
   }
 }
 
+/// What the bin of a row or line holds of its item (and batch), so whoever
+/// takes stock out sees how much is there.
+class AvailableChip extends StatelessWidget {
+  const AvailableChip(this.quantity, {super.key, this.tone = Tone.neutral});
+  final double quantity;
+  final Tone tone;
+
+  @override
+  Widget build(BuildContext context) => LineChip(
+        icon: Icons.inventory_2_outlined,
+        text: context.l10n.availableShort(Fmt.qty(quantity)),
+        tone: tone,
+      );
+}
+
 /// Item row used by every transaction and document line list.
 class ItemLineTile extends StatelessWidget {
   const ItemLineTile({

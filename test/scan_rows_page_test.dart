@@ -9,6 +9,7 @@ import 'package:mwm_app/core/widgets/location.dart';
 import 'package:mwm_app/core/widgets/posting.dart';
 import 'package:mwm_app/features/delivery/application/delivery_controller.dart';
 import 'package:mwm_app/features/delivery/presentation/delivery_page.dart';
+import 'package:mwm_app/features/goods_issue/presentation/goods_issue_page.dart';
 import 'package:mwm_app/features/goods_receipt_po/application/grpo_controller.dart';
 import 'package:mwm_app/features/goods_receipt_po/presentation/po_receipt_page.dart';
 import 'package:mwm_app/features/picking/application/picking_controller.dart';
@@ -16,6 +17,7 @@ import 'package:mwm_app/features/picking/presentation/picking_page.dart';
 import 'package:mwm_app/features/stock_take/application/stock_take_controller.dart';
 import 'package:mwm_app/features/stock_take/presentation/bin_count_page.dart';
 import 'package:mwm_app/features/stock_transfer/application/transfer_from_request_controller.dart';
+import 'package:mwm_app/features/stock_transfer/presentation/stock_transfer_page.dart';
 import 'package:mwm_app/features/stock_transfer/presentation/transfer_from_request_page.dart';
 import 'package:mwm_app/l10n/app_localizations.dart';
 import 'package:mwm_app/shared/models/documents.dart';
@@ -23,12 +25,14 @@ import 'package:mwm_app/shared/models/item.dart';
 import 'package:mwm_app/shared/models/location.dart';
 import 'package:mwm_app/shared/models/scan_resolution.dart';
 import 'package:mwm_app/shared/models/stock.dart';
+import 'package:mwm_app/shared/models/transaction.dart';
 import 'package:mwm_app/shared/repositories/document_repositories.dart';
 import 'package:mwm_app/shared/repositories/inventory_repository.dart';
 import 'package:mwm_app/shared/repositories/providers.dart';
 import 'package:mwm_app/shared/repositories/service_layer/service_layer_client.dart';
 import 'package:mwm_app/shared/repositories/settings_repository.dart';
 import 'package:mwm_app/shared/state/settings_controller.dart';
+import 'package:mwm_app/shared/transaction/tx_session_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const _code = '41RS260-0101';
@@ -47,8 +51,15 @@ class _Inventory implements InventoryRepository {
   /// On hand of every item, batch and bin; null: SAP can't be reached.
   double? stock;
 
+  /// Codes starting with "MGS" are bins, any other is a tin of that batch.
   @override
-  Future<ScanResolution> resolve(String raw, BarcodeParser parser) async => ScanResolution(
+  Future<ScanResolution> resolve(String raw, BarcodeParser parser) async => raw.startsWith('MGS')
+      ? ScanResolution(
+          parsed: ParsedBarcode(raw: raw, normalized: raw, format: BarcodeFormat.plain, symbology: ''),
+          target: ScanTarget.bin,
+          bin: BinLocation(code: raw, warehouseCode: 'MGS', zone: ''),
+        )
+      : ScanResolution(
         parsed: ParsedBarcode(
           raw: raw,
           normalized: raw,
@@ -64,6 +75,15 @@ class _Inventory implements InventoryRepository {
   @override
   Future<double> available(String itemCode, LocationRef location, {String? batch, String? serial}) async =>
       stock ?? (throw const SapException('no connection'));
+
+  /// [stock] of the batch BATCH-NEW and 10 of BATCH-TWO.
+  @override
+  Future<List<StockRecord>> itemStockAt(String itemCode, LocationRef location) async {
+    final onHand = await available(itemCode, location);
+    StockRecord of(String? batch, double quantity) => StockRecord(
+        itemCode: itemCode, warehouseCode: 'MGS', binCode: location.binCode!, quantity: quantity, batch: batch);
+    return itemCode == _code ? [of('BATCH-NEW', onHand), of('BATCH-TWO', 10)] : [of(null, onHand)];
+  }
   @override
   Future<List<StockRecord>> stockForItem(String itemCode) async => const [
         StockRecord(itemCode: _code, warehouseCode: 'MGS', binCode: 'MGS10802B', quantity: 100, batch: 'BATCH-NEW'),
@@ -259,6 +279,64 @@ void main() {
     expect(find.byType(TransactionReviewPage), findsOneWidget);
     final lines = tester.widget<TransactionReviewPage>(find.byType(TransactionReviewPage)).lines;
     expect([for (final l in lines) (l.code, l.quantity)], [(_code, 2.5), (_code, 2.5)]);
+    expect(tester.takeException(), isNull);
+  });
+
+  /// The "Avail." labels on screen, top to bottom.
+  List<String> avail(WidgetTester tester) => [
+        for (final t in tester.widgetList<Text>(
+            find.descendant(of: find.byType(AvailableChip), matching: find.byType(Text))))
+          t.data!,
+      ];
+
+  testWidgets('available stock: Picking shows it on the line and the scanned card', (tester) async {
+    final container =
+        await pump(tester, const PickingPage(absEntry: 3), height: 2400, inventory: _Inventory(stock: 57));
+    final c = container.read(pickingControllerProvider(3).notifier);
+    // Nothing scanned yet: no bin to show the stock of.
+    expect(avail(tester), isEmpty);
+    await c.handleScan('MGS10802B');
+    await c.handleScan('BATCH-NEW');
+    await _settle(tester);
+    // The line: all batches of the bin. The card: its own batch.
+    expect(avail(tester), ['Avail. 67', 'Avail. 57']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('available stock: Transfer from Request shows it on the line and the scanned card', (tester) async {
+    final container = await pump(tester, const TransferFromRequestPage(docEntry: 7), height: 2400);
+    final c = container.read(transferFromRequestProvider(7).notifier);
+    expect(avail(tester), ['Avail. 150']);
+    await c.handleScan('BATCH-TWO');
+    await _settle(tester);
+    expect(avail(tester), ['Avail. 150', 'Avail. 50']);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final (name, page, kind) in [
+    ('Goods Issue', const GoodsIssuePage() as Widget, TxKind.goodsIssue),
+    ('Stock Transfer', const StockTransferPage(), TxKind.stockTransfer),
+  ]) {
+    testWidgets('available stock: $name shows it on the scanned card', (tester) async {
+      final container = await pump(tester, page, height: 2400, inventory: _Inventory(stock: 57));
+      final c = container.read(txSessionProvider(kind).notifier);
+      await c.handleScan('MGS10802B');
+      await c.handleScan('BATCH-NEW');
+      await _settle(tester);
+      expect(avail(tester), ['Avail. 57']);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('available stock: Goods Issue shows it once an item scanned first gets its bin', (tester) async {
+    final container = await pump(tester, const GoodsIssuePage(), height: 2400, inventory: _Inventory(stock: 57));
+    final c = container.read(txSessionProvider(TxKind.goodsIssue).notifier);
+    await c.handleScan('BATCH-NEW');
+    await _settle(tester);
+    expect(avail(tester), isEmpty);
+    await c.handleScan('MGS10802B');
+    await _settle(tester);
+    expect(avail(tester), ['Avail. 57']);
     expect(tester.takeException(), isNull);
   });
 

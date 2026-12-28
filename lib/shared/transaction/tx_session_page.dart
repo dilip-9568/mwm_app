@@ -371,12 +371,7 @@ class _TxLineTile extends StatelessWidget {
             if (line.serial != null) LineChip(icon: Icons.tag_rounded, text: line.serial!),
             if (missingSerial) LineChip(icon: Icons.tag_rounded, text: l.serialMissing, tone: Tone.danger),
             if (line.expiry != null) LineChip(icon: Icons.event_rounded, text: Fmt.shortDate(line.expiry!)),
-            if (available != null)
-              LineChip(
-                icon: Icons.inventory_2_outlined,
-                text: l.availableShort(Fmt.qty(available!)),
-                tone: overStock ? Tone.danger : Tone.neutral,
-              ),
+            if (available != null) AvailableChip(available!, tone: overStock ? Tone.danger : Tone.neutral),
           ],
           trailing: serialLocked
               ? Column(

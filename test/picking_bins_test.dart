@@ -7,6 +7,7 @@ import 'package:mwm_app/shared/models/documents.dart';
 import 'package:mwm_app/shared/models/item.dart';
 import 'package:mwm_app/shared/models/location.dart';
 import 'package:mwm_app/shared/models/scan_resolution.dart';
+import 'package:mwm_app/shared/models/stock.dart';
 import 'package:mwm_app/shared/models/transaction.dart';
 import 'package:mwm_app/shared/repositories/document_repositories.dart';
 import 'package:mwm_app/shared/repositories/inventory_repository.dart';
@@ -68,11 +69,19 @@ class _Scans implements InventoryRepository {
   };
 
   @override
-  Future<double> available(String itemCode, LocationRef location, {String? batch, String? serial}) async {
+  Future<List<StockRecord>> itemStockAt(String itemCode, LocationRef location) async {
     lookups++;
-    if (batch != null && !(sapBatches[itemCode]?.contains(batch) ?? false)) return 0;
     final inBin = '$itemCode|${location.binCode}';
-    return (batch == null ? null : stock['$inBin|$batch']) ?? stock[inBin] ?? 1000;
+    return [
+      for (final batch in sapBatches[itemCode] ?? const {null})
+        StockRecord(
+          itemCode: itemCode,
+          warehouseCode: location.warehouseCode,
+          binCode: location.binCode!,
+          quantity: stock['$inBin|$batch'] ?? stock[inBin] ?? 1000,
+          batch: batch,
+        ),
+    ];
   }
 
   @override
@@ -852,6 +861,66 @@ void main() {
     });
   });
 
+  group('available stock is shown', () {
+    test('on a scanned row: what its bin holds of its batch, not less what is picked', () async {
+      inv.stock['A|MGS0101B|X1'] = 57;
+      inv.stock['A|MGS0101B|X2'] = 8;
+      final c = await open();
+      await c.handleScan('MGS0101B');
+      await scanTimes(c, 'A/X1', 2);
+      await c.handleScan('A/X2');
+
+      expect([for (final p in state().scans) c.stockOfPick(p)], [57, 57, 8]);
+    });
+
+    test('on a scanned row: follows the row to the bin scanned for it', () async {
+      inv.stock['A|MGS9099|X1'] = 5;
+      inv.stock['A|MGS0101B|X1'] = 57;
+      final c = await open();
+      await c.handleScan('A/X1');
+      expect(c.stockOfPick(state().scans.single), 5);
+
+      await c.handleScan('MGS0101B');
+      expect(c.stockOfPick(state().scans.single), 57);
+    });
+
+    test('on a pick line: what its bin holds of the item, once it has one', () async {
+      inv.stock['B|MGS9098'] = 7;
+      final c = await open();
+      c.select(1);
+      expect(c.stockOfLine(1), isNull);
+
+      await c.handleScan('MGS9098');
+      expect(c.stockOfLine(1), (onHand: 7.0, enough: false));
+
+      // 3 of the 10 picked: the 4 left there do not cover the 7 still open.
+      await c.addEntered(1, 3);
+      expect(c.stockOfLine(1), (onHand: 7.0, enough: false));
+      await c.changeBin(1, 'MGS0101B');
+      expect(c.stockOfLine(1), (onHand: 1000.0, enough: true));
+    });
+
+    test('on a pick line: after an item scan from a locked bin, over all batches', () async {
+      inv.stock['A|MGS0202C|X1'] = 57;
+      inv.stock['A|MGS0202C|X2'] = 8;
+      inv.stock['A|MGS0202C|X7'] = 0;
+      final c = await open();
+      await c.handleScan('MGS0202C');
+      await c.handleScan('A/X1');
+
+      expect(c.stockOfLine(0), (onHand: 65.0, enough: true));
+      expect(inv.lookups, 1);
+    });
+
+    test('nothing for a row without a bin', () async {
+      final c = await open();
+      await c.addEntered(2, 1);
+
+      expect(c.stockOfPick(state().scans.single), isNull);
+      expect(c.stockOfLine(2), isNull);
+    });
+  });
+
   group('a typed quantity with a bin locked', () {
     test('comes from the locked bin, as a scan does', () async {
       final c = await open();
@@ -1190,13 +1259,13 @@ void main() {
       expect(await c.handleScan('A/X9'), ScanTone.success);
     });
 
-    test('the stock of a batch in a bin is looked up once', () async {
+    test('a bin is looked up once, whatever the batch', () async {
       final c = await open();
       await c.handleScan('MGS9099');
       await scanTimes(c, 'A/X1', 3);
       await c.handleScan('A/X2');
 
-      expect(inv.lookups, 2);
+      expect(inv.lookups, 1);
     });
 
     test('a label with an empty batch is refused: a batch is required', () async {

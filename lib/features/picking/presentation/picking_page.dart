@@ -278,6 +278,7 @@ class _PickingPageState extends ConsumerState<PickingPage> {
                             final started = s.scannedOn(line.lineNum);
                             final done = s.isDone(line);
                             final p = context.palette;
+                            final stock = done ? null : _ctrl.stockOfLine(line.lineNum);
                             final tile = Padding(
                               key: ValueKey(line.lineNum),
                               padding: const EdgeInsets.only(bottom: AppSpace.xs),
@@ -296,6 +297,10 @@ class _PickingPageState extends ConsumerState<PickingPage> {
                                   _enterQty(s, line);
                                 },
                                 onLongPress: () => _enterQty(s, line),
+                                chips: [
+                                  if (stock != null)
+                                    AvailableChip(stock.onHand, tone: stock.enough ? Tone.neutral : Tone.warning),
+                                ],
                                 // ⊖ the warehouse, until a bin is scanned or
                                 // chosen for the line (old app).
                                 footer: LineLocations(
@@ -340,6 +345,7 @@ class _PickingPageState extends ConsumerState<PickingPage> {
                                 code: s.line(pick.lineNum).itemCode,
                                 selected: s.selectedPick == pick.id,
                                 max: _ctrl.maxOf(pick),
+                                available: _ctrl.stockOfPick(pick),
                                 onTap: () => _editPick(s, pick),
                                 onQty: (q) => _check(() => _ctrl.setPickQty(pick.id, q)),
                                 onRemove: () => _ctrl.removePick(pick.id),
@@ -382,6 +388,7 @@ class _PickTile extends StatelessWidget {
     required this.code,
     required this.selected,
     required this.max,
+    required this.available,
     required this.onTap,
     required this.onQty,
     required this.onRemove,
@@ -392,6 +399,9 @@ class _PickTile extends StatelessWidget {
   final String code;
   final bool selected;
   final double max;
+
+  /// What the row's bin holds of its batch; null while it has no bin.
+  final double? available;
   final VoidCallback onTap;
   final ValueChanged<double> onQty;
   final VoidCallback onRemove;
@@ -416,6 +426,7 @@ class _PickTile extends StatelessWidget {
           chips: [
             if (pick.batch != null) LineChip(icon: Icons.layers_rounded, text: pick.batch!),
             if (pick.serial != null) LineChip(icon: Icons.tag_rounded, text: pick.serial!),
+            if (available case final stock?) AvailableChip(stock),
           ],
           trailing: RowQuantity(
             value: pick.quantity,

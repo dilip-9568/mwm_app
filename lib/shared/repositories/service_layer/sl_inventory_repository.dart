@@ -272,11 +272,18 @@ class SlInventoryRepository implements InventoryRepository {
   }
 
   @override
-  Future<double> available(String itemCode, LocationRef location, {String? batch, String? serial}) async {
+  Future<List<StockRecord>> itemStockAt(String itemCode, LocationRef location) async {
     final bin = _md.binManaged(location.warehouseCode) ? location.binCode : null;
+    return [
+      for (final r in await stockRows(item: itemCode, whs: location.warehouseCode))
+        if (bin == null || r.binCode == bin) r,
+    ];
+  }
+
+  @override
+  Future<double> available(String itemCode, LocationRef location, {String? batch, String? serial}) async {
     var sum = 0.0;
-    for (final r in await stockRows(item: itemCode, whs: location.warehouseCode)) {
-      if (bin != null && r.binCode != bin) continue;
+    for (final r in await itemStockAt(itemCode, location)) {
       if (batch != null && r.batch != batch) continue;
       if (serial != null && r.serial != serial) continue;
       sum += r.quantity;

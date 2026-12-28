@@ -9,6 +9,7 @@ import '../../../shared/models/documents.dart';
 import '../../../shared/models/item.dart';
 import '../../../shared/models/location.dart';
 import '../../../shared/models/scan_resolution.dart';
+import '../../../shared/models/stock.dart';
 import '../../../shared/models/transaction.dart';
 import '../../../shared/repositories/document_repositories.dart';
 import '../../../shared/repositories/providers.dart';
@@ -22,9 +23,6 @@ final openPickListsProvider = FutureProvider.autoDispose<List<PickList>>((ref) {
   ref.watch(dataRevisionProvider);
   return ref.watch(pickListRepositoryProvider).openPickLists();
 });
-
-/// Stock asked of SAP: an item in a bin, in one batch or (null) in all.
-typedef _StockKey = ({String item, String bin, String? batch});
 
 /// One scan (or one quantity typed on a line), its own row as in the old
 /// app: changing or removing it never touches what another scan picked.
@@ -251,13 +249,13 @@ class PickingController extends AsyncNotifier<PickingState> {
   final int absEntry;
   int _seq = 0;
 
-  /// On-hand stock per item, bin and batch (no batch: the whole item), looked
-  /// up once per session so scanning in a bin that has enough stays fast.
-  final _stock = <_StockKey, double>{};
+  /// On-hand stock per item and bin (all its batches), looked up once per
+  /// session so scanning in a bin that has enough stays fast.
+  final _stock = <(String item, String bin), List<StockRecord>>{};
 
   /// Stock that was too little when last asked: looked up again next time, in
   /// case some was put there meanwhile.
-  final _outdated = <_StockKey>{};
+  final _outdated = <(String item, String bin)>{};
 
   @override
   Future<PickingState> build() async {
@@ -308,11 +306,42 @@ class PickingController extends AsyncNotifier<PickingState> {
       .where((p) => p.bin == bin && (batch == null || p.batch == batch) && _s.line(p.lineNum).itemCode == itemCode)
       .fold(0.0, (s, p) => s + p.quantity);
 
-  /// What [bin] still holds of [itemCode] (in [batch]) beyond what this list
-  /// takes, as last looked up; null when it was not.
+  /// What SAP holds of [itemCode] (in [batch], when given) in [bin], as last
+  /// looked up; null when it was not.
+  double? _onHand(String itemCode, String bin, {String? batch}) => _stock[(itemCode, bin)]
+      ?.where((r) => batch == null || r.batch == batch)
+      .fold<double>(0, (s, r) => s + r.quantity);
+
+  /// [_onHand] beyond what this list takes.
   double? _freeIn(String itemCode, String bin, {String? batch}) {
-    final stock = _stock[(item: itemCode, bin: bin, batch: batch)];
+    final stock = _onHand(itemCode, bin, batch: batch);
     return stock == null ? null : max(0, stock - _takenFrom(itemCode, bin, batch: batch));
+  }
+
+  /// Shown on a scanned row: what its bin holds of its batch (of the item,
+  /// without one), not less what is picked here, as on Goods Issue. Null
+  /// while the row has no bin.
+  double? stockOfPick(Pick pick) => _onHand(_s.line(pick.lineNum).itemCode, pick.bin, batch: pick.batch);
+
+  /// Shown on a pick line once a bin was scanned or chosen for it: what that
+  /// bin holds of the item, and whether that covers what is left to pick.
+  ({double onHand, bool enough})? stockOfLine(int lineNum) {
+    final bin = _s.chosenBin(lineNum);
+    if (bin == null) return null;
+    final item = _s.line(lineNum).itemCode;
+    final onHand = _onHand(item, bin);
+    return onHand == null ? null : (onHand: onHand, enough: _freeIn(item, bin)! + 1e-9 >= _s.openOf(lineNum));
+  }
+
+  /// Looks up what [bin] holds of [line]'s item, unless that is known.
+  Future<void> _readStock(PickLine line, String bin) async {
+    final key = (line.itemCode, bin);
+    if (_stock.containsKey(key) && !_outdated.contains(key)) return;
+    final rows = await ref
+        .read(inventoryRepositoryProvider)
+        .itemStockAt(line.itemCode, LocationRef(_s.warehouseOf(line.lineNum), bin));
+    _stock[key] = rows;
+    _outdated.remove(key);
   }
 
   /// Checks right when it is picked, not at save, that [bin] holds enough of
@@ -322,28 +351,21 @@ class PickingController extends AsyncNotifier<PickingState> {
   /// here. Returns the error tone (and says why) when it does not, else null.
   Future<ScanTone?> _lacksStock(PickLine line, String bin, double extra, {String? batch}) async {
     if (bin.isEmpty) return null;
-    final key = (item: line.itemCode, bin: bin, batch: batch);
-    var stock = _outdated.contains(key) ? null : _stock[key];
-    if (stock == null) {
-      stock = await ref
-          .read(inventoryRepositoryProvider)
-          .available(line.itemCode, LocationRef(_s.warehouseOf(line.lineNum), bin), batch: batch);
-      if (!ref.mounted) return ScanTone.error;
-      _stock[key] = stock;
-      _outdated.remove(key);
-    }
+    await _readStock(line, bin);
+    if (!ref.mounted) return ScanTone.error;
+    final stock = _onHand(line.itemCode, bin, batch: batch)!;
     final need = _takenFrom(line.itemCode, bin, batch: batch) + extra;
     // A bin holding none of the item is refused even before anything is
     // picked from it: nothing could be picked there.
     if (stock > 1e-9 && need <= stock + 1e-9) return null;
-    return _sayShort(key, stock);
+    return _sayShort(line.itemCode, bin, stock, batch: batch);
   }
 
-  ScanTone _sayShort(_StockKey key, double stock) {
-    _outdated.add(key);
-    final item = _named(key.item, key.batch);
+  ScanTone _sayShort(String itemCode, String bin, double stock, {String? batch}) {
+    _outdated.add((itemCode, bin));
+    final item = _named(itemCode, batch);
     return stock <= 1e-9
-        ? _say(ScanTone.error, NoticeCode.notInStock, {'item': item, 'location': key.bin})
+        ? _say(ScanTone.error, NoticeCode.notInStock, {'item': item, 'location': bin})
         : _say(ScanTone.error, NoticeCode.insufficientStock, {'item': item, 'available': Fmt.qty(stock)});
   }
 
@@ -526,8 +548,12 @@ class PickingController extends AsyncNotifier<PickingState> {
     if (qty > open) return _say(ScanTone.error, NoticeCode.exceedsOpen, {'item': item.code, 'open': Fmt.qty(open)});
     // The bin must hold this much more, also when it is only the default bin:
     // the pick is saved from there unless another bin is scanned, which is
-    // then checked too. A serial was already found in its bin above.
-    if (!item.isSerial) {
+    // then checked too. A serial was already found in its bin above: its
+    // stock is only read to be shown.
+    if (item.isSerial) {
+      await _readStock(line, bin);
+      if (!ref.mounted) return ScanTone.error;
+    } else {
       final short = await _lacksStock(line, bin, qty, batch: batch);
       if (short != null) return short;
     }
@@ -638,8 +664,7 @@ class PickingController extends AsyncNotifier<PickingState> {
     final free = _freeIn(line.itemCode, bin);
     if (free == null) return open;
     if (free <= 1e-9) {
-      final key = (item: line.itemCode, bin: bin, batch: null);
-      _sayShort(key, _stock[key]!);
+      _sayShort(line.itemCode, bin, _onHand(line.itemCode, bin)!);
       return 0;
     }
     return _exact(min(open, free));
@@ -805,7 +830,7 @@ class PickingController extends AsyncNotifier<PickingState> {
     final short = <String, double>{};
     for (final p in _s.scans) {
       final item = _s.line(p.lineNum).itemCode;
-      final stock = _stock[(item: item, bin: p.bin, batch: p.batch)];
+      final stock = _onHand(item, p.bin, batch: p.batch);
       if (stock != null && _takenFrom(item, p.bin, batch: p.batch) > stock + 1e-9) short[_named(item, p.batch)] = stock;
     }
     return DocumentValidators.picking(

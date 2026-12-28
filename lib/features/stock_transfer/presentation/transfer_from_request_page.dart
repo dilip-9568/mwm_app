@@ -259,6 +259,7 @@ class _TransferFromRequestPageState extends ConsumerState<TransferFromRequestPag
                             item: s.items[s.line(row.lineNum).itemCode],
                             selected: s.selectedRow == row.id,
                             max: _ctrl.maxOf(row),
+                            available: s.stockIn(s.line(row.lineNum).itemCode, row.fromBin, batch: row.batch),
                             onTap: () => _editRow(s, row),
                             onQty: (q) => _ctrl.setRowQty(row.id, q),
                             onRemove: () => _ctrl.removeRow(row.id),
@@ -319,11 +320,7 @@ class _TransferFromRequestPageState extends ConsumerState<TransferFromRequestPag
           ),
         ),
         chips: [
-          LineChip(
-            icon: Icons.inventory_2_outlined,
-            text: l.availableShort(Fmt.qty(avail)),
-            tone: avail < line.openQty ? Tone.warning : Tone.neutral,
-          ),
+          AvailableChip(avail, tone: avail < line.openQty ? Tone.warning : Tone.neutral),
         ],
         // As in the old app, only what is left to transfer.
         trailing: QtyText(
@@ -349,6 +346,7 @@ class _TransferRowTile extends StatelessWidget {
     required this.item,
     required this.selected,
     required this.max,
+    required this.available,
     required this.onTap,
     required this.onQty,
     required this.onRemove,
@@ -359,6 +357,9 @@ class _TransferRowTile extends StatelessWidget {
   final Item? item;
   final bool selected;
   final double max;
+
+  /// What the row's source bin holds of its batch.
+  final double available;
   final VoidCallback onTap;
   final ValueChanged<double> onQty;
   final VoidCallback onRemove;
@@ -385,7 +386,7 @@ class _TransferRowTile extends StatelessWidget {
             to: row.to?.label,
             missing: context.l10n.lineScanBin,
           ),
-          chips: _rowChips(row),
+          chips: [..._rowChips(row), AvailableChip(available)],
           trailing: RowQuantity(
             value: row.quantity,
             step: row.step,
