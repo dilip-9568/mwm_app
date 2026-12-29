@@ -89,6 +89,26 @@ class _TxSessionPageState extends ConsumerState<TxSessionPage> {
     _scanKey.currentState?.focus();
   }
 
+  /// Nothing scanned here is kept once the page is closed, so that is asked
+  /// first.
+  bool _asking = false;
+  Future<void> _leave(int lines) async {
+    if (_asking) return;
+    _asking = true;
+    final l = context.l10n;
+    final leave = await showConfirmDialog(
+      context,
+      title: l.leaveScansTitle,
+      message: l.leaveScansMessage(lines),
+      confirmLabel: l.leaveScans,
+      icon: Icons.logout_rounded,
+      destructive: true,
+    );
+    _asking = false;
+    if (!mounted) return;
+    leave ? Navigator.of(context).pop() : _scanKey.currentState?.focus();
+  }
+
   Future<void> _clear() async {
     if (await confirmRemoveAll(context)) _ctrl.clear();
     _scanKey.currentState?.focus();
@@ -186,105 +206,111 @@ class _TxSessionPageState extends ConsumerState<TxSessionPage> {
       FnKey(LogicalKeyboardKey.tab, 'Tab', l.fnNext, Icons.keyboard_tab_rounded, s.lines.length < 2 ? null : _ctrl.selectNext),
     ];
 
-    return FunctionKeyScope(
-      keys: keys,
-      allowDelete: () => _scanKey.currentState?.isFieldEmpty ?? true,
-      child: WorkflowScaffold(
-        title: txTitle(l, kind),
-        object: kind.sapObject,
-        subtitle: switch (kind) {
-          TxKind.goodsReceipt => l.moduleGoodsReceiptSub,
-          TxKind.goodsIssue => l.moduleGoodsIssueSub,
-          TxKind.stockTransfer => l.moduleStockTransferSub,
-          TxKind.transferRequest => l.moduleTransferRequestSub,
-        },
-        actions: [
-          const ScanIndicator(),
-        ],
-        header: LocationHeader(
-          from: s.from,
-          to: s.to,
-          usesFrom: kind.usesSource,
-          usesTo: kind.usesTarget,
-          locked: s.locked,
-          onPickFrom: kind.usesSource ? () => _pickLocation(source: true) : null,
-          onPickTo: kind.usesTarget ? () => _pickLocation(source: false) : null,
-          onToggleLock: _ctrl.toggleLock,
-        ),
-        body: Column(
-          children: [
-            ScanPanel(
-              key: _scanKey,
-              onScan: _ctrl.handleScan,
-              notice: s.notice,
-            ),
-            SectionHeader(
-              title: l.lines,
-              count: s.lines.length,
-              padding: const EdgeInsets.fromLTRB(AppSpace.md, AppSpace.md, AppSpace.xs, 0),
-            ),
-            Expanded(
-              child: AnimatedSwitcher(
-                duration: AppDurations.base,
-                child: s.lines.isEmpty
-                    ? EmptyState(
-                        key: const ValueKey('empty'),
-                        icon: Icons.qr_code_scanner_rounded,
-                        title: l.emptyLinesTitle,
-                        message: _emptyHint(l, s),
-                        compact: true,
-                      )
-                    : ListView.builder(
-                        key: const ValueKey('list'),
-                        padding: const EdgeInsets.fromLTRB(AppSpace.md, AppSpace.xs, AppSpace.md, AppSpace.lg),
-                        itemCount: s.lines.length,
-                        itemBuilder: (_, i) => _TxLineTile(
-                          key: ValueKey(s.lines[i].id),
-                          line: s.lines[i],
-                          kind: kind,
-                          // Rows without their own bin are posted with the header's.
-                          from: s.lines[i].from ?? s.from,
-                          to: s.lines[i].to ?? s.to,
-                          selected: s.selectedId == s.lines[i].id,
-                          available: s.available[s.lines[i].id],
-                          room: s.roomFor(s.lines[i]),
-                          onTap: () {
-                            if (s.selectedId != s.lines[i].id) _ctrl.select(s.lines[i].id);
-                            _editLine(s.lines[i]);
-                          },
-                          onLongPress: () => _editLine(s.lines[i]),
-                          onQty: (q) => _ctrl.updateQty(s.lines[i].id, q),
-                          onRemove: () => _ctrl.remove(s.lines[i].id),
-                          onKeypad: () async {
-                            final line = s.lines[i];
-                            final room = s.roomFor(line);
-                            final q = await showQuantityKeypad(
-                              context,
-                              title: line.item.code,
-                              subtitle: line.item.description,
-                              initial: line.quantity,
-                              uom: line.item.uom,
-                              allowDecimal: !line.item.isSerial,
-                              max: room,
-                              maxLabel: room == null ? null : l.availableAtSource(Fmt.qty(room)),
-                              step: line.step,
-                            );
-                            if (q != null) _ctrl.updateQty(line.id, q);
-                          },
-                        ),
-                      ),
-              ),
-            ),
+    return PopScope(
+      canPop: s.lines.isEmpty,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) unawaited(_leave(s.lines.length));
+      },
+      child: FunctionKeyScope(
+        keys: keys,
+        allowDelete: () => _scanKey.currentState?.isFieldEmpty ?? true,
+        child: WorkflowScaffold(
+          title: txTitle(l, kind),
+          object: kind.sapObject,
+          subtitle: switch (kind) {
+            TxKind.goodsReceipt => l.moduleGoodsReceiptSub,
+            TxKind.goodsIssue => l.moduleGoodsIssueSub,
+            TxKind.stockTransfer => l.moduleStockTransferSub,
+            TxKind.transferRequest => l.moduleTransferRequestSub,
+          },
+          actions: [
+            const ScanIndicator(),
           ],
-        ),
-        bottomBar: ScanActionBar(
-          keys: keys,
-          summary: l.linesCount(s.lines.length),
-          detail: l.totalUnits(Fmt.qty(s.totalQty)),
-          saveTooltip: kind == TxKind.transferRequest ? l.createRequest : l.review,
-          onSave: s.lines.isEmpty ? null : _review,
-          onRemoveAll: s.lines.isEmpty ? null : _clear,
-          onRemoveSelected: s.selectedId == null ? null : _removeSelected,
+          header: LocationHeader(
+            from: s.from,
+            to: s.to,
+            usesFrom: kind.usesSource,
+            usesTo: kind.usesTarget,
+            locked: s.locked,
+            onPickFrom: kind.usesSource ? () => _pickLocation(source: true) : null,
+            onPickTo: kind.usesTarget ? () => _pickLocation(source: false) : null,
+            onToggleLock: _ctrl.toggleLock,
+          ),
+          body: Column(
+            children: [
+              ScanPanel(
+                key: _scanKey,
+                onScan: _ctrl.handleScan,
+                notice: s.notice,
+              ),
+              SectionHeader(
+                title: l.lines,
+                count: s.lines.length,
+                padding: const EdgeInsets.fromLTRB(AppSpace.md, AppSpace.md, AppSpace.xs, 0),
+              ),
+              Expanded(
+                child: AnimatedSwitcher(
+                  duration: AppDurations.base,
+                  child: s.lines.isEmpty
+                      ? EmptyState(
+                          key: const ValueKey('empty'),
+                          icon: Icons.qr_code_scanner_rounded,
+                          title: l.emptyLinesTitle,
+                          message: _emptyHint(l, s),
+                          compact: true,
+                        )
+                      : ListView.builder(
+                          key: const ValueKey('list'),
+                          padding: const EdgeInsets.fromLTRB(AppSpace.md, AppSpace.xs, AppSpace.md, AppSpace.lg),
+                          itemCount: s.lines.length,
+                          itemBuilder: (_, i) => _TxLineTile(
+                            key: ValueKey(s.lines[i].id),
+                            line: s.lines[i],
+                            kind: kind,
+                            // Rows without their own bin are posted with the header's.
+                            from: s.lines[i].from ?? s.from,
+                            to: s.lines[i].to ?? s.to,
+                            selected: s.selectedId == s.lines[i].id,
+                            available: s.available[s.lines[i].id],
+                            room: s.roomFor(s.lines[i]),
+                            onTap: () {
+                              if (s.selectedId != s.lines[i].id) _ctrl.select(s.lines[i].id);
+                              _editLine(s.lines[i]);
+                            },
+                            onLongPress: () => _editLine(s.lines[i]),
+                            onQty: (q) => _ctrl.updateQty(s.lines[i].id, q),
+                            onRemove: () => _ctrl.remove(s.lines[i].id),
+                            onKeypad: () async {
+                              final line = s.lines[i];
+                              final room = s.roomFor(line);
+                              final q = await showQuantityKeypad(
+                                context,
+                                title: line.item.code,
+                                subtitle: line.item.description,
+                                initial: line.quantity,
+                                uom: line.item.uom,
+                                allowDecimal: !line.item.isSerial,
+                                max: room,
+                                maxLabel: room == null ? null : l.availableAtSource(Fmt.qty(room)),
+                                step: line.step,
+                              );
+                              if (q != null) _ctrl.updateQty(line.id, q);
+                            },
+                          ),
+                        ),
+                ),
+              ),
+            ],
+          ),
+          bottomBar: ScanActionBar(
+            keys: keys,
+            summary: l.linesCount(s.lines.length),
+            detail: l.totalUnits(Fmt.qty(s.totalQty)),
+            saveTooltip: kind == TxKind.transferRequest ? l.createRequest : l.review,
+            onSave: s.lines.isEmpty ? null : _review,
+            onRemoveAll: s.lines.isEmpty ? null : _clear,
+            onRemoveSelected: s.selectedId == null ? null : _removeSelected,
+          ),
         ),
       ),
     );

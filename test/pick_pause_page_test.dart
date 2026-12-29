@@ -18,6 +18,7 @@ import 'package:mwm_app/shared/repositories/document_repositories.dart';
 import 'package:mwm_app/shared/repositories/inventory_repository.dart';
 import 'package:mwm_app/shared/repositories/providers.dart';
 import 'package:mwm_app/shared/repositories/settings_repository.dart';
+import 'package:mwm_app/shared/state/scan_drafts.dart';
 import 'package:mwm_app/shared/state/settings_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -137,7 +138,7 @@ void main() {
     ]);
     addTearDown(container.dispose);
     for (final d in kept) {
-      await container.read(pickDraftsProvider.notifier).put(container.read(pickDraftOwnerProvider), d);
+      await container.read(pickDraftsProvider.notifier).put(container.read(scanDraftOwnerProvider), d);
     }
     l = await AppLocalizations.delegate.load(locale);
     final router = GoRouter(initialLocation: '/picking', routes: [
@@ -183,7 +184,7 @@ void main() {
 
     await tap(tester, 'Paused');
     expect(listed(tester), [3]);
-    await container.read(pickDraftsProvider.notifier).remove(container.read(pickDraftOwnerProvider), 3);
+    await container.read(pickDraftsProvider.notifier).remove(container.read(scanDraftOwnerProvider), 3);
     await _settle(tester);
     expect(listed(tester), isEmpty);
     expect(find.text('No paused pick lists'), findsOneWidget);

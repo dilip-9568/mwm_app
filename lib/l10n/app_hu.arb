@@ -620,5 +620,18 @@
   "overPickedTitle": "Túl sok kiszedve",
   "overPickedMessage": "A vevői rendelést csökkentették, miután ezeket a cikkeket kiszedték. A szedést az SAP Business One-ban kell javítani.",
   "overPickedLine": "{item}: {picked} kiszedve, {required} szükséges",
-  "issueOverPicked": "{item}: az SAP-ban {picked} van kiszedve, de a vevői rendeléshez már csak {required} kell. Javítsa a szedést az SAP Business One-ban."
+  "issueOverPicked": "{item}: az SAP-ban {picked} van kiszedve, de a vevői rendeléshez már csak {required} kell. Javítsa a szedést az SAP Business One-ban.",
+  "docScansGoneTitle": "Sorok, amelyek már nincsenek a bizonylaton",
+  "docScansUnsureMessage": "Az SAP nem válaszolt a könyveléskor, és ugyanezeket a sorokat azóta módosították. Ellenőrizze a bizonylatot az SAP-ban.",
+  "openInSapNow": "Most nyitott az SAP-ban: {qty} / {total}",
+  "alreadyInSap": "Az SAP ezt már korábban elmentette. Semmi nem lett újra elküldve.",
+  "pausedOrderClosedMessage": "Ez a beszerzési rendelés az SAP-ban már nem nyitott: teljesen bevételezték, lezárták vagy törölték. Ezek a beolvasások csak ezen az eszközön vannak.",
+  "openOrder": "Rendelés megnyitása",
+  "pausedRequestClosedMessage": "Ez az áttárolási igény az SAP-ban már nem nyitott: teljesen áttárolták, lezárták vagy törölték. Ezek a beolvasások csak ezen az eszközön vannak.",
+  "openRequest": "Igény megnyitása",
+  "noPausedDocs": "Nincs szüneteltetett bizonylat",
+  "noPausedDocsHint": "Ha elhagy egy bizonylatot, a beolvasások ezen az eszközön maradnak, és itt láthatók, amíg nincsenek könyvelve az SAP-ban.",
+  "leaveScansTitle": "Kilép mentés nélkül?",
+  "leaveScansMessage": "{count} beolvasott sor még nincs az SAP-ban. Ha most kilép, elvesznek.",
+  "leaveScans": "Kilépés"
 }

@@ -34,8 +34,12 @@ class ReceiptLineInput {
 abstract interface class PurchaseOrderRepository {
   Future<List<PurchaseOrder>> openOrders();
   Future<PurchaseOrder> order(int docEntry);
+
+  /// [onSend] is awaited right before the receipt is sent, with what each of
+  /// its lines has open in SAP: from then on SAP may hold it, whether it
+  /// answers or not.
   Future<PostingResult> postReceipt(int docEntry, LocationRef destination, List<ReceiptLineInput> lines,
-      {required String user});
+      {required String user, Future<void> Function(Map<int, double> open)? onSend});
 }
 
 /// What was picked on one line since the pick list was opened. A save adds it
@@ -198,8 +202,10 @@ abstract interface class TransferRequestRepository {
   Future<List<TransferRequest>> requests();
   Future<TransferRequest> request(int docEntry);
   Future<PostingResult> create(TxDraft draft, {required String user});
+
+  /// [onSend]: as for [PurchaseOrderRepository.postReceipt].
   Future<PostingResult> transferFromRequest(int docEntry, String destinationBin, List<RequestTransferInput> lines,
-      {required String user});
+      {required String user, Future<void> Function(Map<int, double> open)? onSend});
 }
 
 /// What was counted of one item in a bin.

@@ -10,7 +10,9 @@ import 'package:mwm_app/shared/models/scan_resolution.dart';
 import 'package:mwm_app/shared/repositories/document_repositories.dart';
 import 'package:mwm_app/shared/repositories/inventory_repository.dart';
 import 'package:mwm_app/shared/repositories/providers.dart';
+import 'package:mwm_app/shared/repositories/settings_repository.dart';
 import 'package:mwm_app/shared/state/settings_controller.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 const _items = {
   'A': Item(code: 'A', description: 'A', group: '', uom: 'Kg', gtin: ''),
@@ -68,7 +70,10 @@ class _Orders implements PurchaseOrderRepository {
 }
 
 Future<(GrpoController, GrpoState Function())> _open(_Inventory inventory, _Orders orders) async {
+  SharedPreferences.setMockInitialValues({});
+  final prefs = await SharedPreferences.getInstance();
   final container = ProviderContainer(overrides: [
+    sharedPreferencesProvider.overrideWithValue(prefs),
     inventoryRepositoryProvider.overrideWithValue(inventory),
     purchaseOrderRepositoryProvider.overrideWithValue(orders),
     barcodeParserProvider.overrideWithValue(const BarcodeParser()),
@@ -102,7 +107,10 @@ void main() {
 
   test('GRPO: an item without cost in the receiving warehouse is refused at the scan', () async {
     final inventory = _Inventory()..noCost.add('A|MGS');
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
     final container = ProviderContainer(overrides: [
+      sharedPreferencesProvider.overrideWithValue(prefs),
       inventoryRepositoryProvider.overrideWithValue(inventory),
       purchaseOrderRepositoryProvider.overrideWithValue(_Orders()),
       barcodeParserProvider.overrideWithValue(const BarcodeParser()),

@@ -195,7 +195,7 @@ void main() {
       po.postReceipt(first.docEntry, LocationRef(first.warehouseCode), [
         ReceiptLineInput(lineNum: line.lineNum, quantity: line.openQty + 1),
       ], user: 'test'),
-      throwsA(isA<SapException>().having((e) => e.message, 'message', contains('reload it'))),
+      throwsA(isA<SapException>().having((e) => e.message, 'message', contains('open it again'))),
     );
   }, skip: skip);
 

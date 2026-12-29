@@ -16,6 +16,7 @@ import '../../../shared/repositories/document_repositories.dart';
 import '../../../shared/repositories/providers.dart';
 import '../../../shared/repositories/service_layer/service_layer_client.dart' show SapException;
 import '../../../shared/state/data_providers.dart';
+import '../../../shared/state/scan_drafts.dart';
 import '../../../shared/state/session_controller.dart';
 import '../../../shared/state/settings_controller.dart';
 import '../../../shared/transaction/pallet_scan.dart';
@@ -29,19 +30,6 @@ final openPickListsProvider = FutureProvider.autoDispose<List<PickList>>((ref) {
   ref.watch(dataRevisionProvider);
   return ref.watch(pickListRepositoryProvider).openPickLists();
 });
-
-/// Why a scanned row can't be saved as it is: SAP changed after the scan was
-/// checked, usually while the pick list was paused.
-enum PickProblem {
-  /// Its line holds more than it requires.
-  overLine,
-
-  /// Its bin holds some of it, but less than this list takes from there.
-  binShort,
-
-  /// Its bin does not hold it any more.
-  notInBin,
-}
 
 @immutable
 class PickingState {
@@ -277,7 +265,7 @@ class PickingController extends AsyncNotifier<PickingState> {
     _pallets.clear();
     _unanswered = null;
     _drafts = ref.read(pickDraftsProvider.notifier);
-    _owner = ref.read(pickDraftOwnerProvider);
+    _owner = ref.read(scanDraftOwnerProvider);
     final draft = ref.read(pickDraftsProvider)[absEntry];
     final pl = await ref.read(pickListRepositoryProvider).pickList(absEntry);
     final items = await ref.read(inventoryRepositoryProvider).items(pl.lines.map((l) => l.itemCode));
@@ -368,24 +356,10 @@ class PickingController extends AsyncNotifier<PickingState> {
       unsure: unsure,
     );
     final misfits = scans.where((p) => _problemsOf(s, p).isNotEmpty).length;
-    final now = DateTime.now(), at = draft.changedAt;
-    final today = (at.year, at.month, at.day) == (now.year, now.month, now.day);
-    final args = {
-      'count': '${scans.length}',
-      'saved': '$inSap',
-      'misfits': '$misfits',
-      'time': today ? Fmt.time(at) : Fmt.dateTime(at),
-    };
     // Kept as it is until the picker has seen what is dropped.
-    if (gone.isEmpty) await _store(s, at);
+    if (gone.isEmpty) await _store(s, draft.changedAt);
     return s.copyWith(
-      notice: switch ((scans.length, misfits, inSap)) {
-        (0, _, 0) => ScanNotice(ScanTone.info, NoticeCode.ready),
-        (0, _, _) => ScanNotice(ScanTone.success, NoticeCode.scansInSap, args),
-        (_, > 0, _) => ScanNotice(ScanTone.warning, NoticeCode.scansMisfit, args),
-        (_, _, > 0) => ScanNotice(ScanTone.info, NoticeCode.scansPartInSap, args),
-        _ => ScanNotice(ScanTone.info, NoticeCode.scansRestored, args),
-      },
+      notice: resumedNotice(count: scans.length, misfits: misfits, inSap: inSap, at: draft.changedAt),
     );
   }
 
@@ -850,9 +824,9 @@ class PickingController extends AsyncNotifier<PickingState> {
 
   /// Why [pick] can't be saved as it is, by the stock last looked up here;
   /// empty when nothing is known against it.
-  List<PickProblem> problemsOf(Pick pick) => _problemsOf(_s, pick);
+  List<ScanProblem> problemsOf(Pick pick) => _problemsOf(_s, pick);
 
-  List<PickProblem> _problemsOf(PickingState s, Pick p) {
+  List<ScanProblem> _problemsOf(PickingState s, Pick p) {
     final item = s.line(p.lineNum).itemCode;
     final stock = _onHand(item, p.bin, batch: p.batch);
     final gone = switch (p.serial) {
@@ -861,10 +835,10 @@ class PickingController extends AsyncNotifier<PickingState> {
     };
     return [
       if (gone)
-        PickProblem.notInBin
+        ScanProblem.notInBin
       else if (stock != null && s.takenFrom(item, p.bin, batch: p.batch) > stock + 1e-9)
-        PickProblem.binShort,
-      if (s.overOf(p.lineNum) > 0) PickProblem.overLine,
+        ScanProblem.binShort,
+      if (s.overOf(p.lineNum) > 0) ScanProblem.overLine,
     ];
   }
 
@@ -1093,9 +1067,9 @@ class PickingController extends AsyncNotifier<PickingState> {
     for (final p in _s.scans) {
       final item = _s.line(p.lineNum).itemCode;
       final problems = problemsOf(p);
-      if (problems.contains(PickProblem.notInBin)) {
+      if (problems.contains(ScanProblem.notInBin)) {
         short[_named(item, p.batch ?? p.serial)] = 0;
-      } else if (problems.contains(PickProblem.binShort)) {
+      } else if (problems.contains(ScanProblem.binShort)) {
         short[_named(item, p.batch)] = _onHand(item, p.bin, batch: p.batch)!;
       }
     }

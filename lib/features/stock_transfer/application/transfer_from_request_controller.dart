@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -13,9 +14,12 @@ import '../../../shared/models/stock.dart';
 import '../../../shared/models/transaction.dart';
 import '../../../shared/repositories/document_repositories.dart';
 import '../../../shared/repositories/providers.dart';
+import '../../../shared/repositories/service_layer/service_layer_client.dart' show SapException;
 import '../../../shared/state/data_providers.dart';
+import '../../../shared/state/scan_drafts.dart';
 import '../../../shared/state/session_controller.dart';
 import '../../../shared/state/settings_controller.dart';
+import '../../../shared/transaction/doc_draft.dart';
 import '../../../shared/transaction/pallet_scan.dart';
 import '../../../shared/validation/validators.dart';
 
@@ -29,7 +33,7 @@ final openTransferRequestsProvider = FutureProvider.autoDispose<List<TransferReq
 /// as in the old app: its batch or serial, the bin it is taken from and the
 /// bin it goes to. Changing or removing it never touches another row.
 @immutable
-class TransferRow {
+class TransferRow implements DocRow<TransferRow> {
   const TransferRow({
     required this.id,
     required this.lineNum,
@@ -42,9 +46,39 @@ class TransferRow {
     this.assumedBin = false,
   });
 
+  /// A row kept on the device ([toJson]).
+  TransferRow.fromJson(Map<String, Object?> j)
+      : id = j['id'] as int,
+        lineNum = j['line'] as int,
+        quantity = (j['qty'] as num).toDouble(),
+        fromBin = j['from'] as String,
+        to = locationFromJson(j['to']),
+        batch = j['batch'] as String?,
+        serial = j['serial'] as String?,
+        step = (j['step'] as num).toDouble(),
+        assumedBin = j['assumed'] as bool;
+
+  @override
+  Map<String, Object?> toJson() => {
+        'id': id,
+        'line': lineNum,
+        'qty': quantity,
+        'from': fromBin,
+        'to': locationToJson(to),
+        'batch': batch,
+        'serial': serial,
+        'step': step,
+        'assumed': assumedBin,
+      };
+
+  @override
   final int id;
+  @override
   final int lineNum;
+  @override
   final double quantity;
+  @override
+  String get place => ['$fromBin → ${to?.label ?? '?'}', ?batch, ?serial].join(' · ');
   final String fromBin;
 
   /// The target bin the header showed at the scan. Null while none was
@@ -71,7 +105,17 @@ class TransferRow {
         step: step,
         assumedBin: assumedBin ?? this.assumedBin,
       );
+
+  @override
+  TransferRow? without(TransferRow sent) {
+    final left = quantity - sent.quantity;
+    return left < 1e-6 ? null : copyWith(quantity: left);
+  }
 }
+
+/// The signed-in user's transfer requests with scans not posted yet.
+final transferDraftsProvider = NotifierProvider<DocDrafts<TransferRow>, Map<int, DocDraft<TransferRow>>>(
+    () => DocDrafts('transfer_draft.v1', TransferRow.fromJson));
 
 @immutable
 class TfrState {
@@ -87,6 +131,8 @@ class TfrState {
     this.selected,
     this.selectedRow,
     this.notice,
+    this.gone = const [],
+    this.unsure = const {},
   });
 
   final TransferRequest request;
@@ -118,6 +164,15 @@ class TfrState {
   final int? selectedRow;
   final ScanNotice? notice;
 
+  /// Scans of a paused transfer whose line is not on the request any more,
+  /// with their item: they can't be posted, and are dropped once the user has
+  /// seen them.
+  final List<({String itemCode, TransferRow row})> gone;
+
+  /// Rows of which only the user can tell whether SAP holds them already
+  /// ([UnansweredPost.isIn]).
+  final Set<int> unsure;
+
   List<TransferRequestLine> get openLines => request.lines.where((l) => l.openQty > 0).toList();
 
   /// Lines listed on the scan screen: open, and not yet scanned in full.
@@ -135,6 +190,30 @@ class TfrState {
     return open > 1e-9 ? open : 0;
   }
 
+  /// How much too much is on [line], when SAP has less open than was scanned.
+  double overOf(TransferRequestLine line) {
+    final over = qtyOf(line.lineNum) - line.openQty;
+    return over > 1e-9 ? over : 0;
+  }
+
+  /// Why [row] can't be posted as it is, by the stock last looked up here;
+  /// empty when nothing is known.
+  List<ScanProblem> problemsOf(TransferRow row) {
+    final line = this.line(row.lineNum);
+    final held = row.serial == null
+        ? stockIn(line.itemCode, row.fromBin, batch: row.batch)
+        : (stock[line.itemCode] ?? const <StockRecord>[])
+            .where((r) => r.serial == row.serial && r.binCode == row.fromBin)
+            .fold(0.0, (s, r) => s + r.quantity);
+    return [
+      if (held <= 1e-9)
+        ScanProblem.notInBin
+      else if (row.serial == null && takenFrom(line.itemCode, row.fromBin, batch: row.batch) > held + 1e-9)
+        ScanProblem.binShort,
+      if (overOf(line) > 0) ScanProblem.overLine,
+    ];
+  }
+
   double get totalNow => rows.fold(0, (s, r) => s + r.quantity);
   int get activeLines => {for (final r in rows) r.lineNum}.length;
 
@@ -147,12 +226,14 @@ class TfrState {
   double stockOf(String itemCode) =>
       (stock[itemCode] ?? const <StockRecord>[]).fold(0, (s, r) => s + r.quantity);
 
+  /// What the rows here take of [itemCode] (of [batch], when given) in [bin].
+  double takenFrom(String itemCode, String bin, {String? batch}) => rows
+      .where((r) => r.fromBin == bin && (batch == null || r.batch == batch) && line(r.lineNum).itemCode == itemCode)
+      .fold(0, (s, r) => s + r.quantity);
+
   /// [stockIn] less what the rows here already take.
   double freeIn(String itemCode, String bin, {String? batch}) {
-    final taken = rows
-        .where((r) => r.fromBin == bin && (batch == null || r.batch == batch) && line(r.lineNum).itemCode == itemCode)
-        .fold(0.0, (s, r) => s + r.quantity);
-    final free = stockIn(itemCode, bin, batch: batch) - taken;
+    final free = stockIn(itemCode, bin, batch: batch) - takenFrom(itemCode, bin, batch: batch);
     return free > 1e-9 ? free : 0;
   }
 
@@ -176,6 +257,8 @@ class TfrState {
     int? selectedRow,
     bool clearSelectedRow = false,
     ScanNotice? notice,
+    List<({String itemCode, TransferRow row})>? gone,
+    Set<int>? unsure,
   }) =>
       TfrState(
         request: request,
@@ -189,7 +272,12 @@ class TfrState {
         selected: selected ?? this.selected,
         selectedRow: clearSelectedRow ? null : (selectedRow ?? this.selectedRow),
         notice: notice ?? this.notice,
+        gone: gone ?? this.gone,
+        unsure: unsure ?? this.unsure,
       );
+
+  /// What a [DocDraft] keeps of this.
+  Object get _kept => (rows, sourceBins, chosenBins, destination, destinationLocked, selected, selectedRow);
 }
 
 class TransferFromRequestController extends AsyncNotifier<TfrState> {
@@ -197,15 +285,30 @@ class TransferFromRequestController extends AsyncNotifier<TfrState> {
   final int docEntry;
   int _seq = 0;
 
+  /// The last posting, when SAP never answered it.
+  UnansweredPost<TransferRow>? _unanswered;
+
+  /// Where the scans are kept on the device, and for whom.
+  late DocDrafts<TransferRow> _drafts;
+  late String _owner;
+
   @override
-  Future<TfrState> build() async {
-    _pallets.clear();
+  Future<TfrState> build() {
+    _drafts = ref.read(transferDraftsProvider.notifier);
+    _owner = ref.read(scanDraftOwnerProvider);
+    return _load();
+  }
+
+  /// The request as SAP holds it now, with the scans kept of it.
+  Future<TfrState> _load() async {
+    final draft = ref.read(transferDraftsProvider)[docEntry];
+    final scanned = {for (final r in draft?.rows ?? const <TransferRow>[]) r.lineNum};
     final repo = ref.read(inventoryRepositoryProvider);
     final req = await ref.read(transferRequestRepositoryProvider).request(docEntry);
     final items = await repo.items(req.lines.map((l) => l.itemCode));
     final stock = <String, List<StockRecord>>{};
     final bins = <int, String>{};
-    for (final line in req.lines.where((l) => l.openQty > 0)) {
+    for (final line in req.lines.where((l) => l.openQty > 0 || scanned.contains(l.lineNum))) {
       final rows = stock[line.itemCode] ??= await _stockOf(line.itemCode, req.fromWarehouse);
       final byBin = <String, double>{};
       for (final r in rows) {
@@ -214,7 +317,7 @@ class TransferFromRequestController extends AsyncNotifier<TfrState> {
       if (byBin.isEmpty) continue;
       bins[line.lineNum] = byBin.entries.reduce((a, b) => a.value >= b.value ? a : b).key;
     }
-    return TfrState(
+    final s = TfrState(
       request: req,
       items: items,
       stock: stock,
@@ -224,6 +327,94 @@ class TransferFromRequestController extends AsyncNotifier<TfrState> {
       selected: null,
       notice: ScanNotice(ScanTone.info, NoticeCode.ready),
     );
+    if (draft != null) return _resume(draft, s);
+    _unanswered = null;
+    _pallets.clear();
+    return s;
+  }
+
+  /// Goes on with a paused transfer, checked against what SAP holds now.
+  Future<TfrState> _resume(DocDraft<TransferRow> draft, TfrState s) async {
+    final req = s.request;
+    final r = draft.resume(
+      open: {for (final l in req.lines) l.lineNum: l.openQty},
+      still: (row, item) =>
+          req.lines.any((l) => l.lineNum == row.lineNum && l.itemCode == item) &&
+          (row.to == null || row.to!.warehouseCode == req.toWarehouse),
+    );
+    _unanswered = r.unanswered;
+    _seq = draft.rows.fold(_seq, (m, row) => max(m, row.id));
+    _pallets.clear();
+    var next = s.copyWith(gone: r.gone, unsure: r.unsure);
+    if (r.rows.isNotEmpty) {
+      final lines = {for (final l in req.lines) l.lineNum};
+      final chosen = {
+        for (final MapEntry(:key, value: bin) in draft.bins.entries)
+          if (lines.contains(int.parse(key))) int.parse(key): bin,
+      };
+      final sameTarget = draft.destination.warehouseCode == req.toWarehouse;
+      next = next.copyWith(
+        rows: r.rows,
+        sourceBins: {...s.sourceBins, ...chosen},
+        chosenBins: {...chosen.keys},
+        destination: sameTarget ? draft.destination : null,
+        destinationLocked: sameTarget && draft.destinationLocked,
+        selected: lines.contains(draft.selected) ? draft.selected : null,
+        selectedRow: r.rows.any((row) => row.id == draft.selectedRow) ? draft.selectedRow : null,
+      );
+      _pallets.addAll(draft.pallets);
+    }
+    // Kept as it is until the user has seen what is dropped.
+    if (r.gone.isEmpty) await _store(next, draft.changedAt);
+    return next.copyWith(
+      notice: resumedNotice(
+        count: r.rows.length,
+        misfits: r.rows.where((row) => next.problemsOf(row).isNotEmpty).length,
+        inSap: r.inSap,
+        at: draft.changedAt,
+      ),
+    );
+  }
+
+  /// The user has seen the scans that no longer fit ([TfrState.gone]).
+  void dropGone() {
+    _emit(_s.copyWith(gone: const []));
+    unawaited(_keep());
+  }
+
+  /// The user's answer about [TfrState.unsure]: SAP holds these rows and they
+  /// leave the list, or they are still to be posted.
+  void settleUnsure({required bool inSap}) {
+    final sent = _unanswered;
+    _unanswered = null;
+    _emit(_s.copyWith(rows: inSap ? sent?.leftOf(_s.rows) : null, unsure: const {}));
+    unawaited(_keep());
+  }
+
+  /// Keeps what is scanned on the device, after every change, until it is
+  /// posted in SAP or removed: the user can stop at any moment.
+  Future<void> _keep() => _inPallet ? Future.value() : _store(_s, DateTime.now());
+
+  Future<void> _store(TfrState s, DateTime changedAt) {
+    if (s.rows.isEmpty) return _drafts.remove(_owner, docEntry);
+    return _drafts.put(
+      _owner,
+      DocDraft(
+        docEntry: docEntry,
+        docNum: s.request.docNum,
+        title: '${s.request.fromWarehouse} → ${s.request.toWarehouse}',
+        changedAt: changedAt,
+        rows: s.rows,
+        items: {for (final r in s.rows) r.lineNum: s.line(r.lineNum).itemCode},
+        destination: s.destination,
+        destinationLocked: s.destinationLocked,
+        bins: {for (final n in s.chosenBins) '$n': ?s.sourceBins[n]},
+        selected: s.selected,
+        selectedRow: s.selectedRow,
+        pallets: {..._pallets},
+        unanswered: _unanswered,
+      ),
+    );
   }
 
   Future<List<StockRecord>> _stockOf(String itemCode, String whs) async => [
@@ -232,7 +423,11 @@ class TransferFromRequestController extends AsyncNotifier<TfrState> {
       ];
 
   TfrState get _s => state.requireValue;
-  void _emit(TfrState s) => state = AsyncData(s);
+  void _emit(TfrState s) {
+    final before = _s._kept;
+    state = AsyncData(s);
+    if (before != s._kept) unawaited(_keep());
+  }
 
   ScanTone _say(ScanTone tone, NoticeCode code, [Map<String, String> args = const {}]) {
     _emit(_s.copyWith(notice: ScanNotice(tone, code, args)));
@@ -289,20 +484,29 @@ class TransferFromRequestController extends AsyncNotifier<TfrState> {
   /// NVEs taken in on this screen (legacy `_allreadyScannedNves`).
   final _pallets = <String>{};
 
+  /// A pallet is being taken in, all or nothing: kept once it is complete.
+  bool _inPallet = false;
+
   Future<ScanTone> _scanPallet(ScanResolution res) async {
     final sscc = res.pallet!.sscc;
     if (_pallets.contains(sscc)) return _say(ScanTone.warning, NoticeCode.duplicateBarcode, {'code': sscc});
     final before = _s;
-    final tone = await scanPalletContents(
-      res,
-      scanLine: (line) async => _scanItem(line),
-      notice: () => _s.notice,
-      rollback: (keep) => _emit(before.copyWith(notice: keep)),
-      say: _say,
-      mounted: () => ref.mounted,
-    );
-    if (tone != ScanTone.error) _pallets.add(sscc);
-    return tone;
+    _inPallet = true;
+    try {
+      final tone = await scanPalletContents(
+        res,
+        scanLine: (line) async => _scanItem(line),
+        notice: () => _s.notice,
+        rollback: (keep) => _emit(before.copyWith(notice: keep)),
+        say: _say,
+        mounted: () => ref.mounted,
+      );
+      if (tone != ScanTone.error) _pallets.add(sscc);
+      return tone;
+    } finally {
+      _inPallet = false;
+      if (ref.mounted) unawaited(_keep());
+    }
   }
 
   List<TransferRow> _replaced(TransferRow row) => [for (final r in _s.rows) r.id == row.id ? row : r];
@@ -550,20 +754,23 @@ class TransferFromRequestController extends AsyncNotifier<TfrState> {
         // Stock taken twice: rows of one item, bin and batch count together.
         {
           for (final r in _s.rows)
-            if (_taken(r) > _s.stockIn(_s.line(r.lineNum).itemCode, r.fromBin, batch: r.batch) + 1e-9)
-              _s.line(r.lineNum).itemCode: _s.stockIn(_s.line(r.lineNum).itemCode, r.fromBin, batch: r.batch),
+            for (final p in _s.problemsOf(r))
+              if (p != ScanProblem.overLine)
+                _s.line(r.lineNum).itemCode: p == ScanProblem.notInBin
+                    ? 0
+                    : _s.stockIn(_s.line(r.lineNum).itemCode, r.fromBin, batch: r.batch),
         },
         hasBin: _s.allHaveTargets,
       );
 
-  double _taken(TransferRow row) => _s.rows
-      .where((r) =>
-          r.fromBin == row.fromBin &&
-          r.batch == row.batch &&
-          _s.line(r.lineNum).itemCode == _s.line(row.lineNum).itemCode)
-      .fold(0, (s, r) => s + r.quantity);
-
   Future<PostingResult> post() async {
+    // SAP may hold the last one after all: the same goods must not be moved
+    // twice.
+    if (_unanswered != null) {
+      state = AsyncData(await _load());
+      if (_s.gone.isNotEmpty || _s.unsure.isNotEmpty) throw const SapException(unansweredChanged);
+      if (_s.rows.isEmpty) return _posted(alreadyIn(SapObject.stockTransfer));
+    }
     final s = _s;
     final inputs = [
       for (final r in s.rows)
@@ -576,12 +783,31 @@ class TransferFromRequestController extends AsyncNotifier<TfrState> {
           serial: r.serial,
         ),
     ];
-    final result = await ref.read(transferRequestRepositoryProvider).transferFromRequest(
-          docEntry,
-          s.destination.binCode ?? '',
-          inputs,
-          user: ref.read(currentUserNameProvider),
-        );
+    try {
+      return _posted(await ref.read(transferRequestRepositoryProvider).transferFromRequest(
+        docEntry,
+        s.destination.binCode ?? '',
+        inputs,
+        user: ref.read(currentUserNameProvider),
+        // Kept on the device before it is sent: the app may be closed, or the
+        // battery empty, before SAP answers.
+        onSend: (open) {
+          _unanswered = UnansweredPost(open: open, rows: s.rows);
+          return _keep();
+        },
+      ));
+    } on SapException catch (e) {
+      // SAP answered that it did not save it.
+      if (e.failure == null && _unanswered != null) {
+        _unanswered = null;
+        unawaited(_keep());
+      }
+      rethrow;
+    }
+  }
+
+  PostingResult _posted(PostingResult result) {
+    unawaited(_drafts.remove(_owner, docEntry));
     ref.read(dataRevisionProvider.notifier).bump();
     if (ref.mounted) ref.invalidateSelf();
     return result;

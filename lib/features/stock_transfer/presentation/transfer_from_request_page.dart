@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,7 +23,9 @@ import '../../../shared/models/documents.dart';
 import '../../../shared/models/item.dart';
 import '../../../shared/models/location.dart';
 import '../../../shared/state/data_providers.dart';
+import '../../../shared/state/scan_drafts.dart';
 import '../../../shared/state/session_controller.dart';
+import '../../../shared/widgets/paused_scans.dart';
 import '../application/transfer_from_request_controller.dart';
 
 /// Stock transfer (OWTR) based on an inventory transfer request (OWTQ).
@@ -163,6 +167,31 @@ class _TransferFromRequestPageState extends ConsumerState<TransferFromRequestPag
         onPost: _ctrl.post,
       ),
     );
+    if (mounted) await _askAboutScans();
+  }
+
+  /// What only the user can settle about the scans of a paused transfer. No
+  /// scan is taken before it is answered. Not over the review: posting from
+  /// there may find it out too, and then it is asked back here.
+  bool _asking = false;
+  Future<void> _askAboutScans() async {
+    final s = ref.read(transferFromRequestProvider(widget.docEntry)).value;
+    if (s == null || _asking || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    final l = context.l10n;
+    final unsure = [for (final r in s.rows) if (s.unsure.contains(r.id)) r];
+    _asking = true;
+    await askAboutScans(
+      context,
+      gone: s.gone,
+      unsure: [for (final r in unsure) (itemCode: s.line(r.lineNum).itemCode, row: r)],
+      openNow: [
+        for (final n in {for (final r in unsure) r.lineNum})
+          '${s.line(n).itemCode}\n${l.openInSapNow(Fmt.qty(s.line(n).openQty), Fmt.qty(s.line(n).quantity))}',
+      ],
+      onGone: _ctrl.dropGone,
+      onSettled: (inSap) => _ctrl.settleUnsure(inSap: inSap),
+    );
+    _asking = false;
     if (mounted) _scanKey.currentState?.focus();
   }
 
@@ -174,6 +203,7 @@ class _TransferFromRequestPageState extends ConsumerState<TransferFromRequestPag
     final s = async.value;
     ref.listen(transferFromRequestProvider(widget.docEntry), (prev, next) {
       final a = prev?.value, b = next.value;
+      if (b != null && (b.gone.isNotEmpty || b.unsure.isNotEmpty)) unawaited(_askAboutScans());
       if (a == null || b == null || !identical(a.request, b.request)) return;
       if (b.rows.length > a.rows.length) scrollToLastRow(_scroll);
     });
@@ -193,97 +223,105 @@ class _TransferFromRequestPageState extends ConsumerState<TransferFromRequestPag
                   : null),
     ];
 
-    return FunctionKeyScope(
-      keys: keys,
-      allowDelete: () => _scanKey.currentState?.isFieldEmpty ?? true,
-      child: WorkflowScaffold(
-        title: l.moduleTransferFromRequest,
-        object: SapObject.stockTransfer,
-        subtitle: s == null ? null : Fmt.doc(SapObject.transferRequest, s.request.docNum),
-        actions: const [ScanIndicator()],
-        header: s == null
-            ? null
-            : LocationHeader(
-                // ⊖ follows the selected row or line.
-                from: LocationRef(s.request.fromWarehouse, row?.fromBin ?? s.chosenBin(s.selected)),
-                to: s.destination,
-                usesFrom: true,
-                usesTo: true,
-                locked: s.destinationLocked,
-                onPickFrom: s.selected == null
-                    ? null
-                    : () => _pickSource(s, s.line(s.selected!)),
-                onPickTo: () => _pickDestination(s),
-                onToggleLock: _ctrl.toggleLock,
-              ),
-        body: AsyncValueView(
-          value: async,
-          onRetry: () => ref.invalidate(transferFromRequestProvider(widget.docEntry)),
-          data: (s) => Column(
-            children: [
-              // Fixed, so its message stays in sight while the rows scroll.
-              ScanPanel(key: _scanKey, onScan: _ctrl.handleScan, notice: s.notice),
-              Expanded(
-                child: ListView(
-                  controller: _scroll,
-                  padding: const EdgeInsets.only(bottom: AppSpace.lg),
-                  children: [
-                    DocumentHeader(
-                      object: SapObject.transferRequest,
-                      docNum: s.request.docNum,
-                      title: '${whs[s.request.fromWarehouse]?.name ?? s.request.fromWarehouse} → ${whs[s.request.toWarehouse]?.name ?? s.request.toWarehouse}',
-                      subtitle: s.request.remarks.isEmpty ? s.request.requester : '${s.request.remarks} · ${s.request.requester}',
-                      progress: s.request.progress,
-                      badges: [DueBadge(due: s.request.dueDate)],
-                      meta: [(Icons.format_list_bulleted_rounded, l.linesCount(s.openLines.length))],
-                    ),
-                    // As on the other document screens, a line disappears once
-                    // fully scanned; every scan is its own row below.
-                    SectionHeader(
-                      title: l.requestLines,
-                      count: s.toScanLines.length,
-                      trailing: TextButton.icon(
-                        onPressed: s.toScanLines.isEmpty ? null : _ctrl.fillAll,
-                        icon: const Icon(Icons.auto_fix_high_rounded, size: 18),
-                        label: Text(l.fillAvailable),
-                      ),
-                    ),
-                    for (final line in s.toScanLines) _inset(_lineTile(s, line)),
-                    if (s.rows.isNotEmpty) ...[
-                      SectionHeader(title: l.scannedRows, count: s.rows.length),
-                      for (final row in s.rows)
-                        _inset(
-                          _TransferRowTile(
-                            row: row,
-                            code: s.line(row.lineNum).itemCode,
-                            item: s.items[s.line(row.lineNum).itemCode],
-                            selected: s.selectedRow == row.id,
-                            max: _ctrl.maxOf(row),
-                            available: s.stockIn(s.line(row.lineNum).itemCode, row.fromBin, batch: row.batch),
-                            onTap: () => _editRow(s, row),
-                            onQty: (q) => _ctrl.setRowQty(row.id, q),
-                            onRemove: () => _ctrl.removeRow(row.id),
-                          ),
-                          key: ValueKey('row-${row.id}'),
-                        ),
-                    ],
-                  ],
+    return PopScope(
+      onPopInvokedWithResult: (popped, _) {
+        final paused = ref.read(transferDraftsProvider)[widget.docEntry];
+        if (popped && paused != null) showPausedToast(context, paused.rows.length);
+      },
+      child: FunctionKeyScope(
+        keys: keys,
+        allowDelete: () => _scanKey.currentState?.isFieldEmpty ?? true,
+        child: WorkflowScaffold(
+          title: l.moduleTransferFromRequest,
+          object: SapObject.stockTransfer,
+          subtitle: s == null ? null : Fmt.doc(SapObject.transferRequest, s.request.docNum),
+          actions: const [ScanIndicator()],
+          header: s == null
+              ? null
+              : LocationHeader(
+                  // ⊖ follows the selected row or line.
+                  from: LocationRef(s.request.fromWarehouse, row?.fromBin ?? s.chosenBin(s.selected)),
+                  to: s.destination,
+                  usesFrom: true,
+                  usesTo: true,
+                  locked: s.destinationLocked,
+                  onPickFrom: s.selected == null
+                      ? null
+                      : () => _pickSource(s, s.line(s.selected!)),
+                  onPickTo: () => _pickDestination(s),
+                  onToggleLock: _ctrl.toggleLock,
                 ),
-              ),
-            ],
+          body: AsyncValueView(
+            value: async,
+            onRetry: () => ref.invalidate(transferFromRequestProvider(widget.docEntry)),
+            data: (s) => Column(
+              children: [
+                // Fixed, so its message stays in sight while the rows scroll.
+                ScanPanel(key: _scanKey, onScan: _ctrl.handleScan, notice: s.notice),
+                Expanded(
+                  child: ListView(
+                    controller: _scroll,
+                    padding: const EdgeInsets.only(bottom: AppSpace.lg),
+                    children: [
+                      DocumentHeader(
+                        object: SapObject.transferRequest,
+                        docNum: s.request.docNum,
+                        title: '${whs[s.request.fromWarehouse]?.name ?? s.request.fromWarehouse} → ${whs[s.request.toWarehouse]?.name ?? s.request.toWarehouse}',
+                        subtitle: s.request.remarks.isEmpty ? s.request.requester : '${s.request.remarks} · ${s.request.requester}',
+                        progress: s.request.progress,
+                        badges: [DueBadge(due: s.request.dueDate)],
+                        meta: [(Icons.format_list_bulleted_rounded, l.linesCount(s.openLines.length))],
+                      ),
+                      // As on the other document screens, a line disappears once
+                      // fully scanned; every scan is its own row below.
+                      SectionHeader(
+                        title: l.requestLines,
+                        count: s.toScanLines.length,
+                        trailing: TextButton.icon(
+                          onPressed: s.toScanLines.isEmpty ? null : _ctrl.fillAll,
+                          icon: const Icon(Icons.auto_fix_high_rounded, size: 18),
+                          label: Text(l.fillAvailable),
+                        ),
+                      ),
+                      for (final line in s.toScanLines) _inset(_lineTile(s, line)),
+                      if (s.rows.isNotEmpty) ...[
+                        SectionHeader(title: l.scannedRows, count: s.rows.length),
+                        for (final row in s.rows)
+                          _inset(
+                            _TransferRowTile(
+                              row: row,
+                              code: s.line(row.lineNum).itemCode,
+                              item: s.items[s.line(row.lineNum).itemCode],
+                              selected: s.selectedRow == row.id,
+                              max: _ctrl.maxOf(row),
+                              available: s.stockIn(s.line(row.lineNum).itemCode, row.fromBin, batch: row.batch),
+                              problems: s.problemsOf(row),
+                              over: s.overOf(s.line(row.lineNum)),
+                              onTap: () => _editRow(s, row),
+                              onQty: (q) => _ctrl.setRowQty(row.id, q),
+                              onRemove: () => _ctrl.removeRow(row.id),
+                            ),
+                            key: ValueKey('row-${row.id}'),
+                          ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
+          bottomBar: s == null
+              ? null
+              : ScanActionBar(
+                  keys: keys,
+                  summary: l.transferringNow(Fmt.qty(s.totalNow)),
+                  detail: l.linesCount(s.activeLines),
+                  saveTooltip: l.previewTransfer,
+                  onSave: s.activeLines == 0 ? null : () => _preview(s),
+                  onRemoveAll: s.activeLines == 0 ? null : _removeAll,
+                  onRemoveSelected: row != null || lineHasRows ? () => _removeSelected(s) : null,
+                ),
         ),
-        bottomBar: s == null
-            ? null
-            : ScanActionBar(
-                keys: keys,
-                summary: l.transferringNow(Fmt.qty(s.totalNow)),
-                detail: l.linesCount(s.activeLines),
-                saveTooltip: l.previewTransfer,
-                onSave: s.activeLines == 0 ? null : () => _preview(s),
-                onRemoveAll: s.activeLines == 0 ? null : _removeAll,
-                onRemoveSelected: row != null || lineHasRows ? () => _removeSelected(s) : null,
-              ),
       ),
     );
   }
@@ -347,6 +385,8 @@ class _TransferRowTile extends StatelessWidget {
     required this.selected,
     required this.max,
     required this.available,
+    required this.problems,
+    required this.over,
     required this.onTap,
     required this.onQty,
     required this.onRemove,
@@ -360,6 +400,10 @@ class _TransferRowTile extends StatelessWidget {
 
   /// What the row's source bin holds of its batch.
   final double available;
+
+  /// Why it can't be posted as it is, and how much too much its line holds.
+  final List<ScanProblem> problems;
+  final double over;
   final VoidCallback onTap;
   final ValueChanged<double> onQty;
   final VoidCallback onRemove;
@@ -367,6 +411,7 @@ class _TransferRowTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final wrongBin = problems.any((v) => v != ScanProblem.overLine);
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpace.xs),
       child: SwipeToRemove(
@@ -376,7 +421,7 @@ class _TransferRowTile extends StatelessWidget {
           code: code,
           description: item?.description ?? '',
           selected: selected,
-          statusColor: row.to == null ? p.warning : p.success,
+          statusColor: problems.isNotEmpty ? p.danger : (row.to == null ? p.warning : p.success),
           onTap: onTap,
           onLongPress: onTap,
           footer: LineLocations(
@@ -386,7 +431,11 @@ class _TransferRowTile extends StatelessWidget {
             to: row.to?.label,
             missing: context.l10n.lineScanBin,
           ),
-          chips: [..._rowChips(row), AvailableChip(available)],
+          chips: [
+            ..._rowChips(row),
+            AvailableChip(available, tone: wrongBin ? Tone.danger : Tone.neutral),
+            for (final problem in problems) ScanProblemChip(problem, over: over, uom: item?.uom ?? ''),
+          ],
           trailing: RowQuantity(
             value: row.quantity,
             step: row.step,

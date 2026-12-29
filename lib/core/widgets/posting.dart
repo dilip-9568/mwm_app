@@ -270,6 +270,7 @@ class _TransactionReviewPageState extends State<TransactionReviewPage> {
       showToast(
         context,
         switch (result.object) {
+          _ when result.alreadySaved => l.alreadyInSap,
           SapObject.delivery => l.postedDeliveryMessage(number),
           SapObject.pickList when result.partial => l.postedPickListPartialMessage(number),
           SapObject.pickList => l.postedPickListMessage(number),

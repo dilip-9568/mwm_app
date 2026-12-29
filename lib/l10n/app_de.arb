@@ -620,5 +620,18 @@
   "overPickedTitle": "Zu viel gepickt",
   "overPickedMessage": "Der Kundenauftrag wurde verringert, nachdem diese Artikel gepickt wurden. Der Pick muss in SAP Business One korrigiert werden.",
   "overPickedLine": "{item}: {picked} gepickt, {required} benötigt",
-  "issueOverPicked": "{item}: In SAP sind {picked} gepickt, der Kundenauftrag benötigt aber nur noch {required}. Bitte den Pick in SAP Business One korrigieren."
+  "issueOverPicked": "{item}: In SAP sind {picked} gepickt, der Kundenauftrag benötigt aber nur noch {required}. Bitte den Pick in SAP Business One korrigieren.",
+  "docScansGoneTitle": "Zeilen nicht mehr auf dem Beleg",
+  "docScansUnsureMessage": "SAP hat beim Buchen nicht geantwortet, und dieselben Zeilen wurden seitdem geändert. Bitte den Beleg in SAP prüfen.",
+  "openInSapNow": "In SAP jetzt offen: {qty} von {total}",
+  "alreadyInSap": "SAP hatte dies schon gespeichert. Es wurde nichts erneut gesendet.",
+  "pausedOrderClosedMessage": "Diese Bestellung ist in SAP nicht mehr offen: Sie wurde vollständig geliefert, geschlossen oder storniert. Diese Scans sind nur auf diesem Gerät.",
+  "openOrder": "Bestellung öffnen",
+  "pausedRequestClosedMessage": "Diese Umlagerungsanforderung ist in SAP nicht mehr offen: Sie wurde vollständig umgelagert, geschlossen oder storniert. Diese Scans sind nur auf diesem Gerät.",
+  "openRequest": "Anforderung öffnen",
+  "noPausedDocs": "Nichts pausiert",
+  "noPausedDocsHint": "Scans, mit denen Sie einen Beleg verlassen, bleiben auf diesem Gerät und erscheinen hier, bis sie in SAP gebucht sind.",
+  "leaveScansTitle": "Ohne Speichern verlassen?",
+  "leaveScansMessage": "{count, plural, =1{1 gescannte Zeile ist noch nicht in SAP. Sie geht} other{{count} gescannte Zeilen sind noch nicht in SAP. Sie gehen}} verloren, wenn Sie jetzt gehen.",
+  "leaveScans": "Verlassen"
 }

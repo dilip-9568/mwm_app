@@ -122,6 +122,7 @@ class PostingResult {
     required this.quantity,
     this.summary = '',
     this.partial = false,
+    this.alreadySaved = false,
   });
 
   final SapObject object;
@@ -133,4 +134,8 @@ class PostingResult {
 
   /// Saved with lines still open (a partial pick).
   final bool partial;
+
+  /// Nothing was sent: SAP had saved it the time before, without an answer.
+  /// Its number is not known then.
+  final bool alreadySaved;
 }

@@ -420,7 +420,9 @@ class ServiceLayerClient {
       }
     }
     if (parts.length != posts.length) {
-      throw SapException('Service Layer \$batch returned ${parts.length} of ${posts.length} replies.');
+      // SAP may have saved them: as good as no answer.
+      throw SapException('Service Layer \$batch returned ${parts.length} of ${posts.length} replies.',
+          failure: 'batch-${parts.length}-of-${posts.length}');
     }
     for (final (i, p) in parts.indexed) {
       SapErrorLog.success(

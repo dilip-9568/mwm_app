@@ -1,12 +1,9 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../app/theme/tokens.dart';
 import '../../../core/utilities/context_ext.dart';
-import '../../../core/utilities/formatters.dart';
 import '../../../core/utilities/labels.dart';
 import '../../../core/widgets/document_card.dart';
 import '../../../core/widgets/feedback.dart';
@@ -15,9 +12,10 @@ import '../../../core/widgets/skeleton.dart';
 import '../../../core/widgets/status_badge.dart';
 import '../../../core/widgets/workflow_scaffold.dart';
 import '../../../shared/models/documents.dart';
+import '../../../shared/state/scan_drafts.dart';
+import '../../../shared/widgets/paused_scans.dart';
 import '../application/pick_drafts.dart';
 import '../application/picking_controller.dart';
-import 'scans_dialog.dart';
 
 enum _PickFilter { all, paused, high, partial }
 
@@ -45,25 +43,6 @@ class _PickListPageState extends ConsumerState<PickListPage> {
     final q = _query.trim().toLowerCase();
     return q.isEmpty || texts.any((t) => t.toLowerCase().contains(q));
   }
-
-  /// A paused list SAP does not offer for picking any more.
-  Future<void> _openClosed(PickDraft draft) async {
-    final l = context.l10n;
-    final open = await showScansDialog(
-      context,
-      title: Fmt.doc(SapObject.pickList, draft.absEntry),
-      message: l.pausedClosedMessage,
-      scans: [for (final p in draft.scans) (itemCode: draft.items[p.lineNum] ?? '', pick: p)],
-      confirmLabel: l.openPickList,
-      otherLabel: l.deleteScans,
-    );
-    if (open == null || !mounted) return;
-    if (open) return unawaited(context.push('/picking/${draft.absEntry}'));
-    await ref.read(pickDraftsProvider.notifier).remove(ref.read(pickDraftOwnerProvider), draft.absEntry);
-  }
-
-  Widget _pausedBadge(PickDraft draft) => StatusBadge(
-      label: context.l10n.pausedScans(draft.scans.length), tone: Tone.accent, icon: Icons.pause_circle_outline_rounded);
 
   @override
   Widget build(BuildContext context) {
@@ -119,14 +98,18 @@ class _PickListPageState extends ConsumerState<PickListPage> {
                     itemBuilder: (_, i) {
                       if (i < closed.length) {
                         final d = closed[i];
-                        return DocumentCard(
+                        return ClosedDraftCard(
                           object: SapObject.pickList,
                           docNum: d.absEntry,
                           title: d.customer,
-                          status: StatusBadge(label: l.statusNotOpenInSap, tone: Tone.warning),
-                          flags: [_pausedBadge(d)],
-                          meta: [(Icons.schedule_rounded, Fmt.dateTime(d.changedAt))],
-                          onTap: () => _openClosed(d),
+                          changedAt: d.changedAt,
+                          scans: [for (final p in d.scans) p.named(d.items[p.lineNum] ?? '')],
+                          message: l.pausedClosedMessage,
+                          openLabel: l.openPickList,
+                          onOpen: () => context.push('/picking/${d.absEntry}'),
+                          onDelete: () => ref
+                              .read(pickDraftsProvider.notifier)
+                              .remove(ref.read(scanDraftOwnerProvider), d.absEntry),
                         );
                       }
                       final p = list[i - closed.length];
@@ -137,7 +120,7 @@ class _PickListPageState extends ConsumerState<PickListPage> {
                         subtitle: '${l.salesOrderRef(p.salesOrderNum)} · ${p.shipTo}',
                         status: StatusBadge(label: p.status.label(l), tone: p.status.tone, dot: true),
                         flags: [
-                          if (drafts[p.absEntry] case final draft?) _pausedBadge(draft),
+                          if (drafts[p.absEntry] case final draft?) PausedBadge(draft.scans.length),
                           if (p.overPicked)
                             StatusBadge(label: l.overPickedTitle, tone: Tone.danger, icon: Icons.warning_amber_rounded),
                           if (p.priority != Priority.normal) StatusBadge(label: p.priority.label(l), tone: p.priority.tone),

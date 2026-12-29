@@ -17,6 +17,7 @@ import 'package:mwm_app/shared/repositories/providers.dart';
 import 'package:mwm_app/shared/repositories/service_layer/service_layer_client.dart' show SapException;
 import 'package:mwm_app/shared/repositories/settings_repository.dart';
 import 'package:mwm_app/shared/state/session_controller.dart';
+import 'package:mwm_app/shared/state/scan_drafts.dart';
 import 'package:mwm_app/shared/state/settings_controller.dart';
 import 'package:mwm_app/shared/validation/validators.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -1761,8 +1762,8 @@ void main() {
       final c = await restart();
       expect(scans(), three);
       expect([for (final p in state().scans) c.problemsOf(p)], [
-        [PickProblem.overLine],
-        [PickProblem.overLine],
+        [ScanProblem.overLine],
+        [ScanProblem.overLine],
         isEmpty,
       ]);
       expect(state().overOf(0), 1.5);
@@ -1781,9 +1782,9 @@ void main() {
       final c = await restart();
       expect(scans(), three);
       expect([for (final p in state().scans) c.problemsOf(p)], [
-        [PickProblem.binShort],
+        [ScanProblem.binShort],
         isEmpty,
-        [PickProblem.notInBin],
+        [ScanProblem.notInBin],
       ]);
       expect([
         for (final i in c.validate())
@@ -1818,7 +1819,7 @@ void main() {
     test('a serial SAP holds by now is not picked again', () async {
       Pick serial(int id, String serial) => Pick(id: id, lineNum: 0, bin: 'MGS1', quantity: 1, serial: serial);
       await container.read(pickDraftsProvider.notifier).put(
-            container.read(pickDraftOwnerProvider),
+            container.read(scanDraftOwnerProvider),
             PickDraft(
               absEntry: 3,
               customer: 'Customer',
@@ -1847,7 +1848,7 @@ void main() {
       expect(state().pickedOf(0), 2);
       expect(state().notice!.code, NoticeCode.scansMisfit);
       // The fake stock holds no serials, so S2 is not in its bin.
-      expect(c.problemsOf(state().scans.single), [PickProblem.notInBin]);
+      expect(c.problemsOf(state().scans.single), [ScanProblem.notInBin]);
       expect(c.validate().where((i) => i.isError).single.args, {'item': 'C · S2', 'available': '0'});
     });
 

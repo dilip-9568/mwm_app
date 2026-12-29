@@ -11,8 +11,10 @@ import 'package:mwm_app/shared/models/transaction.dart';
 import 'package:mwm_app/shared/repositories/document_repositories.dart';
 import 'package:mwm_app/shared/repositories/inventory_repository.dart';
 import 'package:mwm_app/shared/repositories/providers.dart';
+import 'package:mwm_app/shared/repositories/settings_repository.dart';
 import 'package:mwm_app/shared/state/settings_controller.dart';
 import 'package:mwm_app/shared/validation/validators.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 const _items = {
   'A': Item(code: 'A', description: 'A', group: '', uom: 'Kg', gtin: ''),
@@ -92,7 +94,7 @@ class _Orders implements PurchaseOrderRepository {
 
   @override
   Future<PostingResult> postReceipt(int docEntry, LocationRef destination, List<ReceiptLineInput> lines,
-      {required String user}) async {
+      {required String user, Future<void> Function(Map<int, double> open)? onSend}) async {
     posted = lines;
     return PostingResult(object: SapObject.goodsReceiptPo, docNum: 1, postedAt: DateTime(2026), lineCount: 1, quantity: 1);
   }
@@ -111,7 +113,10 @@ void main() {
   setUp(() async {
     inventory = _Inventory();
     orders = _Orders();
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
     final container = ProviderContainer(overrides: [
+      sharedPreferencesProvider.overrideWithValue(prefs),
       inventoryRepositoryProvider.overrideWithValue(inventory),
       purchaseOrderRepositoryProvider.overrideWithValue(orders),
       barcodeParserProvider.overrideWithValue(const BarcodeParser()),

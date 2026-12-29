@@ -2181,4 +2181,52 @@ class AppLocalizationsHu extends AppLocalizations {
   String issueOverPicked(String item, String picked, String required) {
     return '$item: az SAP-ban $picked van kiszedve, de a vevői rendeléshez már csak $required kell. Javítsa a szedést az SAP Business One-ban.';
   }
+
+  @override
+  String get docScansGoneTitle => 'Sorok, amelyek már nincsenek a bizonylaton';
+
+  @override
+  String get docScansUnsureMessage =>
+      'Az SAP nem válaszolt a könyveléskor, és ugyanezeket a sorokat azóta módosították. Ellenőrizze a bizonylatot az SAP-ban.';
+
+  @override
+  String openInSapNow(String qty, String total) {
+    return 'Most nyitott az SAP-ban: $qty / $total';
+  }
+
+  @override
+  String get alreadyInSap =>
+      'Az SAP ezt már korábban elmentette. Semmi nem lett újra elküldve.';
+
+  @override
+  String get pausedOrderClosedMessage =>
+      'Ez a beszerzési rendelés az SAP-ban már nem nyitott: teljesen bevételezték, lezárták vagy törölték. Ezek a beolvasások csak ezen az eszközön vannak.';
+
+  @override
+  String get openOrder => 'Rendelés megnyitása';
+
+  @override
+  String get pausedRequestClosedMessage =>
+      'Ez az áttárolási igény az SAP-ban már nem nyitott: teljesen áttárolták, lezárták vagy törölték. Ezek a beolvasások csak ezen az eszközön vannak.';
+
+  @override
+  String get openRequest => 'Igény megnyitása';
+
+  @override
+  String get noPausedDocs => 'Nincs szüneteltetett bizonylat';
+
+  @override
+  String get noPausedDocsHint =>
+      'Ha elhagy egy bizonylatot, a beolvasások ezen az eszközön maradnak, és itt láthatók, amíg nincsenek könyvelve az SAP-ban.';
+
+  @override
+  String get leaveScansTitle => 'Kilép mentés nélkül?';
+
+  @override
+  String leaveScansMessage(int count) {
+    return '$count beolvasott sor még nincs az SAP-ban. Ha most kilép, elvesznek.';
+  }
+
+  @override
+  String get leaveScans => 'Kilépés';
 }

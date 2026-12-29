@@ -12,8 +12,10 @@ import 'package:mwm_app/shared/models/transaction.dart';
 import 'package:mwm_app/shared/repositories/document_repositories.dart';
 import 'package:mwm_app/shared/repositories/inventory_repository.dart';
 import 'package:mwm_app/shared/repositories/providers.dart';
+import 'package:mwm_app/shared/repositories/settings_repository.dart';
 import 'package:mwm_app/shared/state/settings_controller.dart';
 import 'package:mwm_app/shared/validation/validators.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 const _items = {
   'K': Item(code: 'K', description: 'K', group: '', uom: 'Kg', gtin: '', management: ItemManagement.batch),
@@ -87,7 +89,7 @@ class _Requests implements TransferRequestRepository {
 
   @override
   Future<PostingResult> transferFromRequest(int docEntry, String destinationBin, List<RequestTransferInput> lines,
-      {required String user}) async {
+      {required String user, Future<void> Function(Map<int, double> open)? onSend}) async {
     posted = lines;
     return PostingResult(object: SapObject.stockTransfer, docNum: 1, postedAt: DateTime(2026), lineCount: 1, quantity: 1);
   }
@@ -105,7 +107,10 @@ void main() {
 
   setUp(() async {
     requests = _Requests();
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
     final container = ProviderContainer(overrides: [
+      sharedPreferencesProvider.overrideWithValue(prefs),
       inventoryRepositoryProvider.overrideWithValue(_Inventory()),
       transferRequestRepositoryProvider.overrideWithValue(requests),
       barcodeParserProvider.overrideWithValue(const BarcodeParser()),

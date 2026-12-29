@@ -11,7 +11,6 @@ import '../../../core/utilities/context_ext.dart';
 import '../../../core/utilities/formatters.dart';
 import '../../../core/utilities/labels.dart';
 import '../../../core/widgets/document_card.dart';
-import '../../../core/widgets/feedback.dart';
 import '../../../core/widgets/item_line_tile.dart';
 import '../../../core/widgets/location.dart';
 import '../../../core/widgets/posting.dart';
@@ -28,9 +27,10 @@ import '../../../shared/models/item.dart';
 import '../../../shared/models/location.dart';
 import '../../../shared/state/data_providers.dart';
 import '../../../shared/state/session_controller.dart';
+import '../../../shared/state/scan_drafts.dart';
+import '../../../shared/widgets/paused_scans.dart';
 import '../application/pick_drafts.dart';
 import '../application/picking_controller.dart';
-import 'scans_dialog.dart';
 
 /// Guided picking for one pick list: go to bin → scan bin → scan item.
 class PickingPage extends ConsumerStatefulWidget {
@@ -184,7 +184,7 @@ class _PickingPageState extends ConsumerState<PickingPage> {
         context,
         title: l.scansGoneTitle,
         message: l.scansGoneMessage,
-        scans: s.gone,
+        scans: [for (final g in s.gone) g.pick.named(g.itemCode)],
         confirmLabel: l.ok,
         mustAnswer: true,
       );
@@ -203,7 +203,7 @@ class _PickingPageState extends ConsumerState<PickingPage> {
         ],
         scans: [
           for (final p in s.scans)
-            if (s.unsure.contains(p.lineNum)) (itemCode: s.line(p.lineNum).itemCode, pick: p),
+            if (s.unsure.contains(p.lineNum)) p.named(s.line(p.lineNum).itemCode),
         ],
         confirmLabel: l.scansNotInSap,
         otherLabel: l.scansAreInSap,
@@ -317,9 +317,7 @@ class _PickingPageState extends ConsumerState<PickingPage> {
     return PopScope(
       onPopInvokedWithResult: (popped, _) {
         final paused = ref.read(pickDraftsProvider)[widget.absEntry];
-        if (popped && paused != null) {
-          showToast(context, l.pausedToast(paused.scans.length), icon: Icons.pause_circle_rounded);
-        }
+        if (popped && paused != null) showPausedToast(context, paused.scans.length);
       },
       child: FunctionKeyScope(
         keys: keys,
@@ -525,7 +523,7 @@ class _PickTile extends StatelessWidget {
   final double? available;
 
   /// Why it can't be saved as it is, and how much too much its line holds.
-  final List<PickProblem> problems;
+  final List<ScanProblem> problems;
   final double over;
   final VoidCallback onTap;
   final VoidCallback onChangeBin;
@@ -535,8 +533,7 @@ class _PickTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final l = context.l10n;
-    final wrongBin = problems.any((v) => v != PickProblem.overLine);
+    final wrongBin = problems.any((v) => v != ScanProblem.overLine);
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpace.xs),
       child: SwipeToRemove(
@@ -569,16 +566,7 @@ class _PickTile extends StatelessWidget {
             if (pick.batch != null) LineChip(icon: Icons.layers_rounded, text: pick.batch!),
             if (pick.serial != null) LineChip(icon: Icons.tag_rounded, text: pick.serial!),
             if (available case final stock?) AvailableChip(stock, tone: wrongBin ? Tone.danger : Tone.neutral),
-            for (final problem in problems)
-              LineChip(
-                icon: Icons.warning_amber_rounded,
-                tone: Tone.danger,
-                text: switch (problem) {
-                  PickProblem.overLine => l.pickOverLine('${Fmt.qty(over)} ${item?.uom ?? ''}'.trim()),
-                  PickProblem.binShort => l.pickBinShort,
-                  PickProblem.notInBin => l.pickNotInBin,
-                },
-              ),
+            for (final problem in problems) ScanProblemChip(problem, over: over, uom: item?.uom ?? ''),
           ],
           trailing: RowQuantity(
             value: pick.quantity,

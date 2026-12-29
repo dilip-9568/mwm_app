@@ -20,6 +20,7 @@ import 'package:mwm_app/shared/repositories/service_layer/sl_inventory_repositor
 import 'package:mwm_app/shared/repositories/service_layer/sl_session.dart';
 import 'package:mwm_app/shared/repositories/settings_repository.dart';
 import 'package:mwm_app/shared/state/session_controller.dart';
+import 'package:mwm_app/shared/state/scan_drafts.dart';
 import 'package:mwm_app/shared/state/settings_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -302,6 +303,8 @@ void main() {
         ReceiptLineInput(lineNum: 0, quantity: 4, batch: 'X2', to: LocationRef('MGS', 'MGS2')),
       ],
       user: 'test',
+      // Told what is open right before the receipt is sent.
+      onSend: (open) async => expect((open[0], open.length, sl.written.length), (20, 1, 0)),
     );
 
     final line = (sl.written.single.body['DocumentLines'] as List).single as _Json;
@@ -636,7 +639,7 @@ void main() {
         expect(sl.written, isEmpty);
 
         final again = await open(again: a);
-        expect(again._picking.problemsOf(again._state.scans.single), [PickProblem.overLine]);
+        expect(again._picking.problemsOf(again._state.scans.single), [ScanProblem.overLine]);
         expect(again._state.overOf(0), 10);
         await again.setLast(30);
         await again.save();
@@ -974,8 +977,8 @@ void main() {
         'FromWarehouse': 'MGS',
         'ToWarehouse': 'FGS',
         'StockTransferLines': [
-          {'LineNum': 0, 'ItemCode': 'K', 'Quantity': 10, 'RemainingOpenInventoryQuantity': 10},
-          {'LineNum': 1, 'ItemCode': 'P', 'Quantity': 5, 'RemainingOpenInventoryQuantity': 5},
+          {'LineNum': 0, 'ItemCode': 'K', 'Quantity': 10, 'RemainingOpenQuantity': 10},
+          {'LineNum': 1, 'ItemCode': 'P', 'Quantity': 5, 'RemainingOpenQuantity': 5},
         ],
       },
     });
@@ -990,6 +993,7 @@ void main() {
         RequestTransferInput(lineNum: 0, quantity: 1, fromBin: 'MGS1', toBin: 'FGS2', batch: 'X1'),
       ],
       user: 'test',
+      onSend: (open) async => expect((open[0], open[1], sl.written.length), (10, 5, 0)),
     );
 
     final [k, p] = (sl.written.single.body['StockTransferLines'] as List).cast<_Json>();
@@ -1007,6 +1011,48 @@ void main() {
     // Without a bin of its own a row goes to the transfer's destination.
     expect((p['BaseLine'], p['Quantity']), (1, 5));
     expect(bins(p), [(from, 13, 5, -1), (to, 21, 5, -1)]);
+  });
+
+  test('more than SAP has open by now is refused before anything is sent', () async {
+    final sl = _FakeSl({
+      'PurchaseOrders(5)': {
+        'DocEntry': 5,
+        'DocNum': 50,
+        'CardCode': 'V1',
+        'DocumentLines': [
+          {'LineNum': 0, 'ItemCode': 'P', 'Quantity': 10, 'RemainingOpenQuantity': 2, 'WarehouseCode': 'MGS'},
+        ],
+      },
+      'InventoryTransferRequests(9)': {
+        'DocEntry': 9,
+        'DocNum': 90,
+        'FromWarehouse': 'MGS',
+        'ToWarehouse': 'FGS',
+        'StockTransferLines': [
+          {'LineNum': 0, 'ItemCode': 'P', 'Quantity': 10, 'RemainingOpenQuantity': 2},
+        ],
+      },
+    });
+    final session = await sl.open();
+    final inventory = SlInventoryRepository(session);
+    Matcher refused(String doc) => throwsA(isA<SapException>()
+        .having((e) => e.message, 'message', startsWith('$doc line 1 (P) has only 2 open, not 3.'))
+        // So that the scans are not taken for a posting SAP never answered.
+        .having((e) => e.failure, 'failure', isNull));
+    await expectLater(
+        SlPurchaseOrderRepository(session, await _activity(), inventory).postReceipt(
+            5, const LocationRef('MGS', 'MGS1'), const [
+          ReceiptLineInput(lineNum: 0, quantity: 2),
+          ReceiptLineInput(lineNum: 0, quantity: 1),
+        ], user: 'test', onSend: (_) async => fail('nothing is sent')),
+        refused('PO 50'));
+    await expectLater(
+        SlTransferRequestRepository(session, await _activity(), inventory).transferFromRequest(9, 'FGS1', const [
+          RequestTransferInput(lineNum: 0, quantity: 2, fromBin: 'MGS1'),
+          RequestTransferInput(lineNum: 0, quantity: 1, fromBin: 'MGS1'),
+        ], user: 'test', onSend: (_) async => fail('nothing is sent')),
+        refused('Request 90'));
+    expect(sl.written, isEmpty);
   });
 
   group('Inventory Count', () {

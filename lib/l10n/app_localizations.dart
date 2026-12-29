@@ -3687,6 +3687,84 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{item}: {picked} are picked in SAP, but the sales order now needs only {required}. Correct the pick in SAP Business One.'**
   String issueOverPicked(String item, String picked, String required);
+
+  /// No description provided for @docScansGoneTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Lines no longer on this document'**
+  String get docScansGoneTitle;
+
+  /// No description provided for @docScansUnsureMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'SAP did not answer when they were posted, and somebody changed the same lines since. Check the document in SAP.'**
+  String get docScansUnsureMessage;
+
+  /// No description provided for @openInSapNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Open in SAP now: {qty} of {total}'**
+  String openInSapNow(String qty, String total);
+
+  /// No description provided for @alreadyInSap.
+  ///
+  /// In en, this message translates to:
+  /// **'SAP had saved this already. Nothing was sent again.'**
+  String get alreadyInSap;
+
+  /// No description provided for @pausedOrderClosedMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'This purchase order is not open in SAP any more: it was received in full, closed or cancelled. These scans are only on this device.'**
+  String get pausedOrderClosedMessage;
+
+  /// No description provided for @openOrder.
+  ///
+  /// In en, this message translates to:
+  /// **'Open order'**
+  String get openOrder;
+
+  /// No description provided for @pausedRequestClosedMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'This transfer request is not open in SAP any more: it was transferred in full, closed or cancelled. These scans are only on this device.'**
+  String get pausedRequestClosedMessage;
+
+  /// No description provided for @openRequest.
+  ///
+  /// In en, this message translates to:
+  /// **'Open request'**
+  String get openRequest;
+
+  /// No description provided for @noPausedDocs.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing paused'**
+  String get noPausedDocs;
+
+  /// No description provided for @noPausedDocsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Scans you leave a document with are kept on this device and shown here until they are posted in SAP.'**
+  String get noPausedDocsHint;
+
+  /// No description provided for @leaveScansTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Leave without saving?'**
+  String get leaveScansTitle;
+
+  /// No description provided for @leaveScansMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 scanned line is not in SAP yet. It} other{{count} scanned lines are not in SAP yet. They}} will be lost if you leave now.'**
+  String leaveScansMessage(int count);
+
+  /// No description provided for @leaveScans.
+  ///
+  /// In en, this message translates to:
+  /// **'Leave'**
+  String get leaveScans;
 }
 
 class _AppLocalizationsDelegate

@@ -704,6 +704,24 @@ List<Json> _list(Object? v) => ((v as List?) ?? const []).cast<Json>();
 Iterable<String> _lineItems(Object? lines) => _list(lines).map((l) => '${l['ItemCode']}');
 String _since(int days) => sapDate(DateTime.now().subtract(Duration(days: days)));
 
+/// What [doc] has open of each line of [rows] (line and quantity), given its
+/// [lines] (item and open quantity) as SAP holds them now. Throws when the
+/// rows of a line take more.
+Map<int, double> _stillOpen(String doc, List<(int, double)> rows, Map<int, (String, double)> lines) {
+  final wanted = <int, double>{};
+  for (final (n, qty) in rows) {
+    wanted[n] = (wanted[n] ?? 0) + qty;
+  }
+  for (final MapEntry(key: n, value: qty) in wanted.entries) {
+    final (item, open) = lines[n] ?? (null, 0.0);
+    if (qty > open + 1e-9) {
+      throw SapException('$doc line ${n + 1}${item == null ? '' : ' ($item)'} has only ${_qty(open)} open, '
+          'not ${_qty(qty)}. It changed in SAP: go back and open it again. Nothing was saved.');
+    }
+  }
+  return {for (final n in wanted.keys) n: lines[n]!.$2};
+}
+
 // ---------------------------------------------------------------------------
 // Goods Receipt PO (OPDN) against purchase orders (OPOR)
 // ---------------------------------------------------------------------------
@@ -770,22 +788,12 @@ class SlPurchaseOrderRepository implements PurchaseOrderRepository {
 
   @override
   Future<PostingResult> postReceipt(int docEntry, LocationRef destination, List<ReceiptLineInput> lines,
-      {required String user}) async {
+      {required String user, Future<void> Function(Map<int, double> open)? onSend}) async {
     // Read again: a receipt posted elsewhere since the screen loaded the
     // order must not push a line over its open quantity.
     final po = await order(docEntry);
-    final requested = <int, double>{};
-    for (final l in lines) {
-      requested[l.lineNum] = (requested[l.lineNum] ?? 0) + l.quantity;
-    }
-    for (final e in requested.entries) {
-      final line = po.lines.where((l) => l.lineNum == e.key).firstOrNull;
-      final open = line?.openQty ?? 0;
-      if (e.value > open + 1e-9) {
-        throw SapException('PO ${po.docNum} line ${e.key + 1}${line == null ? '' : ' (${line.itemCode})'} has only '
-            '${_qty(open)} open, not ${_qty(e.value)}. The order changed in SAP; reload it.');
-      }
-    }
+    final open = _stillOpen('PO ${po.docNum}', [for (final l in lines) (l.lineNum, l.quantity)],
+        {for (final l in po.lines) l.lineNum: (l.itemCode, l.openQty)});
     final byLine = <int, List<_Part>>{};
     // Each line stays in its own warehouse (a PO may mix MGS and FGS); its
     // scans may go into several bins there.
@@ -809,12 +817,14 @@ class SlPurchaseOrderRepository implements PurchaseOrderRepository {
               itemCode: po.lines.firstWhere((l) => l.lineNum == e.key).itemCode, to: toByLine[e.key]!),
         },
     ];
-    final res = await _d.sl.post('PurchaseDeliveryNotes', {
+    final receipt = {
       ..._d.dates,
       'CardCode': po.vendor.cardCode,
       'Comments': _comments(['MWM', 'PO ${po.docNum}']),
       'DocumentLines': docLines,
-    });
+    };
+    await onSend?.call(open);
+    final res = await _d.sl.post('PurchaseDeliveryNotes', receipt);
     return _d.record(SapObject.goodsReceiptPo, _int(res['DocNum']), [for (final l in lines) l.quantity], po.vendor.name, user);
   }
 }
@@ -1353,13 +1363,16 @@ class SlTransferRequestRepository implements TransferRequestRepository {
 
   @override
   Future<PostingResult> transferFromRequest(int docEntry, String destinationBin, List<RequestTransferInput> lines,
-      {required String user}) async {
+      {required String user, Future<void> Function(Map<int, double> open)? onSend}) async {
     // The request's type (OWTQ.U_stType) and, per line, its destination
     // warehouse (WTQ1.U_dWhsCode, read only when the company has it).
     final hasType = await _d.session.hasUserField('OWTQ', 'stType');
     final raw = await _d.sl.get('InventoryTransferRequests($docEntry)',
         query: {r'$select': hasType ? '$_select,U_stType' : _select});
     final req = await _withItems(raw);
+    // As for a receipt: another transfer may have taken from it meanwhile.
+    final open = _stillOpen('Request ${req.docNum}', [for (final l in lines) (l.lineNum, l.quantity)],
+        {for (final l in req.lines) l.lineNum: (l.itemCode, l.openQty)});
     final requestType = hasType ? (raw['U_stType'] as String?)?.trim() : null;
     final destByLine = {
       for (final l in _list(raw['StockTransferLines'])) _int(l['LineNum']): '${l['U_dWhsCode'] ?? ''}'.trim(),
@@ -1433,6 +1446,7 @@ class SlTransferRequestRepository implements TransferRequestRepository {
     final targets = {for (final i in lines) i.toBin ?? to.label};
     final summary = 'OWTQ ${req.docNum} · ${req.fromWarehouse} → ${targets.join(', ')}';
     final quantities = [for (final l in docLines) _num(l['Quantity'])];
+    await onSend?.call(open);
     if (git == null) {
       final res = await _d.sl.post('StockTransfers', transfer);
       return _d.record(SapObject.stockTransfer, _int(res['DocNum']), quantities, summary, user);

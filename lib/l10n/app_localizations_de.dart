@@ -2276,4 +2276,58 @@ class AppLocalizationsDe extends AppLocalizations {
   String issueOverPicked(String item, String picked, String required) {
     return '$item: In SAP sind $picked gepickt, der Kundenauftrag benötigt aber nur noch $required. Bitte den Pick in SAP Business One korrigieren.';
   }
+
+  @override
+  String get docScansGoneTitle => 'Zeilen nicht mehr auf dem Beleg';
+
+  @override
+  String get docScansUnsureMessage =>
+      'SAP hat beim Buchen nicht geantwortet, und dieselben Zeilen wurden seitdem geändert. Bitte den Beleg in SAP prüfen.';
+
+  @override
+  String openInSapNow(String qty, String total) {
+    return 'In SAP jetzt offen: $qty von $total';
+  }
+
+  @override
+  String get alreadyInSap =>
+      'SAP hatte dies schon gespeichert. Es wurde nichts erneut gesendet.';
+
+  @override
+  String get pausedOrderClosedMessage =>
+      'Diese Bestellung ist in SAP nicht mehr offen: Sie wurde vollständig geliefert, geschlossen oder storniert. Diese Scans sind nur auf diesem Gerät.';
+
+  @override
+  String get openOrder => 'Bestellung öffnen';
+
+  @override
+  String get pausedRequestClosedMessage =>
+      'Diese Umlagerungsanforderung ist in SAP nicht mehr offen: Sie wurde vollständig umgelagert, geschlossen oder storniert. Diese Scans sind nur auf diesem Gerät.';
+
+  @override
+  String get openRequest => 'Anforderung öffnen';
+
+  @override
+  String get noPausedDocs => 'Nichts pausiert';
+
+  @override
+  String get noPausedDocsHint =>
+      'Scans, mit denen Sie einen Beleg verlassen, bleiben auf diesem Gerät und erscheinen hier, bis sie in SAP gebucht sind.';
+
+  @override
+  String get leaveScansTitle => 'Ohne Speichern verlassen?';
+
+  @override
+  String leaveScansMessage(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count gescannte Zeilen sind noch nicht in SAP. Sie gehen',
+      one: '1 gescannte Zeile ist noch nicht in SAP. Sie geht',
+    );
+    return '$_temp0 verloren, wenn Sie jetzt gehen.';
+  }
+
+  @override
+  String get leaveScans => 'Verlassen';
 }

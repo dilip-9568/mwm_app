@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -22,8 +24,10 @@ import '../../../core/widgets/workflow_scaffold.dart';
 import '../../../shared/models/documents.dart';
 import '../../../shared/models/item.dart';
 import '../../../shared/models/location.dart';
+import '../../../shared/state/scan_drafts.dart';
 import '../../../shared/state/session_controller.dart';
 import '../../../shared/validation/validators.dart';
+import '../../../shared/widgets/paused_scans.dart';
 import '../application/grpo_controller.dart';
 
 /// Receive goods against one purchase order (OPDN based on OPOR).
@@ -127,6 +131,31 @@ class _PoReceiptPageState extends ConsumerState<PoReceiptPage> {
         onPost: _ctrl.post,
       ),
     );
+    if (mounted) await _askAboutScans();
+  }
+
+  /// What only the user can settle about the scans of a paused receipt. No
+  /// scan is taken before it is answered. Not over the review: posting from
+  /// there may find it out too, and then it is asked back here.
+  bool _asking = false;
+  Future<void> _askAboutScans() async {
+    final s = ref.read(grpoControllerProvider(widget.docEntry)).value;
+    if (s == null || _asking || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    final l = context.l10n;
+    final unsure = [for (final r in s.rows) if (s.unsure.contains(r.id)) r];
+    _asking = true;
+    await askAboutScans(
+      context,
+      gone: s.gone,
+      unsure: [for (final r in unsure) (itemCode: s.line(r.lineNum).itemCode, row: r)],
+      openNow: [
+        for (final n in {for (final r in unsure) r.lineNum})
+          '${s.line(n).itemCode}\n${l.openInSapNow(Fmt.qty(s.line(n).openQty), Fmt.qty(s.line(n).orderedQty))}',
+      ],
+      onGone: _ctrl.dropGone,
+      onSettled: (inSap) => _ctrl.settleUnsure(inSap: inSap),
+    );
+    _asking = false;
     if (mounted) _scanKey.currentState?.focus();
   }
 
@@ -160,6 +189,8 @@ class _PoReceiptPageState extends ConsumerState<PoReceiptPage> {
       to: s.destinationOf(row),
       selected: s.selectedRow == row.id,
       max: _ctrl.maxOf(row),
+      problems: s.problemsOf(row),
+      over: s.overOf(line),
       onTap: edit,
       onQty: (q) => _ctrl.updateRow(row.id, row.draft.copyWith(quantity: q)),
       onRemove: () => _ctrl.removeRow(row.id),
@@ -173,6 +204,7 @@ class _PoReceiptPageState extends ConsumerState<PoReceiptPage> {
     final s = async.value;
     ref.listen(grpoControllerProvider(widget.docEntry), (prev, next) {
       final a = prev?.value, b = next.value;
+      if (b != null && (b.gone.isNotEmpty || b.unsure.isNotEmpty)) unawaited(_askAboutScans());
       if (a == null || b == null || !identical(a.po, b.po)) return;
       if (b.rows.length > a.rows.length) scrollToLastRow(_scroll);
     });
@@ -194,80 +226,86 @@ class _PoReceiptPageState extends ConsumerState<PoReceiptPage> {
       FnKey(LogicalKeyboardKey.tab, 'Tab', l.fnNext, Icons.keyboard_tab_rounded, s == null ? null : _ctrl.selectNext),
     ];
 
-    return FunctionKeyScope(
-      keys: keys,
-      allowDelete: () => _scanKey.currentState?.isFieldEmpty ?? true,
-      child: WorkflowScaffold(
-        title: l.moduleGoodsReceiptPo,
-        object: SapObject.goodsReceiptPo,
-        subtitle: s == null ? null : Fmt.doc(SapObject.purchaseOrder, s.po.docNum),
-        actions: const [ScanIndicator()],
-        header: s == null
-            ? null
-            : LocationHeader(
-                to: s.shown(s.destination),
-                usesTo: true,
-                locked: s.destinationLocked,
-                onPickTo: () => _pickDestination(s),
-                onToggleLock: _ctrl.toggleLock,
-              ),
-        body: AsyncValueView(
-          value: async,
-          onRetry: () => ref.invalidate(grpoControllerProvider(widget.docEntry)),
-          data: (s) => Column(
-            children: [
-              // Fixed, so its message stays in sight while the rows scroll.
-              ScanPanel(
-                key: _scanKey,
-                onScan: _ctrl.handleScan,
-                notice: s.notice,
-              ),
-              Expanded(
-                child: ListView(
-                  controller: _scroll,
-                  padding: const EdgeInsets.only(bottom: AppSpace.lg),
-                  children: [
-                    DocumentHeader(
-                      object: SapObject.purchaseOrder,
-                      docNum: s.po.docNum,
-                      title: s.po.vendor.name,
-                      subtitle: s.po.vendorRef == null ? s.po.vendor.cardCode : '${s.po.vendor.cardCode} · ${l.vendorRef}: ${s.po.vendorRef}',
-                      progress: s.po.progress,
-                      badges: [DueBadge(due: s.po.dueDate)],
-                      meta: [
-                        (Icons.format_list_bulleted_rounded, l.linesCount(s.po.lines.length)),
-                        (Icons.event_rounded, Fmt.date(s.po.dueDate)),
-                      ],
-                    ),
-                    // As the legacy terminal: lines received in full before are
-                    // not listed (CIT_EWS GetPurchaseOrder drops OpenQty 0), and a
-                    // line disappears once fully scanned (its template row is
-                    // removed). Every scan is its own row below, the latest last.
-                    SectionHeader(title: l.orderLines, count: s.toScanLines.length),
-                    for (final line in s.toScanLines) _inset(_tile(s, line)),
-                    if (s.rows.isNotEmpty) ...[
-                      SectionHeader(title: l.scannedRows, count: s.rows.length),
-                      for (final row in s.rows) _inset(_rowTile(s, row), key: ValueKey('row-${row.id}')),
-                    ],
-                  ],
+    return PopScope(
+      onPopInvokedWithResult: (popped, _) {
+        final paused = ref.read(receiptDraftsProvider)[widget.docEntry];
+        if (popped && paused != null) showPausedToast(context, paused.rows.length);
+      },
+      child: FunctionKeyScope(
+        keys: keys,
+        allowDelete: () => _scanKey.currentState?.isFieldEmpty ?? true,
+        child: WorkflowScaffold(
+          title: l.moduleGoodsReceiptPo,
+          object: SapObject.goodsReceiptPo,
+          subtitle: s == null ? null : Fmt.doc(SapObject.purchaseOrder, s.po.docNum),
+          actions: const [ScanIndicator()],
+          header: s == null
+              ? null
+              : LocationHeader(
+                  to: s.shown(s.destination),
+                  usesTo: true,
+                  locked: s.destinationLocked,
+                  onPickTo: () => _pickDestination(s),
+                  onToggleLock: _ctrl.toggleLock,
                 ),
-              ),
-            ],
+          body: AsyncValueView(
+            value: async,
+            onRetry: () => ref.invalidate(grpoControllerProvider(widget.docEntry)),
+            data: (s) => Column(
+              children: [
+                // Fixed, so its message stays in sight while the rows scroll.
+                ScanPanel(
+                  key: _scanKey,
+                  onScan: _ctrl.handleScan,
+                  notice: s.notice,
+                ),
+                Expanded(
+                  child: ListView(
+                    controller: _scroll,
+                    padding: const EdgeInsets.only(bottom: AppSpace.lg),
+                    children: [
+                      DocumentHeader(
+                        object: SapObject.purchaseOrder,
+                        docNum: s.po.docNum,
+                        title: s.po.vendor.name,
+                        subtitle: s.po.vendorRef == null ? s.po.vendor.cardCode : '${s.po.vendor.cardCode} · ${l.vendorRef}: ${s.po.vendorRef}',
+                        progress: s.po.progress,
+                        badges: [DueBadge(due: s.po.dueDate)],
+                        meta: [
+                          (Icons.format_list_bulleted_rounded, l.linesCount(s.po.lines.length)),
+                          (Icons.event_rounded, Fmt.date(s.po.dueDate)),
+                        ],
+                      ),
+                      // As the legacy terminal: lines received in full before are
+                      // not listed (CIT_EWS GetPurchaseOrder drops OpenQty 0), and a
+                      // line disappears once fully scanned (its template row is
+                      // removed). Every scan is its own row below, the latest last.
+                      SectionHeader(title: l.orderLines, count: s.toScanLines.length),
+                      for (final line in s.toScanLines) _inset(_tile(s, line)),
+                      if (s.rows.isNotEmpty) ...[
+                        SectionHeader(title: l.scannedRows, count: s.rows.length),
+                        for (final row in s.rows) _inset(_rowTile(s, row), key: ValueKey('row-${row.id}')),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
+          bottomBar: s == null
+              ? null
+              : ScanActionBar(
+                  keys: keys,
+                  summary: l.receivingNow(Fmt.qty(s.totalNow)),
+                  detail: l.linesCount(s.activeLines),
+                  saveTooltip: l.previewPosting,
+                  onSave: s.activeLines == 0 ? null : () => _preview(s),
+                  onRemoveAll: s.rows.isEmpty ? null : _removeAll,
+                  onRemoveSelected: s.row(s.selectedRow) != null || (listedSelection && s.rowsOf(s.selected!).isNotEmpty)
+                      ? () => _removeSelected(s)
+                      : null,
+                ),
         ),
-        bottomBar: s == null
-            ? null
-            : ScanActionBar(
-                keys: keys,
-                summary: l.receivingNow(Fmt.qty(s.totalNow)),
-                detail: l.linesCount(s.activeLines),
-                saveTooltip: l.previewPosting,
-                onSave: s.activeLines == 0 ? null : () => _preview(s),
-                onRemoveAll: s.rows.isEmpty ? null : _removeAll,
-                onRemoveSelected: s.row(s.selectedRow) != null || (listedSelection && s.rowsOf(s.selected!).isNotEmpty)
-                    ? () => _removeSelected(s)
-                    : null,
-              ),
       ),
     );
   }
@@ -330,6 +368,8 @@ class _ReceiptRowTile extends StatelessWidget {
     required this.to,
     required this.selected,
     required this.max,
+    required this.problems,
+    required this.over,
     required this.onTap,
     required this.onQty,
     required this.onRemove,
@@ -341,6 +381,10 @@ class _ReceiptRowTile extends StatelessWidget {
   final LocationRef to;
   final bool selected;
   final double max;
+
+  /// Why it can't be posted as it is, and how much too much its line holds.
+  final List<ScanProblem> problems;
+  final double over;
   final VoidCallback onTap;
   final ValueChanged<double> onQty;
   final VoidCallback onRemove;
@@ -360,7 +404,7 @@ class _ReceiptRowTile extends StatelessWidget {
           code: code,
           description: item?.description ?? '',
           selected: selected,
-          statusColor: missingBatch ? p.danger : p.success,
+          statusColor: missingBatch || problems.isNotEmpty ? p.danger : p.success,
           onTap: onTap,
           onLongPress: onTap,
           footer: LineLocations(usesTo: true, to: to.label, missing: l.lineScanBin),
@@ -369,6 +413,7 @@ class _ReceiptRowTile extends StatelessWidget {
             if (missingBatch) LineChip(icon: Icons.layers_rounded, text: l.batchMissing, tone: Tone.danger),
             for (final serial in draft.serials) LineChip(icon: Icons.tag_rounded, text: serial),
             if (draft.expiry != null) LineChip(icon: Icons.event_rounded, text: Fmt.shortDate(draft.expiry!)),
+            for (final problem in problems) ScanProblemChip(problem, over: over, uom: item?.uom ?? ''),
           ],
           trailing: RowQuantity(
             value: draft.quantity,

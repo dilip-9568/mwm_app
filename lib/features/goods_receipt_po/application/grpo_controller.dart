@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:math';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -10,9 +13,12 @@ import '../../../shared/models/scan_resolution.dart';
 import '../../../shared/models/transaction.dart';
 import '../../../shared/repositories/document_repositories.dart';
 import '../../../shared/repositories/providers.dart';
+import '../../../shared/repositories/service_layer/service_layer_client.dart' show SapException;
 import '../../../shared/state/data_providers.dart';
+import '../../../shared/state/scan_drafts.dart';
 import '../../../shared/state/session_controller.dart';
 import '../../../shared/state/settings_controller.dart';
+import '../../../shared/transaction/doc_draft.dart';
 import '../../../shared/transaction/pallet_scan.dart';
 import '../../../shared/validation/validators.dart';
 
@@ -25,11 +31,43 @@ final openPurchaseOrdersProvider = FutureProvider.autoDispose<List<PurchaseOrder
 /// app: changing or removing it never touches another scan, and one line can
 /// be received in several batches and into several bins.
 @immutable
-class ReceiptRow {
+class ReceiptRow implements DocRow<ReceiptRow> {
   const ReceiptRow({required this.id, required this.lineNum, required this.draft, this.to});
+
+  /// A row kept on the device ([toJson]).
+  ReceiptRow.fromJson(Map<String, Object?> j)
+      : id = j['id'] as int,
+        lineNum = j['line'] as int,
+        draft = ReceiptLineDraft(
+          quantity: (j['qty'] as num).toDouble(),
+          batch: j['batch'] as String?,
+          serials: (j['serials'] as List).cast<String>(),
+          expiry: switch (j['expiry']) { final String d => DateTime.parse(d), _ => null },
+          step: (j['step'] as num).toDouble(),
+        ),
+        to = locationFromJson(j['to']);
+
+  @override
+  Map<String, Object?> toJson() => {
+        'id': id,
+        'line': lineNum,
+        'qty': draft.quantity,
+        'batch': draft.batch,
+        'serials': draft.serials,
+        'expiry': draft.expiry?.toIso8601String(),
+        'step': draft.step,
+        'to': locationToJson(to),
+      };
+
+  @override
   final int id;
+  @override
   final int lineNum;
   final ReceiptLineDraft draft;
+  @override
+  double get quantity => draft.quantity;
+  @override
+  String get place => [?to?.label, ?draft.batch, ...draft.serials].join(' · ');
 
   /// The bin the header showed at the scan; another bin scanned later is for
   /// the next scans. Null while the line's warehouse had no bin yet: the next
@@ -38,7 +76,18 @@ class ReceiptRow {
 
   ReceiptRow copyWith({ReceiptLineDraft? draft, LocationRef? to}) =>
       ReceiptRow(id: id, lineNum: lineNum, draft: draft ?? this.draft, to: to ?? this.to);
+
+  @override
+  ReceiptRow? without(ReceiptRow sent) {
+    final serials = [for (final s in draft.serials) if (!sent.draft.serials.contains(s)) s];
+    final left = draft.serials.isEmpty ? quantity - sent.quantity : serials.length.toDouble();
+    return left < 1e-6 ? null : copyWith(draft: draft.copyWith(quantity: left, serials: serials));
+  }
 }
+
+/// The signed-in user's purchase orders with scans not posted yet.
+final receiptDraftsProvider = NotifierProvider<DocDrafts<ReceiptRow>, Map<int, DocDraft<ReceiptRow>>>(
+    () => DocDrafts('receipt_draft.v1', ReceiptRow.fromJson));
 
 @immutable
 class GrpoState {
@@ -54,6 +103,8 @@ class GrpoState {
     this.selectedRow,
     this.notice,
     this.scannedCodes = const {},
+    this.gone = const [],
+    this.unsure = const {},
   });
 
   final PurchaseOrder po;
@@ -84,6 +135,15 @@ class GrpoState {
   final ScanNotice? notice;
   final Set<String> scannedCodes;
 
+  /// Scans of a paused receipt whose line is not on the order any more, with
+  /// their item: they can't be posted, and are dropped once the user has seen
+  /// them.
+  final List<({String itemCode, ReceiptRow row})> gone;
+
+  /// Rows of which only the user can tell whether SAP holds them already
+  /// ([UnansweredPost.isIn]).
+  final Set<int> unsure;
+
   Iterable<ReceiptRow> rowsOf(int lineNum) => rows.where((r) => r.lineNum == lineNum);
   ReceiptRow? row(int? id) => rows.where((r) => r.id == id).firstOrNull;
 
@@ -95,6 +155,15 @@ class GrpoState {
     final open = line.openQty - quantityOf(line.lineNum);
     return open > 1e-9 ? open : 0;
   }
+
+  /// How much too much is on [line], when SAP has less open than was scanned.
+  double overOf(PoLine line) {
+    final over = quantityOf(line.lineNum) - line.openQty;
+    return over > 1e-9 ? over : 0;
+  }
+
+  /// Why [row] can't be posted as it is; empty when nothing is known.
+  List<ScanProblem> problemsOf(ReceiptRow row) => [if (overOf(line(row.lineNum)) > 0) ScanProblem.overLine];
 
   /// Lines listed on the scan screen: open, and not yet scanned in full.
   List<PoLine> get toScanLines =>
@@ -139,6 +208,8 @@ class GrpoState {
     bool clearSelectedRow = false,
     ScanNotice? notice,
     Set<String>? scannedCodes,
+    List<({String itemCode, ReceiptRow row})>? gone,
+    Set<int>? unsure,
   }) =>
       GrpoState(
         po: po,
@@ -152,7 +223,13 @@ class GrpoState {
         selectedRow: clearSelectedRow ? null : (selectedRow ?? this.selectedRow),
         notice: notice ?? this.notice,
         scannedCodes: scannedCodes ?? this.scannedCodes,
+        gone: gone ?? this.gone,
+        unsure: unsure ?? this.unsure,
       );
+
+  /// What a [DocDraft] keeps of this.
+  Object get _kept =>
+      (rows, destination, destinations, chosen, destinationLocked, selected, selectedRow, scannedCodes);
 }
 
 class GrpoController extends AsyncNotifier<GrpoState> {
@@ -160,8 +237,23 @@ class GrpoController extends AsyncNotifier<GrpoState> {
   final int docEntry;
   int _seq = 0;
 
+  /// The last posting, when SAP never answered it.
+  UnansweredPost<ReceiptRow>? _unanswered;
+
+  /// Where the scans are kept on the device, and for whom.
+  late DocDrafts<ReceiptRow> _drafts;
+  late String _owner;
+
   @override
-  Future<GrpoState> build() async {
+  Future<GrpoState> build() {
+    _drafts = ref.read(receiptDraftsProvider.notifier);
+    _owner = ref.read(scanDraftOwnerProvider);
+    return _load();
+  }
+
+  /// The order as SAP holds it now, with the scans kept of it.
+  Future<GrpoState> _load() async {
+    final draft = ref.read(receiptDraftsProvider)[docEntry];
     final po = await ref.read(purchaseOrderRepositoryProvider).order(docEntry);
     final items = await ref.read(inventoryRepositoryProvider).items(po.lines.map((l) => l.itemCode));
     final all = await ref.read(inventoryRepositoryProvider).warehouses();
@@ -173,17 +265,107 @@ class GrpoController extends AsyncNotifier<GrpoState> {
     }
 
     final destinations = {for (final w in {po.warehouseCode, ...po.warehouses}) w: defaultIn(w)};
-    return GrpoState(
+    final s = GrpoState(
       po: po,
       items: items,
       destination: destinations[po.warehouseCode]!,
       destinations: destinations,
       notice: ScanNotice(ScanTone.info, NoticeCode.ready),
     );
+    if (draft != null) return _resume(draft, s);
+    _unanswered = null;
+    return s;
+  }
+
+  /// Goes on with a paused receipt, checked against what SAP holds now.
+  Future<GrpoState> _resume(DocDraft<ReceiptRow> draft, GrpoState s) async {
+    final r = draft.resume(
+      open: {for (final l in s.po.lines) l.lineNum: l.openQty},
+      still: (row, item) => s.po.lines.any((l) =>
+          l.lineNum == row.lineNum &&
+          l.itemCode == item &&
+          (row.to == null || row.to!.warehouseCode == s.po.warehouseOf(l))),
+    );
+    _unanswered = r.unanswered;
+    _seq = draft.rows.fold(_seq, (m, row) => max(m, row.id));
+    var next = s.copyWith(gone: r.gone, unsure: r.unsure);
+    if (r.rows.isNotEmpty) {
+      final chosen = {
+        for (final MapEntry(key: whs, value: bin) in draft.bins.entries)
+          if (s.destinations.containsKey(whs)) whs: LocationRef(whs, bin),
+      };
+      final destinations = {...s.destinations, ...chosen};
+      final destination = destinations[draft.destination.warehouseCode];
+      next = next.copyWith(
+        rows: r.rows,
+        destination: destination,
+        destinations: destinations,
+        chosen: {...chosen.keys},
+        destinationLocked: draft.destinationLocked && destination != null,
+        selected: s.po.lines.any((l) => l.lineNum == draft.selected) ? draft.selected : null,
+        selectedRow: r.rows.any((row) => row.id == draft.selectedRow) ? draft.selectedRow : null,
+        scannedCodes: draft.pallets,
+      );
+    }
+    // Kept as it is until the user has seen what is dropped.
+    if (r.gone.isEmpty) await _store(next, draft.changedAt);
+    return next.copyWith(
+      notice: resumedNotice(
+        count: r.rows.length,
+        misfits: r.rows.where((row) => next.problemsOf(row).isNotEmpty).length,
+        inSap: r.inSap,
+        at: draft.changedAt,
+      ),
+    );
+  }
+
+  /// The user has seen the scans that no longer fit ([GrpoState.gone]).
+  void dropGone() {
+    _emit(_s.copyWith(gone: const []));
+    unawaited(_keep());
+  }
+
+  /// The user's answer about [GrpoState.unsure]: SAP holds these rows and they
+  /// leave the list, or they are still to be posted.
+  void settleUnsure({required bool inSap}) {
+    final sent = _unanswered;
+    _unanswered = null;
+    _emit(_s.copyWith(rows: inSap ? sent?.leftOf(_s.rows) : null, unsure: const {}));
+    unawaited(_keep());
+  }
+
+  /// Keeps what is scanned on the device, after every change, until it is
+  /// posted in SAP or removed: the user can stop at any moment.
+  Future<void> _keep() => _inPallet ? Future.value() : _store(_s, DateTime.now());
+
+  Future<void> _store(GrpoState s, DateTime changedAt) {
+    if (s.rows.isEmpty) return _drafts.remove(_owner, docEntry);
+    return _drafts.put(
+      _owner,
+      DocDraft(
+        docEntry: docEntry,
+        docNum: s.po.docNum,
+        title: s.po.vendor.name,
+        changedAt: changedAt,
+        rows: s.rows,
+        items: {for (final r in s.rows) r.lineNum: s.line(r.lineNum).itemCode},
+        destination: s.destination,
+        destinationLocked: s.destinationLocked,
+        bins: {for (final w in s.chosen) w: ?s.destinations[w]?.binCode},
+        selected: s.selected,
+        selectedRow: s.selectedRow,
+        pallets: s.scannedCodes,
+        unanswered: _unanswered,
+      ),
+    );
   }
 
   GrpoState get _s => state.requireValue;
-  void _emit(GrpoState s) => state = AsyncData(s);
+  void _emit(GrpoState s) {
+    final before = _s._kept;
+    state = AsyncData(s);
+    if (before != s._kept) unawaited(_keep());
+  }
 
   ScanTone _say(ScanTone tone, NoticeCode code, [Map<String, String> args = const {}]) {
     _emit(_s.copyWith(notice: ScanNotice(tone, code, args)));
@@ -318,6 +500,9 @@ class GrpoController extends AsyncNotifier<GrpoState> {
     return _say(ScanTone.success, NoticeCode.qtyIncreased, {'item': item.code, 'qty': Fmt.qty(now)});
   }
 
+  /// A pallet is being taken in, all or nothing: kept once it is complete.
+  bool _inPallet = false;
+
   /// Each NVE row is received as a scan of its item, into the receiving
   /// bin of its PO line (legacy: template rows matched per NVE row).
   Future<ScanTone> _receivePallet(ScanResolution res) async {
@@ -326,16 +511,22 @@ class GrpoController extends AsyncNotifier<GrpoState> {
       return _say(ScanTone.warning, NoticeCode.duplicateBarcode, {'code': pallet.sscc});
     }
     final before = _s;
-    final tone = await scanPalletContents(
-      res,
-      scanLine: _receiveItem,
-      notice: () => _s.notice,
-      rollback: (keep) => _emit(before.copyWith(notice: keep)),
-      say: _say,
-      mounted: () => ref.mounted,
-    );
-    if (tone != ScanTone.error && ref.mounted) _emit(_s.copyWith(scannedCodes: {..._s.scannedCodes, pallet.sscc}));
-    return tone;
+    _inPallet = true;
+    try {
+      final tone = await scanPalletContents(
+        res,
+        scanLine: _receiveItem,
+        notice: () => _s.notice,
+        rollback: (keep) => _emit(before.copyWith(notice: keep)),
+        say: _say,
+        mounted: () => ref.mounted,
+      );
+      if (tone != ScanTone.error && ref.mounted) _emit(_s.copyWith(scannedCodes: {..._s.scannedCodes, pallet.sscc}));
+      return tone;
+    } finally {
+      _inPallet = false;
+      if (ref.mounted) unawaited(_keep());
+    }
   }
 
   void select(int lineNum) => _emit(_s.copyWith(
@@ -427,6 +618,13 @@ class GrpoController extends AsyncNotifier<GrpoState> {
       _s.po, [for (final r in _s.rows) (r.lineNum, r.draft)], _s.items, hasBin: _s.allHaveBins);
 
   Future<PostingResult> post() async {
+    // SAP may hold the last one after all: it must not get the same goods
+    // twice.
+    if (_unanswered != null) {
+      state = AsyncData(await _load());
+      if (_s.gone.isNotEmpty || _s.unsure.isNotEmpty) throw const SapException(unansweredChanged);
+      if (_s.rows.isEmpty) return _posted(alreadyIn(SapObject.goodsReceiptPo));
+    }
     final s = _s;
     final inputs = [
       for (final r in s.rows)
@@ -439,9 +637,31 @@ class GrpoController extends AsyncNotifier<GrpoState> {
           to: s.destinationOf(r),
         ),
     ];
-    final result = await ref
-        .read(purchaseOrderRepositoryProvider)
-        .postReceipt(docEntry, s.destination, inputs, user: ref.read(currentUserNameProvider));
+    try {
+      return _posted(await ref.read(purchaseOrderRepositoryProvider).postReceipt(
+        docEntry,
+        s.destination,
+        inputs,
+        user: ref.read(currentUserNameProvider),
+        // Kept on the device before it is sent: the app may be closed, or the
+        // battery empty, before SAP answers.
+        onSend: (open) {
+          _unanswered = UnansweredPost(open: open, rows: s.rows);
+          return _keep();
+        },
+      ));
+    } on SapException catch (e) {
+      // SAP answered that it did not save it.
+      if (e.failure == null && _unanswered != null) {
+        _unanswered = null;
+        unawaited(_keep());
+      }
+      rethrow;
+    }
+  }
+
+  PostingResult _posted(PostingResult result) {
+    unawaited(_drafts.remove(_owner, docEntry));
     ref.read(dataRevisionProvider.notifier).bump();
     if (ref.mounted) ref.invalidateSelf();
     return result;

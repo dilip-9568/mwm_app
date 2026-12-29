@@ -2269,4 +2269,58 @@ class AppLocalizationsEn extends AppLocalizations {
   String issueOverPicked(String item, String picked, String required) {
     return '$item: $picked are picked in SAP, but the sales order now needs only $required. Correct the pick in SAP Business One.';
   }
+
+  @override
+  String get docScansGoneTitle => 'Lines no longer on this document';
+
+  @override
+  String get docScansUnsureMessage =>
+      'SAP did not answer when they were posted, and somebody changed the same lines since. Check the document in SAP.';
+
+  @override
+  String openInSapNow(String qty, String total) {
+    return 'Open in SAP now: $qty of $total';
+  }
+
+  @override
+  String get alreadyInSap =>
+      'SAP had saved this already. Nothing was sent again.';
+
+  @override
+  String get pausedOrderClosedMessage =>
+      'This purchase order is not open in SAP any more: it was received in full, closed or cancelled. These scans are only on this device.';
+
+  @override
+  String get openOrder => 'Open order';
+
+  @override
+  String get pausedRequestClosedMessage =>
+      'This transfer request is not open in SAP any more: it was transferred in full, closed or cancelled. These scans are only on this device.';
+
+  @override
+  String get openRequest => 'Open request';
+
+  @override
+  String get noPausedDocs => 'Nothing paused';
+
+  @override
+  String get noPausedDocsHint =>
+      'Scans you leave a document with are kept on this device and shown here until they are posted in SAP.';
+
+  @override
+  String get leaveScansTitle => 'Leave without saving?';
+
+  @override
+  String leaveScansMessage(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count scanned lines are not in SAP yet. They',
+      one: '1 scanned line is not in SAP yet. It',
+    );
+    return '$_temp0 will be lost if you leave now.';
+  }
+
+  @override
+  String get leaveScans => 'Leave';
 }

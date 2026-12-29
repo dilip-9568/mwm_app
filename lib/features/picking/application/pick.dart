@@ -63,6 +63,13 @@ class Pick {
   /// The row as SAP would hold it.
   SavedPick get inSap => (bin: bin, quantity: quantity, batch: batch, serial: serial);
 
+  /// As named when the picker is asked about it.
+  ({String itemCode, String place, double quantity}) named(String itemCode) => (
+        itemCode: itemCode,
+        place: [bin, ?batch, ?serial].where((v) => v.isNotEmpty).join(' · '),
+        quantity: quantity,
+      );
+
   Pick withId(int id) => Pick(
         id: id,
         lineNum: lineNum,
