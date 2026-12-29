@@ -3586,6 +3586,48 @@ abstract class AppLocalizations {
   /// **'SAP Business One rejected the posting'**
   String get postingRejectedTitle;
 
+  /// No description provided for @notSavedTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Not saved in SAP'**
+  String get notSavedTitle;
+
+  /// No description provided for @notSavedMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'SAP did not answer, and the document is not in SAP. Check the connection, then post it again.'**
+  String get notSavedMessage;
+
+  /// No description provided for @noAnswerTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'No answer from SAP'**
+  String get noAnswerTitle;
+
+  /// No description provided for @noAnswerMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'SAP may have saved this or not. Stay on this page and post it again once the connection is back: the app looks in SAP first, so that it is not saved twice.'**
+  String get noAnswerMessage;
+
+  /// No description provided for @noAnswerCheckSapMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'SAP may have saved this document. Look in SAP before you post it again.'**
+  String get noAnswerCheckSapMessage;
+
+  /// No description provided for @savedBeforeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'The last posting is in SAP'**
+  String get savedBeforeTitle;
+
+  /// No description provided for @savedBeforeMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'SAP did not answer the last posting, but saved it as {document} No {number}. Nothing was sent now. Its rows were taken off the list, unless they were scanned again: check what is left and post only goods that are not in that document.'**
+  String savedBeforeMessage(String document, String number);
+
   /// No description provided for @scanLookupFailed.
   ///
   /// In en, this message translates to:

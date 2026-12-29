@@ -1256,11 +1256,36 @@ class SlDeliveryRepository implements DeliveryRepository {
         ..sort((a, b) => b.progress.compareTo(a.progress));
 
   @override
-  Future<PostingResult> postDelivery(int absEntry, {required String user}) async {
-    final raw = await _p.raw(absEntry);
-    final bases = await _p.bases([raw]);
-    final pl = await _p.toModel(raw, bases);
-    // One delivery per customer; a pick list normally holds one.
+  Future<PostingResult> postDelivery(int absEntry, {required String user}) {
+    var quantities = const <double>[];
+    var customer = '';
+    return _p.changing(() => _d.session.posting.post(
+          'DeliveryNotes',
+          key: 'DeliveryNotes of pick list $absEntry',
+          bodies: () async {
+            final raw = await _p.raw(absEntry);
+            final bases = await _p.bases([raw]);
+            customer = (await _p.toModel(raw, bases)).customer.name;
+            final Map<String, List<Json>> byCard;
+            (byCard, quantities) = _picked(raw, bases);
+            // One delivery per customer; a pick list normally holds one.
+            return [
+              for (final MapEntry(key: card, value: lines) in byCard.entries)
+                {
+                  ..._d.dates,
+                  'CardCode': card,
+                  'Comments': _comments(['MWM', 'Pick list $absEntry']),
+                  'DocumentLines': lines,
+                },
+            ];
+          },
+          saved: (docNum) => _d.record(SapObject.delivery, docNum, quantities, customer, user),
+        ));
+  }
+
+  /// What is picked on pick list [raw]: the delivery lines per customer, and
+  /// the quantity of every line.
+  static (Map<String, List<Json>>, List<double>) _picked(Json raw, Map<String, Json> bases) {
     final byCard = <String, List<Json>>{};
     final quantities = <double>[];
     for (final l in _list(raw['PickListsLines'])) {
@@ -1299,17 +1324,7 @@ class SlDeliveryRepository implements DeliveryRepository {
       });
     }
     if (byCard.isEmpty) throw const SapException('Nothing has been picked on this pick list yet.');
-    var docNum = 0;
-    for (final e in byCard.entries) {
-      final res = await _p.changing(() => _d.sl.post('DeliveryNotes', {
-            ..._d.dates,
-            'CardCode': e.key,
-            'Comments': _comments(['MWM', 'Pick list $absEntry']),
-            'DocumentLines': e.value,
-          }));
-      docNum = _int(res['DocNum']);
-    }
-    return _d.record(SapObject.delivery, docNum, quantities, pl.customer.name, user);
+    return (byCard, quantities);
   }
 }
 
@@ -1374,10 +1389,10 @@ class SlTransferRequestRepository implements TransferRequestRepository {
       );
 
   @override
-  Future<PostingResult> create(TxDraft draft, {required String user}) async {
+  Future<PostingResult> create(TxDraft draft, {required String user}) {
     final from = draft.lines.firstOrNull?.from ?? draft.from!;
     final to = draft.lines.firstOrNull?.to ?? draft.to!;
-    final res = await _d.sl.post('InventoryTransferRequests', {
+    final body = {
       ..._d.dates,
       'FromWarehouse': from.warehouseCode,
       'ToWarehouse': to.warehouseCode,
@@ -1393,9 +1408,14 @@ class SlTransferRequestRepository implements TransferRequestRepository {
             'WarehouseCode': to.warehouseCode,
           },
       ],
-    });
-    return _d.record(SapObject.transferRequest, _int(res['DocNum']), [for (final l in draft.lines) l.quantity],
-        '${from.warehouseCode} → ${to.warehouseCode}', user);
+    };
+    return _d.session.posting.post(
+      'InventoryTransferRequests',
+      rows: draft.lines,
+      bodies: () async => [body],
+      saved: (docNum) => _d.record(SapObject.transferRequest, docNum, [for (final l in draft.lines) l.quantity],
+          '${from.warehouseCode} → ${to.warehouseCode}', user),
+    );
   }
 
   @override
@@ -1829,7 +1849,29 @@ class SlTransactionRepository implements TransactionRepository {
   final _Docs _d;
 
   @override
-  Future<PostingResult> post(TxDraft draft, {required String user}) async {
+  Future<PostingResult> post(TxDraft draft, {required String user}) {
+    final from = draft.lines.firstOrNull?.from ?? draft.from;
+    final to = draft.lines.firstOrNull?.to ?? draft.to;
+    final summary = switch (draft.kind) {
+      TxKind.goodsReceipt => draft.reference.isNotEmpty ? draft.reference : '→ ${to!.label}',
+      TxKind.goodsIssue => draft.reason ?? from!.label,
+      _ => '${from!.label} → ${to!.label}',
+    };
+    return _d.session.posting.post(
+      switch (draft.kind) {
+        TxKind.goodsReceipt => 'InventoryGenEntries',
+        TxKind.goodsIssue => 'InventoryGenExits',
+        TxKind.stockTransfer => 'StockTransfers',
+        TxKind.transferRequest => throw UnsupportedError('Transfer requests are created via TransferRequestRepository'),
+      },
+      rows: draft.lines,
+      bodies: () async => [await _body(draft)],
+      saved: (docNum) =>
+          _d.record(draft.kind.sapObject, docNum, [for (final l in draft.lines) l.quantity], summary, user),
+    );
+  }
+
+  Future<Json> _body(TxDraft draft) async {
     final docLines = <Json>[];
     for (final l in draft.lines) {
       final from = l.from ?? draft.from;
@@ -1866,34 +1908,28 @@ class SlTransactionRepository implements TransactionRepository {
     final firstFrom = draft.lines.firstOrNull?.from ?? draft.from;
     final firstTo = draft.lines.firstOrNull?.to ?? draft.to;
     final comments = _comments(['MWM', draft.reference, draft.reason, draft.remarks]);
-    final (path, body) = switch (draft.kind) {
-      TxKind.goodsReceipt => (
-          'InventoryGenEntries',
-          {..._d.dates, 'Comments': comments, ...await _d.goodsFields('OIGN'), 'DocumentLines': docLines}
-        ),
-      TxKind.goodsIssue => (
-          'InventoryGenExits',
-          {..._d.dates, 'Comments': comments, ...await _d.goodsFields('OIGE'), 'DocumentLines': docLines}
-        ),
-      TxKind.stockTransfer => (
-          'StockTransfers',
-          {
-            ..._d.dates,
-            'FromWarehouse': firstFrom!.warehouseCode,
-            'ToWarehouse': firstTo!.warehouseCode,
-            'Comments': comments,
-            ...await _d.binTransferType(),
-            'StockTransferLines': docLines,
-          }
-        ),
+    return switch (draft.kind) {
+      TxKind.goodsReceipt => {
+          ..._d.dates,
+          'Comments': comments,
+          ...await _d.goodsFields('OIGN'),
+          'DocumentLines': docLines,
+        },
+      TxKind.goodsIssue => {
+          ..._d.dates,
+          'Comments': comments,
+          ...await _d.goodsFields('OIGE'),
+          'DocumentLines': docLines,
+        },
+      TxKind.stockTransfer => {
+          ..._d.dates,
+          'FromWarehouse': firstFrom!.warehouseCode,
+          'ToWarehouse': firstTo!.warehouseCode,
+          'Comments': comments,
+          ...await _d.binTransferType(),
+          'StockTransferLines': docLines,
+        },
       TxKind.transferRequest => throw UnsupportedError('Transfer requests are created via TransferRequestRepository'),
     };
-    final res = await _d.sl.post(path, body);
-    final summary = switch (draft.kind) {
-      TxKind.goodsReceipt => draft.reference.isNotEmpty ? draft.reference : '→ ${firstTo!.label}',
-      TxKind.goodsIssue => draft.reason ?? firstFrom!.label,
-      _ => '${firstFrom!.label} → ${firstTo!.label}',
-    };
-    return _d.record(draft.kind.sapObject, _int(res['DocNum']), [for (final l in draft.lines) l.quantity], summary, user);
   }
 }

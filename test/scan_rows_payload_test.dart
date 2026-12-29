@@ -569,17 +569,17 @@ void main() {
     });
 
     test('after a delivery, a load that began before it is not used', () async {
-      final sl = _FakeSl(company(38));
+      final sl = _FakeSl(company(78));
       final (picking, delivery) = await repositories(sl);
       sl.docs['PickLists(1)'] = (sl.docs['PickLists']!['value'] as List).first as _Json;
-      // The first load still waits for its second group when SAP has saved.
-      final second = Completer<void>();
-      sl.onBatch = (n) async => n == 2 ? second.future : null;
+      // The first load still waits for its last group when SAP has saved.
+      final last = Completer<void>();
+      sl.onBatch = (n) async => n == 4 ? last.future : null;
       final posted = delivery.postDelivery(1, user: 'u');
       final before = picking.openPickLists();
       await posted;
       final after = picking.openPickLists();
-      second.complete();
+      last.complete();
       await Future.wait([before, after]);
       expect(listReads(sl), 2);
     });

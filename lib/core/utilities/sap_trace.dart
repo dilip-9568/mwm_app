@@ -115,6 +115,7 @@ abstract final class SapTrace {
   @visibleForTesting
   static String outcome(Object e, {required bool posting}) {
     if (e is SapException) {
+      if (e is UnansweredException && e.saved == SavedInSap.no) return 'NOT SAVED (no answer from SAP: ${e.failure})';
       if (e.failure != null) {
         return posting
             ? 'UNKNOWN (no answer from SAP: ${e.failure}) - the document may have been saved; check SAP before saving again'

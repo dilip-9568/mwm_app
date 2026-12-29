@@ -8,6 +8,8 @@ import 'package:mwm_app/core/widgets/posting.dart';
 import 'package:mwm_app/l10n/app_localizations.dart';
 import 'package:mwm_app/shared/models/documents.dart';
 import 'package:mwm_app/shared/models/transaction.dart';
+import 'package:mwm_app/shared/repositories/document_repositories.dart';
+import 'package:mwm_app/shared/repositories/service_layer/service_layer_client.dart';
 
 final _userProvider = Provider<String>((_) => 'manager');
 
@@ -140,5 +142,90 @@ void main() {
     expect(find.text('Pick list No 7 partially saved successfully'), findsOneWidget);
     await tester.pump(const Duration(seconds: 6));
     await tester.pumpAndSettle();
+  });
+
+  group('a posting that fails', () {
+    /// Posts from the review, which ends with [error].
+    Future<void> review(WidgetTester tester, Object error) async {
+      await tester.pumpWidget(ProviderScope(
+        overrides: [scanFeedbackProvider.overrideWithValue(const ScanFeedback(haptics: false, sound: false))],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          locale: const Locale('en'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showTransactionReview(
+                context,
+                TransactionReviewPage(
+                  title: 'Goods Receipt',
+                  object: SapObject.goodsReceipt,
+                  issues: const [],
+                  lines: const [],
+                  postLabel: 'Save',
+                  onPost: () async => throw error,
+                ),
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save').last);
+      await tester.pumpAndSettle();
+    }
+
+    const lost = SapException('Service Layer is not reachable', failure: 'proxy-502');
+    for (final (name, error, title, text) in [
+      ('not saved', UnansweredException(lost, SavedInSap.no), 'Not saved in SAP', 'is not in SAP'),
+      ('looked up next time', UnansweredException(lost, SavedInSap.checkedNext), 'No answer from SAP', 'looks in SAP first'),
+      ('not known', UnansweredException(lost, SavedInSap.unknown), 'No answer from SAP', 'Look in SAP before'),
+      ('no answer in Picking', lost, 'No answer from SAP', 'looks in SAP first'),
+      (
+        'refused at the second try',
+        const SapException('Batch is locked', code: -4, status: 400, failure: 'proxy-502'),
+        'No answer from SAP',
+        'Batch is locked',
+      ),
+      (
+        'refused',
+        const SapException('Batch is locked', code: -4, status: 400),
+        'SAP Business One rejected the posting',
+        'Batch is locked',
+      ),
+    ]) {
+      testWidgets('$name: stays open and says so', (tester) async {
+        await review(tester, error);
+        expect(find.text(title), findsOneWidget);
+        expect(find.textContaining(text), findsOneWidget);
+
+        await tester.tap(find.text('OK'));
+        await tester.pumpAndSettle();
+        expect(find.byType(TransactionReviewPage), findsOneWidget);
+      });
+    }
+
+    testWidgets('saved before: names the document and closes, as the list has changed', (tester) async {
+      await review(tester, PostedBeforeException(
+              PostingResult(
+                object: SapObject.goodsReceipt,
+                docNum: 1041,
+                postedAt: DateTime(2026),
+                lineCount: 1,
+                quantity: 1,
+              ),
+              const []));
+      expect(find.text('The last posting is in SAP'), findsOneWidget);
+      expect(find.textContaining('Goods Receipt No 1041'), findsOneWidget);
+
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      expect(find.byType(TransactionReviewPage), findsNothing);
+    });
   });
 }

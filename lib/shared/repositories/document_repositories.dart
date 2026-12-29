@@ -234,6 +234,20 @@ class CountInput {
   final List<String> serials;
 }
 
+/// Nothing was posted: SAP had saved the document before, which it gave no
+/// answer to, and it was made from other rows than those posted now.
+class PostedBeforeException implements Exception {
+  const PostedBeforeException(this.result, this.rows);
+
+  final PostingResult result;
+
+  /// The rows it was made from, as they were then.
+  final List<TxLine> rows;
+
+  @override
+  String toString() => 'the document before was saved as No ${result.docNum}';
+}
+
 /// The bin is counted already and locked (see [InventoryCounting.isLocked]).
 class BinCountedException implements Exception {
   const BinCountedException();

@@ -8,6 +8,7 @@ import '../../models/documents.dart';
 import '../../models/item.dart';
 import '../../models/location.dart';
 import 'service_layer_client.dart';
+import 'sl_posting.dart';
 
 /// Master data of the signed-in company.
 ///
@@ -386,6 +387,9 @@ class SlSession {
   /// The load of the open pick lists running now, if any, so that screens
   /// asking for them meanwhile wait for it instead of starting another.
   Future<List<PickList>>? pickListLoad;
+
+  /// Posts new documents and remembers those SAP has not answered for.
+  late final posting = SlPosting(client);
 
   final _userFields = <String, Future<bool>>{};
 

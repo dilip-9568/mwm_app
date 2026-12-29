@@ -2157,6 +2157,32 @@ class AppLocalizationsEn extends AppLocalizations {
   String get postingRejectedTitle => 'SAP Business One rejected the posting';
 
   @override
+  String get notSavedTitle => 'Not saved in SAP';
+
+  @override
+  String get notSavedMessage =>
+      'SAP did not answer, and the document is not in SAP. Check the connection, then post it again.';
+
+  @override
+  String get noAnswerTitle => 'No answer from SAP';
+
+  @override
+  String get noAnswerMessage =>
+      'SAP may have saved this or not. Stay on this page and post it again once the connection is back: the app looks in SAP first, so that it is not saved twice.';
+
+  @override
+  String get noAnswerCheckSapMessage =>
+      'SAP may have saved this document. Look in SAP before you post it again.';
+
+  @override
+  String get savedBeforeTitle => 'The last posting is in SAP';
+
+  @override
+  String savedBeforeMessage(String document, String number) {
+    return 'SAP did not answer the last posting, but saved it as $document No $number. Nothing was sent now. Its rows were taken off the list, unless they were scanned again: check what is left and post only goods that are not in that document.';
+  }
+
+  @override
   String scanLookupFailed(String message) {
     return 'Could not check the scan in SAP. Scan again. $message';
   }

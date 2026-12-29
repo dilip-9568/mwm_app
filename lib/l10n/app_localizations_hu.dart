@@ -2106,6 +2106,32 @@ class AppLocalizationsHu extends AppLocalizations {
       'Az SAP Business One elutasította a könyvelést';
 
   @override
+  String get notSavedTitle => 'Nincs elmentve az SAP-ban';
+
+  @override
+  String get notSavedMessage =>
+      'Az SAP nem válaszolt, és a bizonylat nincs az SAP-ban. Ellenőrizze a kapcsolatot, majd könyvelje újra.';
+
+  @override
+  String get noAnswerTitle => 'Az SAP nem válaszolt';
+
+  @override
+  String get noAnswerMessage =>
+      'Lehet, hogy az SAP elmentette, lehet, hogy nem. Maradjon ezen az oldalon, és könyvelje újra, amint a kapcsolat helyreállt: az alkalmazás előbb megnézi az SAP-ban, így semmi nem lesz kétszer elmentve.';
+
+  @override
+  String get noAnswerCheckSapMessage =>
+      'Lehet, hogy az SAP elmentette ezt a bizonylatot. Nézze meg az SAP-ban, mielőtt újra könyveli.';
+
+  @override
+  String get savedBeforeTitle => 'Az utolsó könyvelés az SAP-ban van';
+
+  @override
+  String savedBeforeMessage(String document, String number) {
+    return 'Az SAP nem válaszolt az utolsó könyvelésre, de elmentette: $document $number. sz. Most semmi nem lett elküldve. A sorai lekerültek a listáról, kivéve, ha újra beolvasták őket: ellenőrizze a maradékot, és csak olyan árut könyveljen, amely nincs ebben a bizonylatban.';
+  }
+
+  @override
   String scanLookupFailed(String message) {
     return 'A szkennelést nem sikerült ellenőrizni az SAP-ban. Szkennelje újra. $message';
   }

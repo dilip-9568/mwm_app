@@ -2165,6 +2165,32 @@ class AppLocalizationsDe extends AppLocalizations {
       'SAP Business One hat die Buchung abgelehnt';
 
   @override
+  String get notSavedTitle => 'Nicht in SAP gespeichert';
+
+  @override
+  String get notSavedMessage =>
+      'SAP hat nicht geantwortet, und der Beleg ist nicht in SAP. Verbindung prüfen und erneut buchen.';
+
+  @override
+  String get noAnswerTitle => 'Keine Antwort von SAP';
+
+  @override
+  String get noAnswerMessage =>
+      'SAP hat dies vielleicht gespeichert, vielleicht nicht. Bleiben Sie auf dieser Seite und buchen Sie erneut, sobald die Verbindung wieder steht: Die App sieht zuerst in SAP nach, damit nichts doppelt gespeichert wird.';
+
+  @override
+  String get noAnswerCheckSapMessage =>
+      'SAP hat diesen Beleg vielleicht gespeichert. Sehen Sie in SAP nach, bevor Sie erneut buchen.';
+
+  @override
+  String get savedBeforeTitle => 'Die letzte Buchung ist in SAP';
+
+  @override
+  String savedBeforeMessage(String document, String number) {
+    return 'SAP hat auf die letzte Buchung nicht geantwortet, sie aber gespeichert: $document Nr. $number. Jetzt wurde nichts gesendet. Ihre Zeilen wurden aus der Liste entfernt, außer sie wurden erneut gescannt: Prüfen Sie den Rest und buchen Sie nur Ware, die nicht in diesem Beleg steht.';
+  }
+
+  @override
   String scanLookupFailed(String message) {
     return 'Der Scan konnte in SAP nicht geprüft werden. Bitte erneut scannen. $message';
   }

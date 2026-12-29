@@ -218,7 +218,7 @@ void main() {
         await open(tester, 507);
         sap.reply = Reply.savedSilently;
         await post(tester);
-        expect(find.text('Service Layer did not answer in time.'), findsOneWidget);
+        expect(find.text(l.noAnswerTitle), findsOneWidget);
         await tap(tester, find.text('OK'));
         // Pressed again on the same review.
         sap.reply = Reply.ok;

@@ -48,6 +48,26 @@ class SapException implements Exception {
   String toString() => message;
 }
 
+/// What is known of a new document SAP gave no answer to.
+enum SavedInSap {
+  /// SAP does not hold it.
+  no,
+
+  /// Not known yet: it is looked up in SAP before the next one is sent.
+  checkedNext,
+
+  /// Not known, and SAP does not let the user look it up.
+  unknown,
+}
+
+/// A new document SAP gave no answer to ([failure]).
+class UnansweredException extends SapException {
+  UnansweredException(SapException cause, this.saved)
+      : super(cause.message, code: cause.code, status: cause.status, failure: cause.failure);
+
+  final SavedInSap saved;
+}
+
 /// What a successful `POST /Login` returns.
 @immutable
 class SlLogin {

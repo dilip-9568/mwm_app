@@ -7,7 +7,9 @@ import '../models/item.dart';
 import '../models/location.dart';
 import '../models/scan_resolution.dart';
 import '../models/transaction.dart';
+import '../repositories/document_repositories.dart';
 import '../repositories/providers.dart';
+import '../repositories/service_layer/service_layer_client.dart';
 import '../state/data_providers.dart';
 import '../state/session_controller.dart';
 import '../state/settings_controller.dart';
@@ -128,7 +130,10 @@ class TxSessionController extends Notifier<TxSessionState> {
   TxSessionController(this.kind);
 
   final TxKind kind;
-  int _seq = 0;
+
+  /// Counts on over all lists while the app runs, so that a row sent from one
+  /// list is never taken for a row of the next ([PostedBeforeException.rows]).
+  static int _seq = 0;
 
   @override
   TxSessionState build() {
@@ -595,28 +600,57 @@ class TxSessionController extends Notifier<TxSessionState> {
   Future<PostingResult> post() async {
     final user = ref.read(currentUserNameProvider);
     final draft = state.draft;
-    final result = kind == TxKind.transferRequest
-        ? await ref.read(transferRequestRepositoryProvider).create(draft, user: user)
-        : await ref.read(transactionRepositoryProvider).post(draft, user: user);
-    ref.read(dataRevisionProvider.notifier).bump();
-    if (ref.mounted) {
-      // After Save the locked bins are released and cleared too (user
-      // request 2026-12-16): the next document starts with a bin scan.
-      state = state.copyWith(
-        lines: const [],
-        clearLocations: true,
-        fromLocked: false,
-        toLocked: false,
-        clearSelection: true,
-        scannedCodes: const {},
-        available: const {},
-        reference: '',
-        remarks: '',
-        notice: ScanNotice(ScanTone.info, NoticeCode.ready),
-      );
-      if (_startFrom case final from?) state = state.copyWith(from: from);
+    final PostingResult result;
+    try {
+      result = kind == TxKind.transferRequest
+          ? await ref.read(transferRequestRepositoryProvider).create(draft, user: user)
+          : await ref.read(transactionRepositoryProvider).post(draft, user: user);
+    } on PostedBeforeException catch (e) {
+      ref.read(dataRevisionProvider.notifier).bump();
+      if (ref.mounted) await _takeOff(e.rows);
+      rethrow;
     }
+    ref.read(dataRevisionProvider.notifier).bump();
+    if (ref.mounted) _startOver();
     return result;
+  }
+
+  /// After Save the locked bins are released and cleared too (user request
+  /// 2026-12-16): the next document starts with a bin scan.
+  void _startOver() {
+    state = state.copyWith(
+      lines: const [],
+      clearLocations: true,
+      fromLocked: false,
+      toLocked: false,
+      clearSelection: true,
+      scannedCodes: const {},
+      available: const {},
+      reference: '',
+      remarks: '',
+      notice: ScanNotice(ScanTone.info, NoticeCode.ready),
+    );
+    if (_startFrom case final from?) state = state.copyWith(from: from);
+  }
+
+  /// Takes the rows SAP holds already ([posted]) off the list. What was added
+  /// to one of them since stays.
+  Future<void> _takeOff(List<TxLine> posted) async {
+    final sent = {for (final l in posted) l.id: l.quantity};
+    final left = [
+      for (final l in state.lines)
+        if (sent[l.id] case final q?) ...[
+          if (l.quantity - q > 1e-6) l.copyWith(quantity: l.quantity - q),
+        ] else
+          l,
+    ];
+    if (left.isEmpty) return _startOver();
+    state = state.copyWith(lines: left, clearSelection: true, notice: ScanNotice(ScanTone.info, NoticeCode.ready));
+    try {
+      await _refreshAvailability();
+    } on SapException {
+      // Read again with the next scan.
+    }
   }
 }
 

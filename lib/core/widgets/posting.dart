@@ -8,6 +8,7 @@ import '../../app/theme/app_theme.dart';
 import '../../app/theme/tokens.dart';
 import '../../shared/models/documents.dart';
 import '../../shared/models/transaction.dart';
+import '../../shared/repositories/document_repositories.dart';
 import '../../shared/repositories/service_layer/service_layer_client.dart';
 import '../../shared/state/session_controller.dart';
 import '../../shared/validation/validators.dart';
@@ -292,26 +293,40 @@ class _TransactionReviewPageState extends State<TransactionReviewPage> {
       } else {
         context.go(returnTo);
       }
+    } on PostedBeforeException catch (e) {
+      unawaited(feedback.signal(FeedbackSignal.failed));
+      SapTrace.event('USER', 'shown "saved before as No ${e.result.docNum}"');
+      if (!mounted) return;
+      setState(() => _posting = false);
+      await _explain(Icons.info_rounded, l.savedBeforeTitle,
+          l.savedBeforeMessage(e.result.object.label(l), '${e.result.docNum}'));
+      // The rows shown here are not those of the list any more.
+      if (mounted) Navigator.of(context).pop();
     } on SapException catch (e) {
       unawaited(feedback.signal(FeedbackSignal.failed));
       SapTrace.event('USER', 'shown error "${SapTrace.oneLine(e.notPermitted ? 'no permission' : e.message, 200)}"');
       if (!mounted) return;
       setState(() => _posting = false);
-      await showDialog<void>(
-        context: context,
-        builder: (context) => AlertDialog(
-          icon: Icon(e.notPermitted ? Icons.lock_outline_rounded : Icons.error_rounded, color: context.palette.danger),
-          title: Text(e.notPermitted ? l.noPermissionTitle : l.postingRejectedTitle),
-          // SAP's own text for a refused posting ("Failed to initialize
-          // object data") means nothing to a user; it stays in the error log.
-          content: SelectableText(switch (e) {
-            _ when e.relatedNotPermitted => l.noPermissionForDocumentData(widget.object.label(l)),
-            _ when e.notPermitted => l.noPermissionToPost(widget.object.label(l)),
-            _ => e.message,
-          }),
-          actions: [FilledButton(onPressed: () => Navigator.pop(context), child: Text(l.ok))],
-        ),
-      );
+      final document = widget.object.label(l);
+      final (icon, title, message) = switch (e) {
+        // SAP's own text for a refused posting ("Failed to initialize
+        // object data") means nothing to a user; it stays in the error log.
+        _ when e.relatedNotPermitted =>
+          (Icons.lock_outline_rounded, l.noPermissionTitle, l.noPermissionForDocumentData(document)),
+        _ when e.notPermitted => (Icons.lock_outline_rounded, l.noPermissionTitle, l.noPermissionToPost(document)),
+        UnansweredException(saved: SavedInSap.no) => (Icons.cloud_off_rounded, l.notSavedTitle, l.notSavedMessage),
+        UnansweredException(saved: SavedInSap.unknown) =>
+          (Icons.cloud_off_rounded, l.noAnswerTitle, l.noAnswerCheckSapMessage),
+        // The workflows on a base document look in SAP before they post again
+        // too. A code: SAP refused what was sent a second time.
+        _ when e.failure != null => (
+            Icons.cloud_off_rounded,
+            l.noAnswerTitle,
+            [l.noAnswerMessage, if (e.code != null) e.message].join('\n\n'),
+          ),
+        _ => (Icons.error_rounded, l.postingRejectedTitle, e.message),
+      };
+      await _explain(icon, title, message);
     } catch (_) {
       unawaited(feedback.signal(FeedbackSignal.failed));
       if (!mounted) return;
@@ -319,6 +334,16 @@ class _TransactionReviewPageState extends State<TransactionReviewPage> {
       showToast(context, l.postingFailed, tone: Tone.danger);
     }
   }
+
+  Future<void> _explain(IconData icon, String title, String message) => showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          icon: Icon(icon, color: context.palette.danger),
+          title: Text(title),
+          content: SelectableText(message),
+          actions: [FilledButton(onPressed: () => Navigator.pop(context), child: Text(context.l10n.ok))],
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
