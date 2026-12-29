@@ -868,19 +868,29 @@ class _PickLists {
 
   Future<List<Json>> rawOpen() => _d.sl.getAll('PickLists', query: {r'$filter': "Status ne 'ps_Closed'"});
 
-  /// Base documents keyed by `objType:docEntry`.
+  /// Base documents keyed by `objType:docEntry`, a few per round trip: read
+  /// one by one, the 38 orders of the client's open pick lists took 9 s (log
+  /// of 2026-12-28).
   Future<Map<String, Json>> bases(Iterable<Json> pickLists) async {
     final keys = <String>{
       for (final p in pickLists)
         for (final l in _list(p['PickListsLines'])) '${l['BaseObjectType']}:${l['OrderEntry']}',
     };
-    final docs = await Future.wait([
+    const perBatch = 20;
+    final paths = [
       for (final k in keys)
-        _d.sl.get(
+        (
           '${k.startsWith('13:') ? 'Invoices' : 'Orders'}(${k.split(':')[1]})',
-          query: {r'$select': 'DocEntry,DocNum,CardCode,CardName,Address2,DocumentLines'},
+          {r'$select': 'DocEntry,DocNum,CardCode,CardName,Address2,DocumentLines'},
         ),
-    ]);
+    ];
+    final docs = <Json>[
+      if (paths.length == 1)
+        await _d.sl.get(paths.single.$1, query: paths.single.$2)
+      else
+        for (var i = 0; i < paths.length; i += perBatch)
+          for (final text in await _d.sl.batchGet(paths.skip(i).take(perBatch).toList())) jsonDecode(text) as Json,
+    ];
     return {for (final (i, k) in keys.indexed) k: docs[i]};
   }
 
@@ -990,7 +1000,33 @@ class _PickLists {
     );
   }
 
-  Future<List<PickList>> open() async {
+  /// Every open pick list. A load still running is shared, by Picking and
+  /// Delivery alike: leaving the list and opening it again started a second
+  /// one, which then waited for the first (log of 2026-12-28).
+  Future<List<PickList>> open() {
+    final session = _d.session;
+    if (session.pickListLoad case final running?) return running;
+    final load = _load();
+    session.pickListLoad = load;
+    void ended() {
+      if (identical(session.pickListLoad, load)) session.pickListLoad = null;
+    }
+
+    load.then((_) => ended(), onError: (_) => ended());
+    return load;
+  }
+
+  /// Runs [write], which changes what the pick lists hold. A load that began
+  /// before it ended may show them as they were, so it is not shared further.
+  Future<T> changing<T>(Future<T> Function() write) async {
+    try {
+      return await write();
+    } finally {
+      _d.session.pickListLoad = null;
+    }
+  }
+
+  Future<List<PickList>> _load() async {
     final raws = await rawOpen();
     final b = await bases(raws);
     return [for (final p in raws) await toModel(p, b)];
@@ -1156,7 +1192,8 @@ class SlPickListRepository implements PickListRepository {
       // Every line is sent, so replacing collections drops no line; without
       // it Service Layer appends to the batches/bins a line already holds
       // and a re-save fails with 1470000341 "Fully allocate item ...".
-      await _d.sl.patch('PickLists($absEntry)', {'PickListsLines': lines}, replaceCollections: true);
+      await _p.changing(
+          () => _d.sl.patch('PickLists($absEntry)', {'PickListsLines': lines}, replaceCollections: true));
     } on SapException {
       if (kDebugMode) debugPrint('SL PickLists($absEntry) lines before save: ${jsonEncode(raw['PickListsLines'])}');
       rethrow;
@@ -1264,12 +1301,12 @@ class SlDeliveryRepository implements DeliveryRepository {
     if (byCard.isEmpty) throw const SapException('Nothing has been picked on this pick list yet.');
     var docNum = 0;
     for (final e in byCard.entries) {
-      final res = await _d.sl.post('DeliveryNotes', {
-        ..._d.dates,
-        'CardCode': e.key,
-        'Comments': _comments(['MWM', 'Pick list $absEntry']),
-        'DocumentLines': e.value,
-      });
+      final res = await _p.changing(() => _d.sl.post('DeliveryNotes', {
+            ..._d.dates,
+            'CardCode': e.key,
+            'Comments': _comments(['MWM', 'Pick list $absEntry']),
+            'DocumentLines': e.value,
+          }));
       docNum = _int(res['DocNum']);
     }
     return _d.record(SapObject.delivery, docNum, quantities, pl.customer.name, user);

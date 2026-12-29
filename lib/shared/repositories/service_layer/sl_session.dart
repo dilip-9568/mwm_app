@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../models/documents.dart';
 import '../../models/item.dart';
 import '../../models/location.dart';
 import 'service_layer_client.dart';
@@ -381,6 +382,10 @@ class SlSession {
   /// Fixed document date for postings. Null = today (SAP default). Only for
   /// test databases whose posting periods do not cover today.
   final DateTime? postingDate;
+
+  /// The load of the open pick lists running now, if any, so that screens
+  /// asking for them meanwhile wait for it instead of starting another.
+  Future<List<PickList>>? pickListLoad;
 
   final _userFields = <String, Future<bool>>{};
 

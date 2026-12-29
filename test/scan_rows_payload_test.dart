@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -69,6 +70,13 @@ class _FakeSl {
 
   /// `$batch` requests answered.
   int batches = 0;
+
+  /// Paths read one by one, and how many documents each `$batch` asked for.
+  final reads = <String>[];
+  final batchSizes = <int>[];
+
+  /// Waited for before the `$batch` of that number (from 1) is answered.
+  Future<void> Function(int number)? onBatch;
   late final HttpServer _server;
 
   Future<SlSession> open() async {
@@ -86,6 +94,7 @@ class _FakeSl {
     final body = await utf8.decoder.bind(req).join();
     final filter = req.uri.queryParameters[r'$filter'] ?? '';
     Object reply = {'value': <Object>[]};
+    if (req.method == 'GET') reads.add(path);
     if (path == 'Login') {
       req.response.headers.add(HttpHeaders.setCookieHeader, 'B1SESSION=abc; path=/b1s');
       reply = {'SessionId': 'abc', 'SessionTimeout': 30};
@@ -129,9 +138,12 @@ class _FakeSl {
       reply = {'value': [for (final d in docs.values) {...d}..remove('InventoryCountingLines')]};
     } else if (path == r'$batch') {
       batches++;
+      await onBatch?.call(batches);
       req.response.statusCode = 202;
       req.response.headers.set(HttpHeaders.contentTypeHeader, 'multipart/mixed;boundary=b');
-      for (final m in RegExp(r'GET \S*?(InventoryCountings\(\d+\))').allMatches(body)) {
+      final asked = RegExp(r'GET \S*?((?:InventoryCountings|Orders|Invoices)\(\d+\))').allMatches(body);
+      batchSizes.add(asked.length);
+      for (final m in asked) {
         req.response.write('--b\r\nContent-Type: application/http\r\nContent-Transfer-Encoding: binary\r\n\r\n'
             'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n${jsonEncode(docs[m[1]])}\r\n');
       }
@@ -473,6 +485,104 @@ void main() {
     final session = await sl.open();
     final open = await SlPickListRepository(session, await _activity(), SlInventoryRepository(session)).openPickLists();
     expect([for (final p in open) (p.absEntry, p.requiredTotal, p.overPicked)], [(1, 4, false), (5, 4, true)]);
+  });
+
+  group('Loading the open pick lists', () {
+    /// [n] lists of one line, list i released from order 100 + i.
+    Map<String, _Json> company(int n) => {
+          'PickLists': {
+            'value': [
+              for (var i = 1; i <= n; i++)
+                {
+                  'Absoluteentry': i,
+                  'PickListsLines': [
+                    {
+                      'LineNumber': 0,
+                      'BaseObjectType': i == 2 ? 13 : 17,
+                      'OrderEntry': 100 + i,
+                      'OrderRowID': 0,
+                      'PickedQuantity': 4,
+                      'ReleasedQuantity': 6,
+                      'PreviouslyReleasedQuantity': 10,
+                    },
+                  ],
+                },
+            ],
+          },
+          for (var i = 1; i <= n; i++)
+            '${i == 2 ? 'Invoices' : 'Orders'}(${100 + i})': {
+              'DocEntry': 100 + i,
+              'DocNum': 1000 + i,
+              'CardCode': 'C$i',
+              'CardName': 'Customer $i',
+              'DocumentLines': [
+                {
+                  'LineNum': 0,
+                  'ItemCode': 'P',
+                  'WarehouseCode': 'MGS',
+                  'Quantity': 10,
+                  'RemainingOpenQuantity': 10,
+                  'LineStatus': 'bost_Open',
+                },
+              ],
+            },
+        };
+
+    Future<(SlPickListRepository, SlDeliveryRepository)> repositories(_FakeSl sl) async {
+      final session = await sl.open();
+      final (activity, inv) = (await _activity(), SlInventoryRepository(session));
+      return (SlPickListRepository(session, activity, inv), SlDeliveryRepository(session, activity, inv));
+    }
+
+    int listReads(_FakeSl sl) => sl.reads.where((p) => p == 'PickLists').length;
+
+    test('reads the orders in groups, each list with its own order', () async {
+      final sl = _FakeSl(company(38));
+      final (picking, _) = await repositories(sl);
+      final open = await picking.openPickLists();
+      expect([for (final p in open) (p.absEntry, p.salesOrderNum, p.customer.name)],
+          [for (var i = 1; i <= 38; i++) (i, 1000 + i, 'Customer $i')]);
+      expect(open[1].reserveInvoiceNum, 1002);
+      expect(sl.batchSizes, [20, 18]);
+      expect(sl.reads.where((p) => p.startsWith('Orders(') || p.startsWith('Invoices(')), isEmpty);
+    });
+
+    test('opened again while loading, in Picking or Delivery, waits for the same load', () async {
+      final sl = _FakeSl(company(3));
+      final (picking, delivery) = await repositories(sl);
+      final lists = await Future.wait([picking.openPickLists(), picking.openPickLists(), delivery.deliverable()]);
+      expect([for (final l in lists) l.length], [3, 3, 3]);
+      expect([listReads(sl), ...sl.batchSizes], [1, 3]);
+      // Once loaded, the list is read again.
+      await picking.openPickLists();
+      expect(listReads(sl), 2);
+    });
+
+    test('a failed load is not kept', () async {
+      final sl = _FakeSl(company(3));
+      final (picking, _) = await repositories(sl);
+      final lists = sl.docs.remove('PickLists')!;
+      sl.docs['PickLists'] = {'value': 'broken'};
+      await expectLater(picking.openPickLists(), throwsA(anything));
+      sl.docs['PickLists'] = lists;
+      expect(await picking.openPickLists(), hasLength(3));
+    });
+
+    test('after a delivery, a load that began before it is not used', () async {
+      final sl = _FakeSl(company(38));
+      final (picking, delivery) = await repositories(sl);
+      sl.docs['PickLists(1)'] = (sl.docs['PickLists']!['value'] as List).first as _Json;
+      // The first load still waits for its second group when SAP has saved.
+      final second = Completer<void>();
+      sl.onBatch = (n) async => n == 2 ? second.future : null;
+      final posted = delivery.postDelivery(1, user: 'u');
+      final before = picking.openPickLists();
+      await posted;
+      final after = picking.openPickLists();
+      second.complete();
+      await Future.wait([before, after]);
+      expect(listReads(sl), 2);
+    });
   });
 
   group('Pick list save adds to what SAP holds at that moment', () {
