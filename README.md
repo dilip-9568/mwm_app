@@ -69,8 +69,23 @@ lib/
 ## SAP Business One Service Layer
 
 `shared/repositories/providers.dart` wires every repository interface to its Service Layer
-implementation for the signed-in session (`slSessionProvider`). Label printing has no print
-server yet, so no printers are offered.
+implementation for the signed-in session (`slSessionProvider`). Label printing does not go through
+SAP, see below.
+
+## Label printing
+
+The handheld sends labels straight to the printer over the network (raw port 9100), without a print
+server. Printers are set up on each device under Label Printing → Printer: make, address, warehouse,
+label size and resolution.
+
+- Zebra printers (Hubergroup UK: ZD230) get ZPL, SATO printers (the other sites) get SBPL; see
+  `core/printing/printer_language.dart`.
+- The label is drawn once (`core/printing/label_drawing.dart`) and sent as an image, so it looks the
+  same on every model. The preview is the same drawing.
+- The printer needs a network connection. A ZD230 has only USB as standard; Ethernet or Wi-Fi is
+  fitted at the factory.
+
+## Live test
 
 The live test (`test/service_layer_live_test.dart`) runs against a real company and finds its own
 fixtures there:

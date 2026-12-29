@@ -1983,10 +1983,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get labelSelectPrinter => 'Select printer';
 
   @override
-  String get labelNoPrinter => 'No printer available';
+  String get labelNoPrinter => 'No printer set up';
 
   @override
-  String get labelPrinterOffline => 'Offline';
+  String get labelNoPrinterHint => 'Add the printer to print labels.';
 
   @override
   String get labelCopies => 'Copies';
@@ -2009,24 +2009,74 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String labelPrinted(int count, String printer, String job) {
+  String labelPrinted(int count, String printer) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
       other: '$count labels',
       one: '1 label',
     );
-    return '$_temp0 sent to $printer (job $job)';
+    return '$_temp0 sent to $printer';
   }
 
   @override
   String labelPrintFailed(String printer) {
-    return '$printer is not available. Choose another printer.';
+    return '$printer could not be reached. Check that it is switched on and connected to the network.';
   }
 
   @override
-  String labelLastJob(String job, String printer, String time) {
-    return 'Last job $job · $printer · $time';
+  String labelPrintInterrupted(String printer) {
+    return 'The connection to $printer broke while sending. Check what was printed before you print again.';
+  }
+
+  @override
+  String labelLastJob(String printer, String time) {
+    return 'Last print · $printer · $time';
+  }
+
+  @override
+  String get labelAddPrinter => 'Add printer';
+
+  @override
+  String get labelEditPrinter => 'Edit printer';
+
+  @override
+  String get labelPrinterName => 'Name';
+
+  @override
+  String get labelPrinterHost => 'IP address or hostname';
+
+  @override
+  String get labelPrinterPort => 'Port';
+
+  @override
+  String get labelPrinterResolution => 'Resolution';
+
+  @override
+  String get labelStock => 'Labels in the printer';
+
+  @override
+  String get labelWidth => 'Width';
+
+  @override
+  String get labelHeight => 'Height';
+
+  @override
+  String labelRangeError(String min, String max) {
+    return '$min to $max';
+  }
+
+  @override
+  String labelPrinterReached(String address) {
+    return 'Connected to $address';
+  }
+
+  @override
+  String get labelRemovePrinterTitle => 'Remove printer?';
+
+  @override
+  String labelRemovePrinterMessage(String printer) {
+    return '$printer is removed from this device.';
   }
 
   @override

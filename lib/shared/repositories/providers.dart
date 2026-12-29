@@ -53,8 +53,8 @@ T _sl<T>(Ref ref, T Function(SlSession s, LocalActivityRepository a, SlInventory
 
 final inventoryRepositoryProvider = Provider<InventoryRepository>((ref) => ref.watch(_slInventoryProvider));
 
-/// No print server is connected yet: no printers are offered.
-final labelPrintRepositoryProvider = Provider<LabelPrintRepository>((ref) => const NoLabelPrintRepository());
+/// Labels go from the device straight to the printer, not through SAP.
+final labelPrintRepositoryProvider = Provider<LabelPrintRepository>((ref) => const NetworkLabelPrintRepository());
 
 final purchaseOrderRepositoryProvider =
     Provider<PurchaseOrderRepository>((ref) => _sl(ref, SlPurchaseOrderRepository.new));

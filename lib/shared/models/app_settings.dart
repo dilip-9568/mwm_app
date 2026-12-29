@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'label_printing.dart';
+
 enum ScannerType { keyboardWedge, honeywell }
 
 /// Device configuration. Only non-sensitive values – no passwords.
@@ -22,6 +24,7 @@ class AppSettings {
     this.fnc1Replacement = '',
     this.rememberedUser,
     this.rememberedCompany,
+    this.labelPrinters = const [],
     this.labelPrinterId,
   });
 
@@ -50,6 +53,9 @@ class AppSettings {
   final String? rememberedUser;
   final String? rememberedCompany;
 
+  /// Label printers set up on this device.
+  final List<LabelPrinter> labelPrinters;
+
   /// Last printer used for labels on this device.
   final String? labelPrinterId;
 
@@ -70,6 +76,7 @@ class AppSettings {
     String? fnc1Replacement,
     String? rememberedUser,
     String? rememberedCompany,
+    List<LabelPrinter>? labelPrinters,
     String? labelPrinterId,
     bool clearRemembered = false,
   }) =>
@@ -90,6 +97,7 @@ class AppSettings {
         fnc1Replacement: fnc1Replacement ?? this.fnc1Replacement,
         rememberedUser: clearRemembered ? null : (rememberedUser ?? this.rememberedUser),
         rememberedCompany: clearRemembered ? null : (rememberedCompany ?? this.rememberedCompany),
+        labelPrinters: labelPrinters ?? this.labelPrinters,
         labelPrinterId: labelPrinterId ?? this.labelPrinterId,
       );
 
@@ -110,6 +118,7 @@ class AppSettings {
         'fnc1Replacement': fnc1Replacement,
         'rememberedUser': rememberedUser,
         'rememberedCompany': rememberedCompany,
+        'labelPrinters': [for (final p in labelPrinters) p.toJson()],
         'labelPrinterId': labelPrinterId,
       };
 
@@ -143,6 +152,9 @@ class AppSettings {
       fnc1Replacement: pick('fnc1Replacement', d.fnc1Replacement),
       rememberedUser: j['rememberedUser'] as String?,
       rememberedCompany: j['rememberedCompany'] as String?,
+      labelPrinters: j['labelPrinters'] is List
+          ? [for (final p in j['labelPrinters']! as List) ?LabelPrinter.fromJson(p)]
+          : d.labelPrinters,
       labelPrinterId: j['labelPrinterId'] as String?,
     );
   }

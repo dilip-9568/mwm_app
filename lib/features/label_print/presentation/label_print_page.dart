@@ -3,9 +3,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../app/theme/tokens.dart';
 import '../../../core/printing/item_label.dart';
+import '../../../core/printing/label_drawing.dart';
 import '../../../core/utilities/context_ext.dart';
 import '../../../core/utilities/formatters.dart';
 import '../../../core/widgets/feedback.dart';
@@ -21,13 +23,14 @@ import '../../../l10n/app_localizations.dart';
 import '../../../shared/models/item.dart';
 import '../../../shared/models/label_printing.dart';
 import '../../../shared/models/stock.dart';
+import '../../../shared/repositories/label_print_repository.dart';
 import '../../../shared/state/data_providers.dart';
 import '../application/label_print_controller.dart';
 import 'widgets/label_preview.dart';
 
 /// Print item labels (GS1 DataMatrix) for Item · Batch · Quantity · Expiry,
 /// like the SAP B1 label add-on. Fields come from a scan, the item list or
-/// the batch master; the label is sent to a network printer.
+/// the batch master; the label goes straight to a network printer.
 class LabelPrintPage extends ConsumerStatefulWidget {
   const LabelPrintPage({super.key});
 
@@ -80,18 +83,30 @@ class _LabelPrintPageState extends ConsumerState<LabelPrintPage> {
       }
       return;
     }
-    final outcome = await ref.read(labelPrintProvider.notifier).print();
+    final outcome = await ref.read(labelPrintProvider.notifier).print(_content(l, s.item!, s.label!));
     if (!mounted) return;
     switch (outcome) {
       case PrintDone(:final job):
         setState(() => _attempted = false);
-        showToast(context, l.labelPrinted(job.copies, job.printer.name, '${job.jobId}'), tone: Tone.success);
-      case PrintFailed(:final printer):
+        showToast(context, l.labelPrinted(job.copies, job.printer.name), tone: Tone.success);
+      case PrintFailed(:final printer, failure: PrintFailure.unreachable):
         showToast(context, l.labelPrintFailed(printer.name), tone: Tone.danger);
+      case PrintFailed(:final printer, failure: PrintFailure.interrupted):
+        showToast(context, l.labelPrintInterrupted(printer.name),
+            tone: Tone.danger, duration: const Duration(seconds: 6));
       case PrintBlocked():
         showToast(context, l.labelNoPrinter, tone: Tone.warning);
     }
   }
+
+  static LabelContent _content(AppLocalizations l, Item item, ItemLabel label) => LabelContent(
+        label: label,
+        description: item.description,
+        uom: item.uom,
+        batchCaption: l.batch,
+        quantityCaption: l.quantity,
+        expiryCaption: l.expiry,
+      );
 
   Future<void> _pickItem() async {
     final item = await showModalBottomSheet<Item>(
@@ -324,13 +339,20 @@ class _LabelPrintPageState extends ConsumerState<LabelPrintPage> {
                         message: l.labelPreviewEmpty,
                       ),
                     )
-                  : LabelPreview(label: label, item: item),
+                  : LabelPreview(
+                      drawing: LabelDrawing(
+                        content: _content(l, item, label),
+                        widthMm: printer?.widthMm ?? LabelPrinter.defaultWidthMm,
+                        heightMm: printer?.heightMm ?? LabelPrinter.defaultHeightMm,
+                        dotsPerMm: printer?.dotsPerMm ?? 8,
+                      ),
+                    ),
             ),
             if (s.lastJob case final job?)
               Padding(
                 padding: const EdgeInsets.fromLTRB(AppSpace.md, AppSpace.sm, AppSpace.md, 0),
                 child: Text(
-                  l.labelLastJob('${job.jobId}', job.printer.name, Fmt.time(job.submittedAt)),
+                  l.labelLastJob(job.printer.name, Fmt.time(job.submittedAt)),
                   style: context.text.bodySmall,
                   textAlign: TextAlign.center,
                 ),
@@ -402,14 +424,15 @@ class _PrinterTile extends StatelessWidget {
       onTap: onTap,
       leading: const IconTile(icon: Icons.print_rounded, size: 36),
       title: Text(p?.name ?? l.labelNoPrinter, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: p == null
-          ? null
-          : Text('${p.model} · ${l.warehouse} ${p.warehouseCode} · ${p.labelSize}',
-              maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: Text(p == null ? l.labelNoPrinterHint : _printerDetails(l, p, p.labelSize),
+          maxLines: 1, overflow: TextOverflow.ellipsis),
       trailing: const Icon(Icons.chevron_right_rounded),
     );
   }
 }
+
+String _printerDetails(AppLocalizations l, LabelPrinter p, String last) =>
+    [p.brand.label, if (p.warehouseCode.isNotEmpty) '${l.warehouse} ${p.warehouseCode}', last].join(' · ');
 
 class _PrinterSheet extends ConsumerWidget {
   const _PrinterSheet();
@@ -417,6 +440,7 @@ class _PrinterSheet extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l = context.l10n;
+    final printers = ref.watch(labelPrintersProvider);
     final selected = ref.watch(selectedLabelPrinterProvider);
     return SafeArea(
       child: Column(
@@ -424,28 +448,41 @@ class _PrinterSheet extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SectionHeader(title: l.labelSelectPrinter),
-          AsyncValueView(
-            value: ref.watch(labelPrintersProvider),
-            loading: const SkeletonList(count: 3),
-            data: (printers) => Column(
-              mainAxisSize: MainAxisSize.min,
+          if (printers.isEmpty)
+            EmptyState(
+              icon: Icons.print_disabled_rounded,
+              title: l.labelNoPrinter,
+              message: l.labelNoPrinterHint,
+              compact: true,
+            ),
+          Flexible(
+            child: ListView(
+              shrinkWrap: true,
               children: [
-                if (printers.isEmpty)
-                  EmptyState(icon: Icons.print_disabled_rounded, title: l.labelNoPrinter, compact: true),
                 for (final p in printers)
                   ListTile(
-                    enabled: p.online,
                     onTap: () => Navigator.pop(context, p),
-                    leading: IconTile(icon: Icons.print_rounded, size: 36, tone: p.online ? Tone.accent : Tone.neutral),
+                    leading: IconTile(
+                        icon: Icons.print_rounded, size: 36, tone: p.id == selected?.id ? Tone.accent : Tone.neutral),
                     title: Text(p.name),
-                    subtitle: Text('${p.model} · ${p.address} · ${l.warehouse} ${p.warehouseCode}'),
-                    trailing: !p.online
-                        ? StatusBadge(label: l.labelPrinterOffline, tone: Tone.danger)
-                        : p.id == selected?.id
-                            ? Icon(Icons.check_circle_rounded, color: context.palette.accent)
-                            : null,
+                    subtitle: Text(_printerDetails(l, p, p.address)),
+                    trailing: IconButton(
+                      key: ValueKey('printer-edit-${p.id}'),
+                      tooltip: l.labelEditPrinter,
+                      onPressed: () => context.push('/label-print/printer?id=${Uri.encodeQueryComponent(p.id)}'),
+                      icon: const Icon(Icons.edit_rounded),
+                    ),
                   ),
               ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(AppSpace.md, AppSpace.sm, AppSpace.md, 0),
+            child: OutlinedButton.icon(
+              key: const ValueKey('printer-add'),
+              onPressed: () => context.push('/label-print/printer'),
+              icon: const Icon(Icons.add_rounded),
+              label: Text(l.labelAddPrinter),
             ),
           ),
           const SizedBox(height: AppSpace.sm),

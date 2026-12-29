@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/printing/item_label.dart';
+import '../../../core/printing/label_drawing.dart';
 import '../../../core/scanner/barcode_parser.dart';
 import '../../../core/scanner/scan_notice.dart';
 import '../../../shared/models/item.dart';
@@ -123,8 +124,9 @@ class PrintBlocked extends PrintOutcome {
 }
 
 class PrintFailed extends PrintOutcome {
-  const PrintFailed(this.printer);
+  const PrintFailed(this.printer, this.failure);
   final LabelPrinter printer;
+  final PrintFailure failure;
 }
 
 class LabelPrintController extends Notifier<LabelPrintState> {
@@ -198,20 +200,20 @@ class LabelPrintController extends Notifier<LabelPrintState> {
         revision: state.revision + 1,
       );
 
-  Future<PrintOutcome> print() async {
-    final label = state.label;
+  /// Prints [content], the label the page shows.
+  Future<PrintOutcome> print(LabelContent content) async {
     final printer = ref.read(selectedLabelPrinterProvider);
-    if (label == null || !state.canPrint || printer == null) return const PrintBlocked();
+    if (!state.canPrint || printer == null) return const PrintBlocked();
     state = state.copyWith(printing: true);
     try {
       final job = await ref
           .read(labelPrintRepositoryProvider)
-          .print(label, printerId: printer.id, copies: state.copies);
+          .print(content, printer: printer, copies: state.copies);
       if (ref.mounted) state = state.copyWith(printing: false, lastJob: job);
       return PrintDone(job);
-    } on PrintException {
+    } on PrintException catch (e) {
       if (ref.mounted) state = state.copyWith(printing: false);
-      return PrintFailed(printer);
+      return PrintFailed(printer, e.failure);
     }
   }
 
@@ -221,25 +223,43 @@ class LabelPrintController extends Notifier<LabelPrintState> {
 final labelPrintProvider =
     NotifierProvider.autoDispose<LabelPrintController, LabelPrintState>(LabelPrintController.new);
 
-final labelPrintersProvider = FutureProvider<List<LabelPrinter>>(
-  (ref) => ref.watch(labelPrintRepositoryProvider).printers(),
-);
+/// The label printers set up on this device.
+final labelPrintersProvider =
+    Provider<List<LabelPrinter>>((ref) => ref.watch(settingsProvider.select((s) => s.labelPrinters)));
 
-/// The printer labels go to: the last one used on this device if it is
-/// online, else the first online printer in the user's warehouse, else any
-/// online printer.
+/// The printer labels go to: the last one chosen on this device, else the
+/// first printer in the user's warehouse, else any printer.
 final selectedLabelPrinterProvider = Provider<LabelPrinter?>((ref) {
-  final printers = ref.watch(labelPrintersProvider).value ?? const <LabelPrinter>[];
-  final online = printers.where((p) => p.online).toList();
+  final printers = ref.watch(labelPrintersProvider);
   final saved = ref.watch(settingsProvider.select((s) => s.labelPrinterId));
   final whs = ref.watch(sessionProvider)?.user.defaultWarehouse;
-  return online.where((p) => p.id == saved).firstOrNull ??
-      online.where((p) => p.warehouseCode == whs).firstOrNull ??
-      online.firstOrNull;
+  return printers.where((p) => p.id == saved).firstOrNull ??
+      printers.where((p) => p.warehouseCode == whs).firstOrNull ??
+      printers.firstOrNull;
 });
 
 /// Remembers [printer] as this device's label printer.
 Future<void> chooseLabelPrinter(WidgetRef ref, LabelPrinter printer) {
   final settings = ref.read(settingsProvider.notifier);
   return settings.update(ref.read(settingsProvider).copyWith(labelPrinterId: printer.id));
+}
+
+/// Adds [printer], or replaces the one with its id, and selects it.
+Future<void> saveLabelPrinter(WidgetRef ref, LabelPrinter printer) {
+  final s = ref.read(settingsProvider);
+  final known = s.labelPrinters.any((p) => p.id == printer.id);
+  return ref.read(settingsProvider.notifier).update(s.copyWith(
+        labelPrinters: [
+          for (final p in s.labelPrinters) p.id == printer.id ? printer : p,
+          if (!known) printer,
+        ],
+        labelPrinterId: printer.id,
+      ));
+}
+
+Future<void> removeLabelPrinter(WidgetRef ref, LabelPrinter printer) {
+  final s = ref.read(settingsProvider);
+  return ref
+      .read(settingsProvider.notifier)
+      .update(s.copyWith(labelPrinters: [for (final p in s.labelPrinters) if (p.id != printer.id) p]));
 }

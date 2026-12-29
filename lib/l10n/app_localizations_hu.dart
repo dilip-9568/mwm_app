@@ -1929,10 +1929,11 @@ class AppLocalizationsHu extends AppLocalizations {
   String get labelSelectPrinter => 'Nyomtató kiválasztása';
 
   @override
-  String get labelNoPrinter => 'Nincs elérhető nyomtató';
+  String get labelNoPrinter => 'Nincs beállított nyomtató';
 
   @override
-  String get labelPrinterOffline => 'Offline';
+  String get labelNoPrinterHint =>
+      'Adja hozzá a nyomtatót a címkenyomtatáshoz.';
 
   @override
   String get labelCopies => 'Példányszám';
@@ -1956,24 +1957,74 @@ class AppLocalizationsHu extends AppLocalizations {
   }
 
   @override
-  String labelPrinted(int count, String printer, String job) {
+  String labelPrinted(int count, String printer) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
       other: '$count címke',
       one: '1 címke',
     );
-    return '$_temp0 elküldve: $printer (feladat: $job)';
+    return '$_temp0 elküldve: $printer';
   }
 
   @override
   String labelPrintFailed(String printer) {
-    return '$printer nem érhető el. Válasszon másik nyomtatót.';
+    return '$printer nem érhető el. Ellenőrizze, hogy be van-e kapcsolva és csatlakozik-e a hálózathoz.';
   }
 
   @override
-  String labelLastJob(String job, String printer, String time) {
-    return 'Utolsó feladat: $job · $printer · $time';
+  String labelPrintInterrupted(String printer) {
+    return 'A kapcsolat megszakadt küldés közben: $printer. Újabb nyomtatás előtt ellenőrizze, mi készült el.';
+  }
+
+  @override
+  String labelLastJob(String printer, String time) {
+    return 'Utolsó nyomtatás · $printer · $time';
+  }
+
+  @override
+  String get labelAddPrinter => 'Nyomtató hozzáadása';
+
+  @override
+  String get labelEditPrinter => 'Nyomtató szerkesztése';
+
+  @override
+  String get labelPrinterName => 'Név';
+
+  @override
+  String get labelPrinterHost => 'IP-cím vagy gépnév';
+
+  @override
+  String get labelPrinterPort => 'Port';
+
+  @override
+  String get labelPrinterResolution => 'Felbontás';
+
+  @override
+  String get labelStock => 'Címkék a nyomtatóban';
+
+  @override
+  String get labelWidth => 'Szélesség';
+
+  @override
+  String get labelHeight => 'Magasság';
+
+  @override
+  String labelRangeError(String min, String max) {
+    return '$min és $max között';
+  }
+
+  @override
+  String labelPrinterReached(String address) {
+    return 'Kapcsolódva: $address';
+  }
+
+  @override
+  String get labelRemovePrinterTitle => 'Eltávolítja a nyomtatót?';
+
+  @override
+  String labelRemovePrinterMessage(String printer) {
+    return '$printer törlődik erről az eszközről.';
   }
 
   @override

@@ -1990,10 +1990,11 @@ class AppLocalizationsDe extends AppLocalizations {
   String get labelSelectPrinter => 'Drucker wählen';
 
   @override
-  String get labelNoPrinter => 'Kein Drucker verfügbar';
+  String get labelNoPrinter => 'Kein Drucker eingerichtet';
 
   @override
-  String get labelPrinterOffline => 'Offline';
+  String get labelNoPrinterHint =>
+      'Drucker hinzufügen, um Etiketten zu drucken.';
 
   @override
   String get labelCopies => 'Kopien';
@@ -2017,24 +2018,74 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
-  String labelPrinted(int count, String printer, String job) {
+  String labelPrinted(int count, String printer) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
       other: '$count Etiketten',
       one: '1 Etikett',
     );
-    return '$_temp0 an $printer gesendet (Auftrag $job)';
+    return '$_temp0 an $printer gesendet';
   }
 
   @override
   String labelPrintFailed(String printer) {
-    return '$printer ist nicht verfügbar. Anderen Drucker wählen.';
+    return '$printer ist nicht erreichbar. Prüfen, ob er eingeschaltet und mit dem Netzwerk verbunden ist.';
   }
 
   @override
-  String labelLastJob(String job, String printer, String time) {
-    return 'Letzter Auftrag $job · $printer · $time';
+  String labelPrintInterrupted(String printer) {
+    return 'Die Verbindung zu $printer brach beim Senden ab. Vor dem nächsten Druck prüfen, was gedruckt wurde.';
+  }
+
+  @override
+  String labelLastJob(String printer, String time) {
+    return 'Letzter Druck · $printer · $time';
+  }
+
+  @override
+  String get labelAddPrinter => 'Drucker hinzufügen';
+
+  @override
+  String get labelEditPrinter => 'Drucker bearbeiten';
+
+  @override
+  String get labelPrinterName => 'Name';
+
+  @override
+  String get labelPrinterHost => 'IP-Adresse oder Hostname';
+
+  @override
+  String get labelPrinterPort => 'Port';
+
+  @override
+  String get labelPrinterResolution => 'Auflösung';
+
+  @override
+  String get labelStock => 'Etiketten im Drucker';
+
+  @override
+  String get labelWidth => 'Breite';
+
+  @override
+  String get labelHeight => 'Höhe';
+
+  @override
+  String labelRangeError(String min, String max) {
+    return '$min bis $max';
+  }
+
+  @override
+  String labelPrinterReached(String address) {
+    return 'Verbunden mit $address';
+  }
+
+  @override
+  String get labelRemovePrinterTitle => 'Drucker entfernen?';
+
+  @override
+  String labelRemovePrinterMessage(String printer) {
+    return '$printer wird von diesem Gerät entfernt.';
   }
 
   @override

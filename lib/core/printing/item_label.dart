@@ -123,6 +123,9 @@ class ItemLabel {
     return enc.toBytes();
   }
 
+  /// Modules along one side of the DataMatrix.
+  int get dataMatrixModules => (1 / dataMatrix(1).first.height).round();
+
   /// Dark modules of the DataMatrix, laid out in a [size] × [size] box.
   Iterable<BarcodeBar> dataMatrix(double size) => Barcode.dataMatrix()
       .makeBytes(dataMatrixCodewords, width: size, height: size)

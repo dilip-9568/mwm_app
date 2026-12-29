@@ -3325,14 +3325,14 @@ abstract class AppLocalizations {
   /// No description provided for @labelNoPrinter.
   ///
   /// In en, this message translates to:
-  /// **'No printer available'**
+  /// **'No printer set up'**
   String get labelNoPrinter;
 
-  /// No description provided for @labelPrinterOffline.
+  /// No description provided for @labelNoPrinterHint.
   ///
   /// In en, this message translates to:
-  /// **'Offline'**
-  String get labelPrinterOffline;
+  /// **'Add the printer to print labels.'**
+  String get labelNoPrinterHint;
 
   /// No description provided for @labelCopies.
   ///
@@ -3361,20 +3361,104 @@ abstract class AppLocalizations {
   /// No description provided for @labelPrinted.
   ///
   /// In en, this message translates to:
-  /// **'{count, plural, =1{1 label} other{{count} labels}} sent to {printer} (job {job})'**
-  String labelPrinted(int count, String printer, String job);
+  /// **'{count, plural, =1{1 label} other{{count} labels}} sent to {printer}'**
+  String labelPrinted(int count, String printer);
 
   /// No description provided for @labelPrintFailed.
   ///
   /// In en, this message translates to:
-  /// **'{printer} is not available. Choose another printer.'**
+  /// **'{printer} could not be reached. Check that it is switched on and connected to the network.'**
   String labelPrintFailed(String printer);
+
+  /// No description provided for @labelPrintInterrupted.
+  ///
+  /// In en, this message translates to:
+  /// **'The connection to {printer} broke while sending. Check what was printed before you print again.'**
+  String labelPrintInterrupted(String printer);
 
   /// No description provided for @labelLastJob.
   ///
   /// In en, this message translates to:
-  /// **'Last job {job} · {printer} · {time}'**
-  String labelLastJob(String job, String printer, String time);
+  /// **'Last print · {printer} · {time}'**
+  String labelLastJob(String printer, String time);
+
+  /// No description provided for @labelAddPrinter.
+  ///
+  /// In en, this message translates to:
+  /// **'Add printer'**
+  String get labelAddPrinter;
+
+  /// No description provided for @labelEditPrinter.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit printer'**
+  String get labelEditPrinter;
+
+  /// No description provided for @labelPrinterName.
+  ///
+  /// In en, this message translates to:
+  /// **'Name'**
+  String get labelPrinterName;
+
+  /// No description provided for @labelPrinterHost.
+  ///
+  /// In en, this message translates to:
+  /// **'IP address or hostname'**
+  String get labelPrinterHost;
+
+  /// No description provided for @labelPrinterPort.
+  ///
+  /// In en, this message translates to:
+  /// **'Port'**
+  String get labelPrinterPort;
+
+  /// No description provided for @labelPrinterResolution.
+  ///
+  /// In en, this message translates to:
+  /// **'Resolution'**
+  String get labelPrinterResolution;
+
+  /// No description provided for @labelStock.
+  ///
+  /// In en, this message translates to:
+  /// **'Labels in the printer'**
+  String get labelStock;
+
+  /// No description provided for @labelWidth.
+  ///
+  /// In en, this message translates to:
+  /// **'Width'**
+  String get labelWidth;
+
+  /// No description provided for @labelHeight.
+  ///
+  /// In en, this message translates to:
+  /// **'Height'**
+  String get labelHeight;
+
+  /// No description provided for @labelRangeError.
+  ///
+  /// In en, this message translates to:
+  /// **'{min} to {max}'**
+  String labelRangeError(String min, String max);
+
+  /// No description provided for @labelPrinterReached.
+  ///
+  /// In en, this message translates to:
+  /// **'Connected to {address}'**
+  String labelPrinterReached(String address);
+
+  /// No description provided for @labelRemovePrinterTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove printer?'**
+  String get labelRemovePrinterTitle;
+
+  /// No description provided for @labelRemovePrinterMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'{printer} is removed from this device.'**
+  String labelRemovePrinterMessage(String printer);
 
   /// No description provided for @labelIssueItemMissing.
   ///
