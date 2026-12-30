@@ -295,6 +295,27 @@ void main() {
     expect(AppModule.goodsReceiptPo.allowed(session), isTrue);
   });
 
+  test('a user SAP refuses every document sees no menu that posts', () async {
+    final sl = _FakeSl(const {}, deniedDocs: {
+      'PurchaseDeliveryNotes',
+      'PickLists',
+      'DeliveryNotes',
+      'StockTransfers',
+      'InventoryTransferRequests',
+      'InventoryCountings',
+    }, deniedChanges: {
+      'InventoryGenEntries',
+      'InventoryGenExits',
+    });
+    await sl.start();
+    addTearDown(sl.close);
+
+    final session = await _signIn(sl);
+
+    expect([for (final m in AppModule.values) if (m.allowed(session)) m],
+        [AppModule.barcodeInfo, AppModule.stockInfo, AppModule.labelPrint]);
+  });
+
   test('Goods Receipt and Issue are asked apart, and the test change keeps the remarks as they are', () async {
     final sl = _FakeSl(_restricted, deniedChanges: {'InventoryGenEntries'});
     await sl.start();

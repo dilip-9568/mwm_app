@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../app/modules.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../app/theme/tokens.dart';
 import '../../../core/utilities/context_ext.dart';
@@ -18,6 +19,7 @@ import '../../../core/widgets/surfaces.dart';
 import '../../../core/widgets/workflow_scaffold.dart';
 import '../../../shared/models/documents.dart';
 import '../../../shared/state/data_providers.dart';
+import '../../../shared/state/session_controller.dart';
 import '../application/transfer_request_providers.dart';
 
 enum _Filter { open, mine, closed, all }
@@ -197,7 +199,8 @@ class _RequestDetailsSheet extends ConsumerWidget {
               ),
             ),
           const SizedBox(height: AppSpace.md),
-          if (r.status != RequestStatus.closed)
+          // Leads to a Stock Transfer: not for a user who may not post one.
+          if (r.status != RequestStatus.closed && AppModule.transferFromRequest.allowed(ref.watch(sessionProvider)))
             FilledButton.icon(
               onPressed: () {
                 Navigator.pop(context);

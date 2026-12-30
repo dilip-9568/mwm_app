@@ -195,6 +195,16 @@ class _WorkflowRoute extends InheritedWidget {
   bool updateShouldNotify(_WorkflowRoute old) => old.route != route;
 }
 
+/// Stops a posting of [object] the sign-in check found the user may not
+/// make, as a refusal by SAP would. SAP itself does not always refuse one
+/// (see SlAuthRepository.deniedPostings), and a hidden menu alone does not
+/// stop a user who reaches the page another way. Every save to SAP calls it.
+void checkMayPost(ProviderContainer container, SapObject object) {
+  if (!(container.read(sessionProvider)?.deniedPostings.contains(object) ?? false)) return;
+  SapTrace.event('USER', 'post ${object.name} blocked: not permitted for this user (sign-in check)');
+  throw const SapException('Not permitted for this user (sign-in check).', code: -6006, status: 403);
+}
+
 /// Generic posting preview used by every workflow.
 ///
 /// Shows the summary, validation issues and lines, then runs [onPost]
@@ -252,13 +262,7 @@ class _TransactionReviewPageState extends State<TransactionReviewPage> {
     final container = ProviderScope.containerOf(context, listen: false);
     final feedback = container.read(scanFeedbackProvider);
     try {
-      // SAP does not always refuse a document the user may not post (see
-      // SlAuthRepository.deniedPostings), so the sign-in check is applied here
-      // too, should the user reach this page another way.
-      if (container.read(sessionProvider)?.deniedPostings.contains(widget.object) ?? false) {
-        SapTrace.event('USER', 'post ${widget.object.name} blocked: not permitted for this user (sign-in check)');
-        throw const SapException('Not permitted for this user (sign-in check).', code: -6006, status: 403);
-      }
+      checkMayPost(container, widget.object);
       final result = await SapTrace.action(
           'post ${widget.object.name} "${widget.title}" lines=${widget.lines.length}', widget.onPost,
           posting: true);

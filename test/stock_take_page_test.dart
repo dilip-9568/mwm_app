@@ -21,8 +21,11 @@ import 'package:mwm_app/shared/repositories/inventory_repository.dart';
 import 'package:mwm_app/shared/repositories/providers.dart';
 import 'package:mwm_app/shared/repositories/service_layer/service_layer_client.dart';
 import 'package:mwm_app/shared/repositories/settings_repository.dart';
+import 'package:mwm_app/shared/state/session_controller.dart';
 import 'package:mwm_app/shared/state/settings_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/signed_in.dart';
 
 const _item = Item(
     code: '41RS260-0101-LONG-CODE',
@@ -114,7 +117,8 @@ Future<void> _settle(WidgetTester tester) async {
 void main() {
   late _Countings countings;
 
-  Future<void> start(WidgetTester tester, {String locale = 'en', bool allCounted = false, bool closed = false}) async {
+  Future<void> start(WidgetTester tester,
+      {String locale = 'en', bool allCounted = false, bool closed = false, Set<SapObject> denied = const {}}) async {
     countings = _Countings()
       ..allCounted = allCounted
       ..closed = closed;
@@ -146,6 +150,7 @@ void main() {
         inventoryRepositoryProvider.overrideWithValue(_Inventory()),
         countingRepositoryProvider.overrideWithValue(countings),
         barcodeParserProvider.overrideWithValue(const BarcodeParser()),
+        sessionProvider.overrideWith(() => SignedIn(denied)),
       ],
       child: MaterialApp.router(
         theme: AppTheme.light(),
@@ -463,6 +468,18 @@ void main() {
     expect(countings.saved['MGS10801A']!.single.batches, {'B1': 60});
     await tester.pump(const Duration(seconds: 5));
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a user who may not post a counting saves nothing, and keeps the count on the screen', (tester) async {
+    await start(tester, denied: {SapObject.inventoryCounting});
+    await scan(tester, 'MGS10801A');
+    await scan(tester, 'B1');
+    await back(tester);
+    await tap(tester, 'Save count');
+    expect(find.text('No permission in SAP'), findsOneWidget);
+    expect(countings.saved, isEmpty);
+    await tap(tester, 'OK');
+    expect((openBin(tester), state(tester).rows.length), ('MGS10801A', 1));
   });
 
   testWidgets('back without changes, or with "Don\'t save", saves nothing', (tester) async {

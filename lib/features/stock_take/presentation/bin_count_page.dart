@@ -15,6 +15,7 @@ import '../../../core/utilities/sap_trace.dart';
 import '../../../core/widgets/feedback.dart';
 import '../../../core/widgets/item_line_tile.dart';
 import '../../../core/widgets/location.dart';
+import '../../../core/widgets/posting.dart';
 import '../../../core/widgets/progress.dart';
 import '../../../core/widgets/quantity.dart';
 import '../../../core/widgets/scan/function_keys.dart';
@@ -292,6 +293,7 @@ class _BinCountPageState extends ConsumerState<BinCountPage> {
     final l = context.l10n;
     setState(() => _saving = true);
     try {
+      checkMayPost(ProviderScope.containerOf(context, listen: false), SapObject.inventoryCounting);
       await SapTrace.action('save bin count ${s.bin}', _ctrl.save, posting: true);
     } catch (e) {
       // The count stays on the screen, so it can be saved again.
