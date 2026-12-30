@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/utilities/sap_trace.dart';
@@ -123,39 +125,48 @@ class SlAuthRepository implements AuthRepository {
     SapObject.inventoryCounting: 'InventoryCountings',
   };
 
-  /// Whether SAP's answer [e] to the test document means the user may not
-  /// add it: only -6006 ("Modifying this object is not permitted") and
-  /// -3000 ("does not have permission to use this object") do. SAP answers
-  /// a test Goods Receipt/Issue with -1 "Failed to initialize object data"
-  /// whatever the user's rights (seen on SBODEMO 2026-12-21 for a user with
-  /// Full Authorisation, empty or with a line), so -1 says nothing and the
-  /// menu stays; SAP still refuses a posting the user may not make.
-  static bool refusesAdd(SapException? e) => e != null && (e.code == -6006 || e.code == -3000);
+  /// Documents whose test document says nothing about the user's right to
+  /// add them (see [refuses]): a test change of an existing one is asked
+  /// too.
+  static const _askedByChange = {SapObject.goodsReceipt, SapObject.goodsIssue};
 
-  /// The documents the signed-in user may not post, found two ways (nothing
-  /// is saved):
+  /// Whether SAP's answer [e] to a test document or test change means the
+  /// user may not post: only -6006 ("Modifying this object is not
+  /// permitted") and -3000 ("does not have permission to use this object")
+  /// do. A test Goods Receipt/Issue never gets those: SAP answers -1
+  /// "Failed to initialize object data" when the user lacks some other
+  /// right, and otherwise that the document has no items, even to a user
+  /// with No Authorisation on it (SBODEMO, 2026-12-21).
+  static bool refuses(SapException? e) => e != null && (e.code == -6006 || e.code == -3000);
+
+  /// The documents the signed-in user may not post, found three ways
+  /// (nothing is saved):
   /// - a read of the document type that SAP refuses (-3000): the user has
   ///   No Authorisation on it. Needed because Service Layer does not always
   ///   refuse the posting itself: on SBODEMO (2026-12-21) it refused reading
   ///   Goods Receipts to a user with No Authorisation on them but accepted a
   ///   Goods Receipt from that user;
   /// - a test document SAP refuses ([ServiceLayerClient.probeAdd],
-  ///   [refusesAdd]), e.g. a Stock Transfer for a Read Only user.
+  ///   [refuses]), e.g. a Stock Transfer for a Read Only user;
+  /// - for a Goods Receipt/Issue, a test change of an existing one that SAP
+  ///   refuses ([_testChanges]), meant for Read Only users.
   /// If the check itself fails, nothing is hidden.
   static Future<Set<SapObject>> deniedPostings(ServiceLayerClient client) async {
     final objects = postingEntities.keys.toList();
     try {
       final reads = await client.batchGetAllowed([for (final o in objects) ('${postingEntities[o]}/\$count', null)]);
       final adds = await client.probeAdd([for (final o in objects) postingEntities[o]!]);
-      final denied = <SapObject>{};
+      final denied = {
+        for (final (i, o) in objects.indexed)
+          if (reads[i] == null || refuses(adds[i])) o,
+      };
+      final changes = await _testChanges(client, _askedByChange.difference(denied));
+      denied.addAll([for (final MapEntry(key: o, value: c) in changes.entries) if (c.refused) o]);
       for (final (i, o) in objects.indexed) {
-        final entity = postingEntities[o]!;
-        final e = adds[i];
-        final readRefused = reads[i] == null;
-        final verdict = readRefused || refusesAdd(e) ? 'denied' : 'allowed';
-        SapTrace.event('PERMS', '$entity $verdict (read ${readRefused ? 'refused' : 'OK'}; '
-            'test post ${e == null ? 'passed' : 'SAP ${e.code}: ${SapTrace.oneLine(e.message)}'})');
-        if (verdict == 'denied') denied.add(o);
+        final change = changes[o];
+        SapTrace.event('PERMS', '${postingEntities[o]} ${denied.contains(o) ? 'denied' : 'allowed'} '
+            '(read ${reads[i] == null ? 'refused' : 'OK'}; test post ${_answer(adds[i])}'
+            '${change == null ? '' : '; test change ${change.answer}'})');
       }
       return denied;
     } on SapException catch (e) {
@@ -165,6 +176,44 @@ class SlAuthRepository implements AuthRepository {
       return const {};
     }
   }
+
+  /// SAP's answer to a test change ([ServiceLayerClient.probeUpdate]) of the
+  /// newest document of each of [objects]. A company without such a document
+  /// has nothing to test with, and a check that fails says nothing: neither
+  /// refuses the user, so the other checks still count.
+  static Future<Map<SapObject, ({bool refused, String answer})>> _testChanges(
+      ServiceLayerClient client, Set<SapObject> objects) async {
+    if (objects.isEmpty) return const {};
+    try {
+      final newest = await client.batchGetAllowed([
+        for (final o in objects)
+          (postingEntities[o]!, {r'$select': 'DocEntry,Comments', r'$orderby': 'DocEntry desc', r'$top': '1'}),
+      ]);
+      final documents = <SapObject, (String, int, String)>{};
+      for (final (i, o) in objects.indexed) {
+        final reply = newest[i];
+        final rows = reply == null ? null : (jsonDecode(reply) as Json)['value'] as List?;
+        if (rows?.firstOrNull case {'DocEntry': final int docEntry} && final Map<String, Object?> doc) {
+          documents[o] = (postingEntities[o]!, docEntry, '${doc['Comments'] ?? ''}');
+        }
+      }
+      final answers = documents.isEmpty
+          ? const <SapException?>[]
+          : await client.probeUpdate(documents.values.toList());
+      return {
+        for (final o in objects) o: (refused: false, answer: 'skipped, no document to test with'),
+        for (final (i, o) in documents.keys.indexed) o: (refused: refuses(answers[i]), answer: _answer(answers[i])),
+      };
+    } on SapException catch (e) {
+      if (e.failure != null) rethrow;
+      return {for (final o in objects) o: (refused: false, answer: 'failed, ${_answer(e)}')};
+    } on FormatException catch (e) {
+      return {for (final o in objects) o: (refused: false, answer: 'failed, ${SapTrace.oneLine(e.message)}')};
+    }
+  }
+
+  static String _answer(SapException? e) =>
+      e == null ? 'passed' : 'SAP ${e.code}: ${SapTrace.oneLine(e.message)}';
 
   /// Whether SAP lets the user run the app's saved queries (authorization
   /// "Service Layer SQL Query"): runs one that matches no warehouse.

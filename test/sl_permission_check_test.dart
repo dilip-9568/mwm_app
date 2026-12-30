@@ -19,7 +19,14 @@ import 'package:mwm_app/shared/repositories/service_layer/sl_session.dart';
 /// Service Layer refuses the calls in [denied] (method + path, e.g.
 /// `POST CompanyService_GetAdminInfo`) the way SAP refuses any call.
 class _FakeSl {
-  _FakeSl(this.denied, {this.deniedDocs = const {}, this.deniedReads = const {}});
+  _FakeSl(
+    this.denied, {
+    this.deniedDocs = const {},
+    this.deniedReads = const {},
+    this.deniedChanges = const {},
+    this.emptyEntities = const {},
+    this.failNewest = false,
+  });
 
   final Set<String> denied;
 
@@ -30,6 +37,18 @@ class _FakeSl {
   /// Entities SAP refuses to let the user read (-3000), as for a user with
   /// No Authorisation on them.
   final Set<String> deniedReads;
+
+  /// Entities whose documents SAP refuses to let the user change (-6006).
+  final Set<String> deniedChanges;
+
+  /// Entities the company has no document of.
+  final Set<String> emptyEntities;
+
+  /// The read of the newest documents fails for another reason than rights.
+  final bool failNewest;
+
+  /// The test changes received: `PATCH path body`.
+  final changes = <String>[];
   final calls = <String>[];
   final createdQueries = <String>{};
   late final HttpServer _server;
@@ -61,6 +80,53 @@ class _FakeSl {
           'message': {'lang': 'en-us', 'value': 'No permission'},
         },
       });
+    } else if (key == r'POST $batch' && body.contains(r'?$select=DocEntry')) {
+      // The newest document of each entity, to test a change with.
+      res.statusCode = 202;
+      res.headers.set(HttpHeaders.contentTypeHeader, 'multipart/mixed;boundary=r');
+      for (final m in RegExp(r'GET /b1s/v1/(\w+)\?').allMatches(body)) {
+        final json = failNewest
+            ? {
+                'error': {
+                  'code': -1000,
+                  'message': {'lang': 'en-us', 'value': 'Query failed'},
+                },
+              }
+            : {
+                'value': [
+                  if (!emptyEntities.contains(m[1])) {'DocEntry': 7, 'Comments': 'MWM, "old"'},
+                ],
+              };
+        res.write('--r\r\nContent-Type: application/http\r\nContent-Transfer-Encoding: binary\r\n\r\n'
+            'HTTP/1.1 ${failNewest ? '400 Bad Request' : '200 OK'}\r\nContent-Type: application/json\r\n\r\n'
+            '${jsonEncode(json)}\r\n');
+        if (failNewest) break;
+      }
+      res.write('--r--\r\n');
+    } else if (key == r'POST $batch' && body.contains('PATCH /b1s/v1/')) {
+      // Test changes: refused, or undone by the failing second request. An
+      // item would be refused too, as for a user with Read Only on items.
+      res.statusCode = 202;
+      res.headers.set(HttpHeaders.contentTypeHeader, 'multipart/mixed;boundary=r');
+      final changesets = RegExp(
+        r'PATCH /b1s/v1/((\w+)\(\d+\)) HTTP/1\.1\r\n[^{]*(\{[^\r]*\})\r\n.*?POST /b1s/v1/(\w+) HTTP',
+        dotAll: true,
+      );
+      for (final m in changesets.allMatches(body)) {
+        changes.add('PATCH ${m[1]} ${m[3]}');
+        final (code, text) = deniedChanges.contains(m[2]) || m[4] == 'Items'
+            ? (-6006, 'Modifying this object is not permitted for current user')
+            : (-5002, '10000111 - On "Contents" tab, enter item or items');
+        res.write('--r\r\nContent-Type: application/http\r\nContent-Transfer-Encoding: binary\r\n\r\n'
+            'HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\n\r\n'
+            '${jsonEncode({
+              'error': {
+                'code': code,
+                'message': {'lang': 'en-us', 'value': text},
+              },
+            })}\r\n');
+      }
+      res.write('--r--\r\n');
     } else if (key == r'POST $batch' && body.contains('GET /b1s/v1/')) {
       // $count reads: SAP stops at the first refused one.
       res.statusCode = 202;
@@ -192,7 +258,8 @@ void main() {
 
     final session = await _signIn(sl);
 
-    // Goods Issue's -1 is no refusal: its menu stays, SAP refuses the posting.
+    // Goods Issue's -1 is no refusal: its menu stays, as SAP lets this user
+    // change a Goods Issue.
     expect(session.deniedPostings, {SapObject.stockTransfer, SapObject.pickList});
     expect(AppModule.goodsIssue.allowed(session), isTrue);
     expect(AppModule.stockTransfer.allowed(session), isFalse);
@@ -215,12 +282,84 @@ void main() {
     expect(AppModule.goodsIssue.allowed(session), isTrue);
   });
 
+  test('a Goods Receipt or Issue SAP refuses to change is denied though it may be read', () async {
+    final sl = _FakeSl(_restricted, deniedChanges: {'InventoryGenEntries', 'InventoryGenExits'});
+    await sl.start();
+    addTearDown(sl.close);
+
+    final session = await _signIn(sl);
+
+    expect(session.deniedPostings, {SapObject.goodsReceipt, SapObject.goodsIssue});
+    expect(AppModule.goodsReceipt.allowed(session), isFalse);
+    expect(AppModule.goodsIssue.allowed(session), isFalse);
+    expect(AppModule.goodsReceiptPo.allowed(session), isTrue);
+  });
+
+  test('Goods Receipt and Issue are asked apart, and the test change keeps the remarks as they are', () async {
+    final sl = _FakeSl(_restricted, deniedChanges: {'InventoryGenEntries'});
+    await sl.start();
+    addTearDown(sl.close);
+
+    final session = await _signIn(sl);
+
+    expect(session.deniedPostings, {SapObject.goodsReceipt});
+    expect(sl.changes, [
+      r'PATCH InventoryGenEntries(7) {"Comments":"MWM, \"old\""}',
+      r'PATCH InventoryGenExits(7) {"Comments":"MWM, \"old\""}',
+    ]);
+  });
+
+  test('a user who may change both keeps both menus, whatever their rights on items', () async {
+    final sl = _FakeSl(_restricted);
+    await sl.start();
+    addTearDown(sl.close);
+
+    final session = await _signIn(sl);
+
+    expect(sl.changes, hasLength(2));
+    expect(session.deniedPostings, isEmpty);
+  });
+
+  test('a document the user may not read is not asked for a test change', () async {
+    final sl = _FakeSl(_restricted, deniedReads: {'InventoryGenEntries'});
+    await sl.start();
+    addTearDown(sl.close);
+
+    final session = await _signIn(sl);
+
+    expect(session.deniedPostings, {SapObject.goodsReceipt});
+    expect(sl.changes.single, startsWith('PATCH InventoryGenExits(7)'));
+  });
+
+  test('without a document to test with, the menu stays', () async {
+    final sl = _FakeSl(_restricted,
+        emptyEntities: {'InventoryGenEntries'}, deniedChanges: {'InventoryGenEntries', 'InventoryGenExits'});
+    await sl.start();
+    addTearDown(sl.close);
+
+    final session = await _signIn(sl);
+
+    expect(session.deniedPostings, {SapObject.goodsIssue});
+    expect(sl.changes.single, startsWith('PATCH InventoryGenExits(7)'));
+  });
+
+  test('a test change that fails hides nothing more and keeps what the other checks found', () async {
+    final sl = _FakeSl(_restricted, deniedDocs: {'StockTransfers'}, failNewest: true);
+    await sl.start();
+    addTearDown(sl.close);
+
+    final session = await _signIn(sl);
+
+    expect(session.deniedPostings, {SapObject.stockTransfer});
+    expect(sl.changes, isEmpty);
+  });
+
   test('only -6006 and -3000 hide a menu; -1 says nothing about rights', () {
-    expect(SlAuthRepository.refusesAdd(const SapException('Failed to initialize object data', code: -1, status: 400)),
+    expect(SlAuthRepository.refuses(const SapException('Failed to initialize object data', code: -1, status: 400)),
         isFalse);
-    expect(SlAuthRepository.refusesAdd(const SapException('x', code: -6006, status: 403)), isTrue);
-    expect(SlAuthRepository.refusesAdd(const SapException('x', code: -3000, status: 403)), isTrue);
-    expect(SlAuthRepository.refusesAdd(null), isFalse);
+    expect(SlAuthRepository.refuses(const SapException('x', code: -6006, status: 403)), isTrue);
+    expect(SlAuthRepository.refuses(const SapException('x', code: -3000, status: 403)), isTrue);
+    expect(SlAuthRepository.refuses(null), isFalse);
   });
 
   test('a user SAP refuses saved queries does not see Stock Info', () async {
