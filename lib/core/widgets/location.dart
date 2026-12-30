@@ -6,6 +6,7 @@ import '../../app/theme/tokens.dart';
 import '../../shared/models/location.dart';
 import '../../shared/state/data_providers.dart';
 import '../utilities/context_ext.dart';
+import 'app_sheet.dart';
 import 'skeleton.dart';
 
 /// Location strip in the app bar of every scanning screen, after the
@@ -179,10 +180,8 @@ Future<LocationRef?> showLocationPicker(
   String? fixedWarehouse,
   Set<String> highlightBins = const {},
 }) {
-  return showModalBottomSheet<LocationRef>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
+  return showAppSheet<LocationRef>(
+    context,
     builder: (_) => _LocationPickerSheet(
       title: title,
       initial: initial,

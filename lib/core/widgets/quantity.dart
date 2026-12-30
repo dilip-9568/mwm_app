@@ -5,6 +5,7 @@ import '../../app/theme/app_theme.dart';
 import '../../app/theme/tokens.dart';
 import '../utilities/context_ext.dart';
 import '../utilities/formatters.dart';
+import 'app_sheet.dart';
 
 /// Compact − value + control. Tapping the value opens the keypad.
 /// +/− move by [step]: on scan rows the quantity of the scanned 2D label,
@@ -135,10 +136,8 @@ Future<double?> showQuantityKeypad(
   bool allowDecimal = true,
   double step = 1,
 }) {
-  return showModalBottomSheet<double>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
+  return showAppSheet<double>(
+    context,
     builder: (_) => _KeypadSheet(
       title: title,
       subtitle: subtitle,
@@ -226,6 +225,10 @@ class _KeypadSheetState extends State<_KeypadSheet> {
   static const double _maxKeyHeight = 54;
   static const double _minKeyHeight = 40;
 
+  /// Below this the keys would have to shrink: spacing is given up first, so
+  /// the row with the 0 stays in view on short handhelds.
+  static const double _roomyHeight = 550;
+
   Widget _key(BuildContext context, String k, double height) {
     if (k.isEmpty) return SizedBox(height: height);
     final p = context.palette;
@@ -249,11 +252,16 @@ class _KeypadSheetState extends State<_KeypadSheet> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (context, constraints) => _content(context, compact: constraints.maxHeight < _roomyHeight),
+      );
+
+  Widget _content(BuildContext context, {required bool compact}) {
     final p = context.palette;
     final l = context.l10n;
+    final chipTapTarget = compact ? MaterialTapTargetSize.shrinkWrap : null;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(AppSpace.lg, 0, AppSpace.lg, AppSpace.lg),
+      padding: EdgeInsets.fromLTRB(AppSpace.lg, 0, AppSpace.lg, compact ? AppSpace.sm : AppSpace.lg),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -263,7 +271,7 @@ class _KeypadSheetState extends State<_KeypadSheet> {
           const SizedBox(height: AppSpace.md),
           AnimatedContainer(
             duration: AppDurations.fast,
-            padding: const EdgeInsets.symmetric(horizontal: AppSpace.lg, vertical: AppSpace.md),
+            padding: EdgeInsets.symmetric(horizontal: AppSpace.lg, vertical: compact ? AppSpace.xs : AppSpace.md),
             decoration: BoxDecoration(
               color: _tooHigh ? p.dangerSoft : p.surfaceAlt,
               borderRadius: BorderRadius.circular(AppRadius.lg),
@@ -289,21 +297,25 @@ class _KeypadSheetState extends State<_KeypadSheet> {
             ),
           ),
           const SizedBox(height: AppSpace.xs),
-          SizedBox(
-            height: 20,
-            child: _tooHigh
-                ? Text(l.qtyExceedsMax(Fmt.qty(widget.max!)), style: context.text.bodySmall?.copyWith(color: p.danger))
-                : (widget.max != null
-                    ? Text(widget.maxLabel ?? l.qtyMaxHint(Fmt.qty(widget.max!)), style: context.text.bodySmall)
-                    : null),
-          ),
-          const SizedBox(height: AppSpace.xs),
+          if (widget.max != null) ...[
+            SizedBox(
+              height: 20,
+              child: _tooHigh
+                  ? Text(l.qtyExceedsMax(Fmt.qty(widget.max!)), style: context.text.bodySmall?.copyWith(color: p.danger))
+                  : Text(widget.maxLabel ?? l.qtyMaxHint(Fmt.qty(widget.max!)), style: context.text.bodySmall),
+            ),
+            const SizedBox(height: AppSpace.xs),
+          ],
           Row(
             children: [
               for (final n in const [1, 5, 10, 100]) ...[
                 Expanded(
                   child: OutlinedButton(
-                    style: OutlinedButton.styleFrom(minimumSize: const Size(0, 40), padding: EdgeInsets.zero),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 40),
+                      padding: EdgeInsets.zero,
+                      tapTargetSize: chipTapTarget,
+                    ),
                     onPressed: () => _add(n * widget.step),
                     child: Text('+$n'),
                   ),
@@ -316,6 +328,7 @@ class _KeypadSheetState extends State<_KeypadSheet> {
                     style: OutlinedButton.styleFrom(
                       minimumSize: const Size(0, 40),
                       padding: EdgeInsets.zero,
+                      tapTargetSize: chipTapTarget,
                       foregroundColor: p.accent,
                     ),
                     onPressed: () => setState(() {
@@ -327,7 +340,7 @@ class _KeypadSheetState extends State<_KeypadSheet> {
                 ),
             ],
           ),
-          const SizedBox(height: AppSpace.sm),
+          SizedBox(height: compact ? AppSpace.xs : AppSpace.sm),
           // The keypad takes whatever height is left, so the confirm button
           // below always stays on screen on short handheld displays.
           Flexible(

@@ -118,6 +118,8 @@ class _DashboardContent extends ConsumerWidget {
               ),
             ),
           ),
+          // The page reaches behind the Android buttons.
+          SliverToBoxAdapter(child: SizedBox(height: AppSpace.md + MediaQuery.paddingOf(context).bottom)),
         ],
       ),
     );

@@ -7,6 +7,7 @@ import '../../../app/theme/tokens.dart';
 import '../../../core/utilities/context_ext.dart';
 import '../../../core/utilities/formatters.dart';
 import '../../../core/utilities/labels.dart';
+import '../../../core/widgets/app_sheet.dart';
 import '../../../core/widgets/document_card.dart';
 import '../../../core/widgets/feedback.dart';
 import '../../../core/widgets/item_line_tile.dart';
@@ -135,10 +136,8 @@ class _TransferRequestListPageState extends ConsumerState<TransferRequestListPag
   }
 
   void _showDetails(TransferRequest r) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+    showAppSheet<void>(
+      context,
       builder: (ctx) => _RequestDetailsSheet(request: r),
     );
   }

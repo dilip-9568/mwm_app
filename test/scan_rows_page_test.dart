@@ -442,6 +442,40 @@ void main() {
     });
   });
 
+  group('a handheld with Android buttons over the app, like a Honeywell', () {
+    // 360x600 dp with a 48 dp button bar.
+    const bar = 48.0;
+    Future<ProviderContainer> open(WidgetTester tester, Widget page) {
+      const bars = FakeViewPadding(top: 48, bottom: bar * 2);
+      tester.view.padding = bars;
+      tester.view.viewPadding = bars;
+      return pump(tester, page, height: 1200);
+    }
+
+    /// [label]'s button ends above the bar.
+    void expectAboveBar(WidgetTester tester, String label) {
+      final button = find.ancestor(of: find.text(label), matching: find.bySubtype<ButtonStyleButton>());
+      expect(tester.getRect(button.last).bottom, lessThanOrEqualTo(600 - bar), reason: label);
+    }
+
+    testWidgets('Goods Receipt: Remove and Apply of a card are not covered', (tester) async {
+      final container = await open(tester, const GoodsReceiptPage());
+      final c = container.read(txSessionProvider(TxKind.goodsReceipt).notifier);
+      await c.handleScan('MGS10802B');
+      await c.handleScan('BATCH-NEW');
+      await _settle(tester);
+      await tester.tap(find.text('Offset ink 2.5 kg tin'));
+      await _settle(tester);
+      expect(find.text('Set expiry date'), findsOneWidget);
+      expectAboveBar(tester, 'Remove');
+      expectAboveBar(tester, 'Apply');
+      await tester.tap(find.text('Apply'));
+      await _settle(tester);
+      expect(find.text('Set expiry date'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
   testWidgets('picking: + stops at what the bin holds', (tester) async {
     // Two tins of 2.5 in the bin, 12 still needed.
     final container = await pump(tester, const PickingPage(absEntry: 3), inventory: _Inventory(stock: 5));

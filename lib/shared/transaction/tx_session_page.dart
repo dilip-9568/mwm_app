@@ -11,6 +11,7 @@ import '../../core/scanner/scan_notice.dart';
 import '../../core/utilities/context_ext.dart';
 import '../../core/utilities/formatters.dart';
 import '../../core/utilities/labels.dart';
+import '../../core/widgets/app_sheet.dart';
 import '../../core/widgets/feedback.dart';
 import '../../core/widgets/item_line_tile.dart';
 import '../../core/widgets/location.dart';
@@ -74,10 +75,8 @@ class _TxSessionPageState extends ConsumerState<TxSessionPage> {
 
   Future<void> _editLine(TxLine line) async {
     final s = ref.read(txSessionProvider(widget.kind));
-    final updated = await showModalBottomSheet<_LineEdit>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+    final updated = await showAppSheet<_LineEdit>(
+      context,
       builder: (_) => _LineEditorSheet(line: line, kind: widget.kind, source: line.from ?? s.from, available: s.roomFor(line)),
     );
     if (updated == null || !mounted) return;

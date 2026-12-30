@@ -184,6 +184,17 @@ void main() {
         expect(find.text('Nothing paused'), findsOneWidget);
       });
 
+      testWidgets('the last document scrolls clear of the Android buttons', (tester) async {
+        // 48 dp of ◁ ○ □ over the app, as on a Honeywell.
+        tester.view.padding = tester.view.viewPadding = const FakeViewPadding(bottom: 96);
+        sap.listed = [for (var n = 1; n <= 12; n++) n];
+        await pump(tester, [], height: 1200);
+        await tester.fling(find.byType(DocumentCard).first, const Offset(0, -5000), 5000);
+        await _settle(tester);
+        expect(listed(tester).last, m.num(12));
+        expect(tester.getRect(find.byType(DocumentCard).last).bottom, lessThanOrEqualTo(600 - 48));
+      });
+
       testWidgets('resuming brings the scans back; Back says they are kept', (tester) async {
         await pump(tester, [7], height: 2400);
         await open(tester, m.num(7));

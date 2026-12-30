@@ -143,9 +143,7 @@ class _CountingBinsPageState extends ConsumerState<CountingBinsPage> {
                 ),
               SliverToBoxAdapter(child: SectionHeader(title: l.binsLabel, count: c.bins.length)),
               SliverPadding(
-                // The page reaches behind the system's navigation bar.
-                padding: EdgeInsets.fromLTRB(
-                    AppSpace.md, 0, AppSpace.md, AppSpace.lg + MediaQuery.paddingOf(context).bottom),
+                padding: const EdgeInsets.fromLTRB(AppSpace.md, 0, AppSpace.md, AppSpace.lg),
                 sliver: SliverList.builder(
                   itemCount: c.bins.length,
                   itemBuilder: (_, i) {

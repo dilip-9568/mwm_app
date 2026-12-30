@@ -8,6 +8,7 @@ import '../../../app/theme/tokens.dart';
 import '../../../core/utilities/context_ext.dart';
 import '../../../core/utilities/formatters.dart';
 import '../../../core/utilities/labels.dart';
+import '../../../core/widgets/app_sheet.dart';
 import '../../../core/widgets/document_card.dart';
 import '../../../core/widgets/issue_list.dart';
 import '../../../core/widgets/item_line_tile.dart';
@@ -54,10 +55,8 @@ class _PoReceiptPageState extends ConsumerState<PoReceiptPage> {
   /// Changes [row], or receives a new row on [line] when none is given.
   Future<void> _editRow(GrpoState s, PoLine line, [ReceiptRow? row]) async {
     final item = s.items[line.itemCode]!;
-    final result = await showModalBottomSheet<ReceiptLineDraft>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+    final result = await showAppSheet<ReceiptLineDraft>(
+      context,
       builder: (_) => _ReceiptLineSheet(
         line: line,
         item: item,

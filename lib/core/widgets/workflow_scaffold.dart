@@ -71,7 +71,10 @@ class WorkflowScaffold extends StatelessWidget {
         ],
         bottom: header,
       ),
-      body: body,
+      // Without a bottom bar the page would reach behind the Android buttons,
+      // which then cover the end of a list. A bottom bar leaves that room
+      // itself, and nothing is added here.
+      body: SafeArea(top: false, left: false, right: false, child: body),
       bottomNavigationBar: bottomBar,
       floatingActionButton: floatingActionButton,
     );

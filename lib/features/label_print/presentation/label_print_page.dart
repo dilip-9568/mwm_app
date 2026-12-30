@@ -10,6 +10,7 @@ import '../../../core/printing/item_label.dart';
 import '../../../core/printing/label_drawing.dart';
 import '../../../core/utilities/context_ext.dart';
 import '../../../core/utilities/formatters.dart';
+import '../../../core/widgets/app_sheet.dart';
 import '../../../core/widgets/feedback.dart';
 import '../../../core/widgets/quantity.dart';
 import '../../../core/widgets/scan/function_keys.dart';
@@ -109,10 +110,8 @@ class _LabelPrintPageState extends ConsumerState<LabelPrintPage> {
       );
 
   Future<void> _pickItem() async {
-    final item = await showModalBottomSheet<Item>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+    final item = await showAppSheet<Item>(
+      context,
       builder: (_) => const _ItemPickerSheet(),
     );
     if (item != null) ref.read(labelPrintProvider.notifier).selectItem(item);
@@ -120,10 +119,8 @@ class _LabelPrintPageState extends ConsumerState<LabelPrintPage> {
 
   Future<void> _pickBatch(Item item) async {
     final ctrl = ref.read(labelPrintProvider.notifier);
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
+    await showAppSheet<void>(
+      context,
       builder: (_) => _BatchPickerSheet(item: item, selected: ref.read(labelPrintProvider).batch, onPick: ctrl.selectBatch),
     );
   }

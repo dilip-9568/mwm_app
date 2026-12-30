@@ -8,6 +8,7 @@ import '../../core/scanner/barcode_parser.dart';
 import '../../core/utilities/context_ext.dart';
 import '../../core/utilities/formatters.dart';
 import '../../core/utilities/labels.dart';
+import '../../core/widgets/app_sheet.dart';
 import '../../core/widgets/item_line_tile.dart';
 import '../../core/widgets/skeleton.dart';
 import '../../core/widgets/status_badge.dart';
@@ -449,10 +450,8 @@ class _ItemStockCard extends ConsumerWidget {
 
 /// Bottom sheet wrapper for information-only scans.
 Future<void> showScanInfoSheet(BuildContext context, ScanResolution result) {
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
+  return showAppSheet<void>(
+    context,
     builder: (_) => DraggableScrollableSheet(
       expand: false,
       initialChildSize: 0.75,
