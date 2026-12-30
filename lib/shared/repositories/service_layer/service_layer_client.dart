@@ -472,43 +472,21 @@ class ServiceLayerClient {
   /// changeset back whatever happens. Returns, per entity, the error SAP
   /// gave the empty document (null if it passed and only the second part
   /// failed). A user without the authorization gets [SapException.notPermitted].
-  Future<List<SapException?>> probeAdd(List<String> entities) => _probe([
-        for (final path in entities) [('POST', path, '{}'), ('POST', 'Items', '{"ItemCode":""}')],
-      ]);
-
-  /// Asks SAP whether the user may change each of [documents] (entity set,
-  /// DocEntry, its Comments as stored), without saving anything: as
-  /// [probeAdd], with a changeset that sets the Comments to what they are
-  /// and then adds an empty document of the same kind. SAP never accepts
-  /// the empty document, so it rolls the changeset back; should it not, the
-  /// change changes nothing.
-  ///
-  /// The empty document is of the same kind (not an item, as in [probeAdd])
-  /// because a user who may change the document gets the answer to that
-  /// second part: a user with Read Only on items would be refused there.
-  Future<List<SapException?>> probeUpdate(List<(String, int, String)> documents) => _probe([
-        for (final (path, docEntry, comments) in documents)
-          [('PATCH', '$path($docEntry)', jsonEncode({'Comments': comments})), ('POST', path, '{}')],
-      ]);
-
-  /// Sends each of [changesets] (method, path, JSON body per request; the
-  /// last request always fails) and returns the error SAP gave each, null
-  /// if its first request was answered as done. Changesets SAP left
-  /// unanswered (if it stops at the first failed one) are sent again in a
-  /// further request.
-  Future<List<SapException?>> _probe(List<List<(String, String, String)>> changesets) async {
+  /// Entities SAP left unanswered (if it stops at the first failed
+  /// changeset) are asked again in a further request.
+  Future<List<SapException?>> probeAdd(List<String> entities) async {
     const boundary = 'mwm_probe';
     final out = <SapException?>[];
-    while (out.length < changesets.length) {
-      final todo = changesets.sublist(out.length);
+    while (out.length < entities.length) {
+      final todo = entities.sublist(out.length);
       final body = StringBuffer();
-      for (final (i, requests) in todo.indexed) {
+      for (final (i, path) in todo.indexed) {
         final changeset = 'mwm_probe_$i';
         body.write('--$boundary\r\nContent-Type: multipart/mixed;boundary=$changeset\r\n\r\n');
-        for (final (id, (method, target, json)) in requests.indexed) {
+        for (final (id, (target, json)) in [(path, '{}'), ('Items', '{"ItemCode":""}')].indexed) {
           body.write('--$changeset\r\nContent-Type: application/http\r\nContent-Transfer-Encoding: binary\r\n'
               'Content-ID: ${id + 1}\r\n\r\n'
-              '$method ${baseUri.path}$target HTTP/1.1\r\nContent-Type: application/json\r\n\r\n$json\r\n\r\n');
+              'POST ${baseUri.path}$target HTTP/1.1\r\nContent-Type: application/json\r\n\r\n$json\r\n\r\n');
         }
         body.write('--$changeset--\r\n');
       }
