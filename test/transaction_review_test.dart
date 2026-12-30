@@ -193,6 +193,12 @@ void main() {
         'Batch is locked',
       ),
       (
+        'refused the stock it needs, not the document',
+        QueryNotPermittedException(const SapException('You are not permitted - Pick List', code: -6006, status: 403)),
+        'No permission in SAP',
+        '"Service Layer SQL Query"',
+      ),
+      (
         'refused',
         const SapException('Batch is locked', code: -4, status: 400),
         'SAP Business One rejected the posting',

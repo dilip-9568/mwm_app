@@ -142,9 +142,11 @@ class TxSessionController extends Notifier<TxSessionState> {
       kind: kind,
       from: _startFrom,
       dueDate: kind == TxKind.transferRequest ? DateTime(now.year, now.month, now.day + 1) : null,
-      notice: ScanNotice(ScanTone.info, NoticeCode.ready),
+      notice: _ready,
     );
   }
+
+  ScanNotice get _ready => ScanNotice.ready(canReadStock: !kind.checksStock || ref.read(canReadStockProvider));
 
   /// A request starts from the user's default warehouse, not locked (user
   /// request 2026-12-15): scanned rows take it, and a warehouse scanned
@@ -628,7 +630,7 @@ class TxSessionController extends Notifier<TxSessionState> {
       available: const {},
       reference: '',
       remarks: '',
-      notice: ScanNotice(ScanTone.info, NoticeCode.ready),
+      notice: _ready,
     );
     if (_startFrom case final from?) state = state.copyWith(from: from);
   }
@@ -645,7 +647,7 @@ class TxSessionController extends Notifier<TxSessionState> {
           l,
     ];
     if (left.isEmpty) return _startOver();
-    state = state.copyWith(lines: left, clearSelection: true, notice: ScanNotice(ScanTone.info, NoticeCode.ready));
+    state = state.copyWith(lines: left, clearSelection: true, notice: _ready);
     try {
       await _refreshAvailability();
     } on SapException {

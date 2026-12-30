@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../app/theme/tokens.dart';
+import '../../l10n/app_localizations.dart';
 import '../../shared/repositories/service_layer/service_layer_client.dart';
 import '../utilities/context_ext.dart';
 import 'status_badge.dart';
@@ -73,7 +74,7 @@ class ErrorState extends StatelessWidget {
           null => l.errorMessage,
           // SAP names an unrelated object in these replies; the text stays
           // in the error log.
-          final e when e.notPermitted => l.noPermissionMessage,
+          final e when e.notPermitted => refusalText(l, e),
           final e => e.message,
         },
         action: onRetry == null
@@ -86,6 +87,11 @@ class ErrorState extends StatelessWidget {
       );
   }
 }
+
+/// What the user lacks in SAP when it refused a read with [e]: named when
+/// it is known, i.e. for a saved query.
+String refusalText(AppLocalizations l, SapException e) =>
+    e is QueryNotPermittedException ? l.noStockRight : l.noPermissionMessage;
 
 void showToast(
   BuildContext context,

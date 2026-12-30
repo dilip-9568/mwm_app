@@ -25,7 +25,8 @@ import '../../../core/widgets/workflow_scaffold.dart';
 import '../../../shared/models/documents.dart';
 import '../../../shared/models/item.dart';
 import '../../../shared/models/location.dart';
-import '../../../shared/state/data_providers.dart';
+import '../../../shared/models/stock.dart';
+import '../../../shared/repositories/providers.dart';
 import '../../../shared/state/session_controller.dart';
 import '../../../shared/state/scan_drafts.dart';
 import '../../../shared/widgets/paused_scans.dart';
@@ -61,9 +62,19 @@ class _PickingPageState extends ConsumerState<PickingPage> {
   /// the notice and the error alert are those of a scan.
   Future<void> _check(Future<ScanTone?> Function() change) async => _scanKey.currentState?.check(change);
 
+  /// Stock of [itemCode], or null when it can't be read, which is reported.
+  Future<List<StockRecord>?> _stockOf(String itemCode) async {
+    List<StockRecord>? stock;
+    await _check(() async {
+      stock = await ref.read(inventoryRepositoryProvider).stockForItem(itemCode);
+      return null;
+    });
+    return stock;
+  }
+
   Future<void> _changeBin(PickingState s, PickLine line) async {
-    final stock = await ref.read(itemStockProvider(line.itemCode).future);
-    if (!mounted) return;
+    final stock = await _stockOf(line.itemCode);
+    if (stock == null || !mounted) return;
     final loc = await showLocationPicker(
       context,
       title: context.l10n.changeSourceBin,
@@ -79,8 +90,8 @@ class _PickingPageState extends ConsumerState<PickingPage> {
   Future<void> _changeRowBin(PickingState s, Pick pick) async {
     _ctrl.selectPick(pick.id);
     final code = s.line(pick.lineNum).itemCode;
-    final stock = await ref.read(itemStockProvider(code).future);
-    if (!mounted) return;
+    final stock = await _stockOf(code);
+    if (stock == null || !mounted) return;
     final loc = await showLocationPicker(
       context,
       title: '${context.l10n.changeBin} · $code',

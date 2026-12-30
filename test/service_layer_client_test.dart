@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mwm_app/core/utilities/sap_trace.dart';
 import 'package:mwm_app/shared/repositories/service_layer/service_layer_client.dart';
+import 'package:mwm_app/shared/repositories/service_layer/sl_queries.dart';
 
 /// A local stand-in for Service Layer that answers each request with the
 /// next reply of [replies] and counts the requests.
@@ -301,6 +302,31 @@ void main() {
     expect(ServiceLayerClient.failKind(const SocketException('HTTP connection timed out after 0:00:15')),
         'connect-timeout');
     expect(ServiceLayerClient.failKind(TimeoutException('x')), 'timeout');
+  });
+
+  test('only a saved query SAP does not let the user run names that right', () async {
+    Map<String, Object?> error(int code) => {
+          'error': {
+            'code': code,
+            'message': {'lang': 'en-us', 'value': 'You are not permitted to perform this action - Pick List'},
+          },
+        };
+    final server = await _FakeServer.start([
+      _json(200, {'SqlCode': SlQueries.stock.code}), _json(403, error(-6006)), // the stock query
+      _json(400, error(-1000)), // the same query, failing for another reason
+      _json(403, error(-6006)), // another read
+    ]);
+    addTearDown(server.close);
+    final client = server.client();
+    addTearDown(client.close);
+    Future<Object> refusal(Future<void> Function() call) => call().then<Object>((_) => 'passed', onError: (Object e) => e);
+    Future<void> stock() => client.sql(SlQueries.stock, const {'item': 'A', 'whs': '01'});
+
+    final refused = await refusal(stock) as SapException;
+    expect(refused, isA<QueryNotPermittedException>());
+    expect((refused.code, refused.status, refused.failure, refused.notPermitted), (-6006, 403, null, true));
+    expect(await refusal(stock), isNot(isA<QueryNotPermittedException>()));
+    expect(await refusal(() => client.get('Items')), isNot(isA<QueryNotPermittedException>()));
   });
 
   test(r'parseBatch splits a Service Layer $batch reply', () {

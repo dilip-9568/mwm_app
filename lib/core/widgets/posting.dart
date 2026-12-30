@@ -313,6 +313,8 @@ class _TransactionReviewPageState extends State<TransactionReviewPage> {
       setState(() => _posting = false);
       final document = widget.object.label(l);
       final (icon, title, message) = switch (e) {
+        // Stock is read again to save: the document itself was not refused.
+        QueryNotPermittedException() => (Icons.lock_outline_rounded, l.noPermissionTitle, l.noStockRight),
         // SAP's own text for a refused posting ("Failed to initialize
         // object data") means nothing to a user; it stays in the error log.
         _ when e.relatedNotPermitted =>

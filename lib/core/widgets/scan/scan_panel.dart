@@ -180,7 +180,7 @@ class ScanPanelState extends ConsumerState<ScanPanel> with TickerProviderStateMi
     final sap = e is SapException ? e : null;
     final text = switch (sap) {
       final s? when s.unreachable => l.sapUnreachable(''),
-      final s? when s.notPermitted => '${l.noPermissionTitle}. ${l.noPermissionMessage}',
+      final s? when s.notPermitted => '${l.noPermissionTitle}. ${refusalText(l, s)}',
       _ => l.scanLookupFailed('$e'),
     };
     showToast(context, text.trim(),

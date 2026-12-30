@@ -7,6 +7,7 @@ String noticeText(AppLocalizations l, ScanNotice n) {
   String a(String k) => n.arg(k);
   return switch (n.code) {
     NoticeCode.ready => l.noticeReady,
+    NoticeCode.noStockRight => l.noStockRight,
     NoticeCode.itemAdded => l.noticeItemAdded(a('item')),
     NoticeCode.qtyIncreased => l.noticeQtyIncreased(a('item'), a('qty')),
     NoticeCode.sourceSet => l.noticeSourceSet(a('location')),

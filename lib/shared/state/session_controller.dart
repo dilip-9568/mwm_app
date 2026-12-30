@@ -18,6 +18,9 @@ class SessionController extends Notifier<Session?> {
 
 final sessionProvider = NotifierProvider<SessionController, Session?>(SessionController.new);
 
+/// Whether SAP lets the user read stock ([Session.canReadStock]).
+final canReadStockProvider = Provider<bool>((ref) => ref.watch(sessionProvider)?.canReadStock ?? true);
+
 /// Display name for activity logs and postings.
 final currentUserNameProvider = Provider<String>(
   (ref) => ref.watch(sessionProvider)?.user.displayName ?? '',

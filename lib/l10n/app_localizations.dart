@@ -286,6 +286,12 @@ abstract class AppLocalizations {
   /// **'Your SAP user is not authorised for this. Ask your SAP administrator to grant it in General Authorisations.'**
   String get noPermissionMessage;
 
+  /// No description provided for @noStockRight.
+  ///
+  /// In en, this message translates to:
+  /// **'Stock can\'t be checked. Ask your SAP administrator for Full Authorisation on \"Service Layer SQL Query\" in General Authorisations, then sign in again.'**
+  String get noStockRight;
+
   /// No description provided for @noPermissionForDocumentData.
   ///
   /// In en, this message translates to:

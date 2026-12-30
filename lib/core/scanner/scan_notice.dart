@@ -63,12 +63,18 @@ enum NoticeCode {
   scansMisfit,
   scansPartInSap,
   scansInSap,
+  noStockRight,
 }
 
 /// A message shown under the scan field after a scan or action.
 @immutable
 class ScanNotice {
   ScanNotice(this.tone, this.code, [this.args = const {}]) : id = _seq++;
+
+  /// The first message of a screen. One that checks stock at the scan says
+  /// at once when SAP does not let the user read it ([canReadStock]).
+  ScanNotice.ready({bool canReadStock = true})
+      : this(canReadStock ? ScanTone.info : ScanTone.error, canReadStock ? NoticeCode.ready : NoticeCode.noStockRight);
 
   static int _seq = 0;
 

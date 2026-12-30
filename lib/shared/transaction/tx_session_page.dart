@@ -252,12 +252,18 @@ class _TxSessionPageState extends ConsumerState<TxSessionPage> {
                 child: AnimatedSwitcher(
                   duration: AppDurations.base,
                   child: s.lines.isEmpty
-                      ? EmptyState(
+                      // Scrolls: a long message above leaves it little room
+                      // on a small handheld.
+                      ? Center(
                           key: const ValueKey('empty'),
-                          icon: Icons.qr_code_scanner_rounded,
-                          title: l.emptyLinesTitle,
-                          message: _emptyHint(l, s),
-                          compact: true,
+                          child: SingleChildScrollView(
+                            child: EmptyState(
+                              icon: Icons.qr_code_scanner_rounded,
+                              title: l.emptyLinesTitle,
+                              message: _emptyHint(l, s),
+                              compact: true,
+                            ),
+                          ),
                         )
                       : ListView.builder(
                           key: const ValueKey('list'),

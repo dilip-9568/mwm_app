@@ -278,7 +278,7 @@ class PickingController extends AsyncNotifier<PickingState> {
       bins: {for (final l in pl.lines) l.lineNum: l.defaultBin},
       // No line is selected until the picker taps one or scans a bin/item.
       current: null,
-      notice: ScanNotice(ScanTone.info, NoticeCode.ready),
+      notice: ScanNotice.ready(canReadStock: ref.read(canReadStockProvider)),
     );
   }
 

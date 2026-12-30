@@ -11,6 +11,7 @@ import 'package:mwm_app/core/widgets/posting.dart';
 import 'package:mwm_app/features/delivery/application/delivery_controller.dart';
 import 'package:mwm_app/features/delivery/presentation/delivery_page.dart';
 import 'package:mwm_app/features/goods_issue/presentation/goods_issue_page.dart';
+import 'package:mwm_app/features/goods_receipt/presentation/goods_receipt_page.dart';
 import 'package:mwm_app/features/goods_receipt_po/application/grpo_controller.dart';
 import 'package:mwm_app/features/goods_receipt_po/presentation/po_receipt_page.dart';
 import 'package:mwm_app/features/picking/application/picking_controller.dart';
@@ -32,9 +33,12 @@ import 'package:mwm_app/shared/repositories/inventory_repository.dart';
 import 'package:mwm_app/shared/repositories/providers.dart';
 import 'package:mwm_app/shared/repositories/service_layer/service_layer_client.dart';
 import 'package:mwm_app/shared/repositories/settings_repository.dart';
+import 'package:mwm_app/shared/state/session_controller.dart';
 import 'package:mwm_app/shared/state/settings_controller.dart';
 import 'package:mwm_app/shared/transaction/tx_session_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/signed_in.dart';
 
 const _code = '41RS260-0101';
 const _items = {
@@ -47,7 +51,16 @@ const _countPage = BinCountPage(docEntry: 5, binCode: 'MGS10802B', binScanned: t
 const _customer = BusinessPartner(cardCode: 'C1', name: 'Customer', city: '');
 
 class _Inventory implements InventoryRepository {
-  _Inventory({this.stock = 1000});
+  _Inventory({this.stock = 1000, this.refused = false});
+
+  /// SAP does not let the user run the saved queries stock is read with.
+  final bool refused;
+  void _check() {
+    if (refused) {
+      throw QueryNotPermittedException(
+          const SapException('You are not permitted to perform this action - Pick List', code: -6006, status: 403));
+    }
+  }
 
   /// On hand of every item, batch and bin; null: SAP can't be reached.
   double? stock;
@@ -74,8 +87,10 @@ class _Inventory implements InventoryRepository {
   @override
   Future<double?> warehouseCost(String itemCode, String warehouseCode) async => 3;
   @override
-  Future<double> available(String itemCode, LocationRef location, {String? batch, String? serial}) async =>
-      stock ?? (throw const SapException('no connection'));
+  Future<double> available(String itemCode, LocationRef location, {String? batch, String? serial}) async {
+    _check();
+    return stock ?? (throw const SapException('no connection'));
+  }
 
   /// [stock] of the batch BATCH-NEW and 10 of BATCH-TWO.
   @override
@@ -86,10 +101,14 @@ class _Inventory implements InventoryRepository {
     return itemCode == _code ? [of('BATCH-NEW', onHand), of('BATCH-TWO', 10)] : [of(null, onHand)];
   }
   @override
-  Future<List<StockRecord>> stockForItem(String itemCode) async => const [
-        StockRecord(itemCode: _code, warehouseCode: 'MGS', binCode: 'MGS10802B', quantity: 100, batch: 'BATCH-NEW'),
-        StockRecord(itemCode: _code, warehouseCode: 'MGS', binCode: 'MGS0101B', quantity: 50, batch: 'BATCH-TWO'),
-      ];
+  Future<List<StockRecord>> stockForItem(String itemCode) async {
+    _check();
+    return const [
+      StockRecord(itemCode: _code, warehouseCode: 'MGS', binCode: 'MGS10802B', quantity: 100, batch: 'BATCH-NEW'),
+      StockRecord(itemCode: _code, warehouseCode: 'MGS', binCode: 'MGS0101B', quantity: 50, batch: 'BATCH-TWO'),
+    ];
+  }
+
   @override
   Future<List<BinLocation>> bins(String warehouseCode) async => const [
         BinLocation(code: 'MGS10802B', warehouseCode: 'MGS', zone: ''),
@@ -196,7 +215,11 @@ Future<void> _settle(WidgetTester tester) async {
 /// The document screens list every scan as its own card, on a small handheld.
 void main() {
   Future<ProviderContainer> pump(WidgetTester tester, Widget page,
-      {double height = 1280, _Countings? countings, _Inventory? inventory, Locale locale = const Locale('en')}) async {
+      {double height = 1280,
+      _Countings? countings,
+      _Inventory? inventory,
+      Locale locale = const Locale('en'),
+      bool canReadStock = true}) async {
     tester.view.physicalSize = Size(720, height);
     tester.view.devicePixelRatio = 2;
     addTearDown(tester.view.reset);
@@ -211,7 +234,10 @@ void main() {
         transferRequestRepositoryProvider.overrideWithValue(_Requests()),
         countingRepositoryProvider.overrideWithValue(countings ?? _Countings()),
         barcodeParserProvider.overrideWithValue(const BarcodeParser()),
+        sessionProvider.overrideWith(() => SignedIn(const {}, canReadStock: canReadStock)),
       ],
+      // As in main.dart: a refusal by SAP is not asked again.
+      retry: (_, _) => null,
       child: MaterialApp(
         theme: AppTheme.light(),
         locale: locale,
@@ -345,6 +371,67 @@ void main() {
     await _settle(tester);
     expect(avail(tester), ['Avail. 57']);
     expect(tester.takeException(), isNull);
+  });
+
+  group('a user SAP does not let read stock', () {
+    final right = find.textContaining('Service Layer SQL Query');
+    final screens = <(String, Widget)>[
+      ('Goods Issue', const GoodsIssuePage()),
+      ('Stock Transfer', const StockTransferPage()),
+      ('Picking', const PickingPage(absEntry: 3)),
+      ('Transfer from Request', const TransferFromRequestPage(docEntry: 7)),
+    ];
+    for (final (name, page) in screens) {
+      testWidgets('$name names the missing right when it opens, in every language', (tester) async {
+        for (final lang in AppLocalizations.supportedLocales) {
+          await pump(tester, page, locale: lang, inventory: _Inventory(refused: true), canReadStock: false);
+          expect(right, findsOneWidget, reason: '$lang');
+          expect(tester.takeException(), isNull, reason: '$lang');
+          await tester.pumpWidget(const SizedBox());
+        }
+        // Nobody else sees it.
+        await pump(tester, page);
+        expect(right, findsNothing);
+      });
+    }
+
+    for (final (name, page) in screens.take(3)) {
+      testWidgets('$name names it again when a scan is refused, and adds nothing', (tester) async {
+        final container = await pump(tester, page, inventory: _Inventory(refused: true), canReadStock: false);
+        final scanner = container.read(scannerServiceProvider);
+        // The bin of a pick list is checked at its scan already.
+        scanner.submit('MGS10802B');
+        await _settle(tester);
+        scanner.submit('BATCH-NEW');
+        await _settle(tester);
+        expect(find.descendant(of: find.byType(SnackBar), matching: right), findsOneWidget);
+        expect(find.textContaining('Your SAP user is not authorised for this'), findsNothing);
+        expect(
+            page is PickingPage
+                ? container.read(pickingControllerProvider(3)).requireValue.scans
+                : container
+                    .read(txSessionProvider(page is GoodsIssuePage ? TxKind.goodsIssue : TxKind.stockTransfer))
+                    .lines,
+            isEmpty);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('Picking: "Change bin" says so instead of doing nothing', (tester) async {
+      final container = await pump(tester, const PickingPage(absEntry: 3),
+          inventory: _Inventory(refused: true), canReadStock: false);
+      container.read(pickingControllerProvider(3).notifier).select(0);
+      await _settle(tester);
+      tester.widget<LocationHeader>(find.byType(LocationHeader)).onPickFrom!();
+      await _settle(tester);
+      expect(find.descendant(of: find.byType(SnackBar), matching: right), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Goods Receipt needs no stock and says nothing', (tester) async {
+      await pump(tester, const GoodsReceiptPage(), inventory: _Inventory(refused: true), canReadStock: false);
+      expect(right, findsNothing);
+    });
   });
 
   testWidgets('picking: + stops at what the bin holds', (tester) async {

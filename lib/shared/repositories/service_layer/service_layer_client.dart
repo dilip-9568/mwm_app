@@ -48,6 +48,15 @@ class SapException implements Exception {
   String toString() => message;
 }
 
+/// SAP refused to run a saved query: the user lacks the authorization
+/// "Service Layer SQL Query". Stock, batches and serial numbers are read
+/// only that way, so a user who may post a Goods Issue still can't scan one.
+/// SAP's own text names an unrelated object ("- Pick List").
+class QueryNotPermittedException extends SapException {
+  QueryNotPermittedException(SapException cause)
+      : super(cause.message, code: cause.code, status: cause.status, failure: cause.failure);
+}
+
 /// What is known of a new document SAP gave no answer to.
 enum SavedInSap {
   /// SAP does not hold it.
@@ -291,6 +300,7 @@ class ServiceLayerClient {
 
   /// Runs a saved query from [SlQueries], creating it on the server the
   /// first time it is missing. [params] values are passed as strings.
+  /// Throws [QueryNotPermittedException] when the user may not run queries.
   Future<List<Json>> sql(SlQuery query, Map<String, String> params) async {
     final body = {
       'ParamList': [
@@ -319,7 +329,12 @@ class ServiceLayerClient {
       }
       _ensuredQueries.add(query.code);
     }
-    return run();
+    try {
+      return await run();
+    } on SapException catch (e) {
+      if (e.code == -6006) throw QueryNotPermittedException(e);
+      rethrow;
+    }
   }
 
   /// Creates those of [queries] the server lacks, in one read plus one

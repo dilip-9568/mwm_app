@@ -70,6 +70,6 @@ class Session {
 
   /// Whether SAP lets this user run the app's saved queries, which read all
   /// stock (SAP authorization "Service Layer SQL Query"). Without it, Stock
-  /// Info is hidden.
+  /// Info is hidden, and the screens that check stock say so when they open.
   final bool canReadStock;
 }

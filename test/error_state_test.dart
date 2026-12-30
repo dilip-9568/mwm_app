@@ -34,6 +34,17 @@ void main() {
     expect(find.text('No permission in SAP'), findsOneWidget);
   });
 
+  testWidgets('a refused saved query names the right that is missing', (tester) async {
+    await _show(
+        tester,
+        QueryNotPermittedException(
+            const SapException('You are not permitted to perform this action - Pick List', code: -6006, status: 403)));
+
+    expect(find.text('No permission in SAP'), findsOneWidget);
+    expect(find.textContaining('"Service Layer SQL Query"'), findsOneWidget);
+    expect(find.textContaining('Pick List'), findsNothing);
+  });
+
   test('a posting SAP refuses with -1 is a missing authorization of its own kind', () {
     // SAP's reply to a Goods Receipt by a user with Full Authorisation on it
     // that posts for manager (SBODEMO, 2026-12-21).
