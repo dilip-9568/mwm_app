@@ -218,6 +218,7 @@ class ScanProblemChip extends StatelessWidget {
         ScanProblem.overLine => l.pickOverLine('${Fmt.qty(over)} $uom'.trim()),
         ScanProblem.binShort => l.pickBinShort,
         ScanProblem.notInBin => l.pickNotInBin,
+        ScanProblem.notPicked => l.scanNotPicked,
       },
     );
   }

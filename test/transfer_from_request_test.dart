@@ -23,27 +23,29 @@ const _items = {
   'S': Item(code: 'S', description: 'S', group: '', uom: 'Pc', gtin: '', management: ItemManagement.serial),
 };
 
-/// Codes starting with MGS / FGS are bins; "K/X1" is item K of batch X1,
-/// "S#7" item S with serial 7.
+/// Codes starting with MGS / FGS / QGS are bins; "K/X1" is item K of batch X1,
+/// "K/X1*4" a label of 4 of it, "S#7" item S with serial 7.
 class _Inventory implements InventoryRepository {
-  static StockRecord _k(String bin, String batch, double qty, int year) => StockRecord(
-      itemCode: 'K', warehouseCode: 'MGS', binCode: bin, quantity: qty, batch: batch, expiry: DateTime(year));
+  static StockRecord _k(String bin, String batch) =>
+      StockRecord(itemCode: 'K', warehouseCode: 'MGS', binCode: bin, quantity: 10, batch: batch);
+  static StockRecord _s(String serial) =>
+      StockRecord(itemCode: 'S', warehouseCode: 'MGS', binCode: 'MGS2', quantity: 1, serial: serial);
 
   final stock = {
-    'K': [_k('MGS1', 'X1', 3, 2028), _k('MGS1', 'X2', 4, 2027), _k('MGS2', 'X3', 2, 2029)],
+    'K': [_k('MGS1', 'X1'), _k('MGS2', 'X1'), _k('MGS1', 'X2'), _k('MGS1', 'X5'), _k('MGS1', 'X9')],
     'P': const [
-      StockRecord(itemCode: 'P', warehouseCode: 'MGS', binCode: 'MGS1', quantity: 3),
-      StockRecord(itemCode: 'P', warehouseCode: 'MGS', binCode: 'MGS2', quantity: 2),
+      StockRecord(itemCode: 'P', warehouseCode: 'MGS', binCode: 'MGS1', quantity: 30),
+      StockRecord(itemCode: 'P', warehouseCode: 'MGS', binCode: 'MGS2', quantity: 20),
       StockRecord(itemCode: 'P', warehouseCode: 'FGS', binCode: 'FGS1', quantity: 100),
     ],
-    'S': const [StockRecord(itemCode: 'S', warehouseCode: 'MGS', binCode: 'MGS2', quantity: 1, serial: '7')],
+    'S': [_s('7'), _s('8'), _s('9')],
   };
 
   @override
   Future<ScanResolution> resolve(String raw, BarcodeParser parser) async {
     ParsedBarcode parsed([List<Gs1Element> elements = const []]) => ParsedBarcode(
         raw: raw, normalized: raw, format: BarcodeFormat.plain, symbology: '', elements: elements);
-    if (raw.startsWith('MGS') || raw.startsWith('FGS')) {
+    if (raw.contains('GS')) {
       return ScanResolution(
         parsed: parsed(),
         target: ScanTarget.bin,
@@ -52,7 +54,8 @@ class _Inventory implements InventoryRepository {
     }
     return ScanResolution(
       parsed: parsed([
-        if (raw.contains('/')) Gs1Element('10', raw.split('/')[1]),
+        if (raw.contains('/')) Gs1Element('10', raw.split('/')[1].split('*').first),
+        if (raw.contains('*')) Gs1Element('30', raw.split('*')[1]),
         if (raw.contains('#')) Gs1Element('21', raw.split('#')[1]),
       ]),
       target: ScanTarget.item,
@@ -68,29 +71,88 @@ class _Inventory implements InventoryRepository {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-class _Requests implements TransferRequestRepository {
-  List<RequestTransferInput>? posted;
+RequestRow _row(double quantity, {double? open, int docNum = 90, String to = 'FGS', bool closed = false}) =>
+    RequestRow(docNum: docNum, toWarehouse: to, quantity: quantity, openQty: open ?? quantity, closed: closed);
+
+/// Pick list 4: K, P and S picked for transfer request 90, and K also for a
+/// sales order.
+List<PickLine> _lines() => [
+      PickLine(
+        lineNum: 0,
+        itemCode: 'K',
+        binCode: 'MGS1',
+        requiredQty: 10,
+        pickedQty: 7,
+        pickedByBin: const {'MGS1': 5, 'MGS2': 2},
+        batchesByBin: const {
+          'MGS1': {'X1': 3, 'X2': 2},
+          'MGS2': {'X1': 2},
+        },
+        request: _row(10),
+      ),
+      PickLine(
+        lineNum: 1,
+        itemCode: 'P',
+        binCode: 'MGS1',
+        requiredQty: 5,
+        pickedQty: 5,
+        pickedByBin: const {'MGS1': 3, 'MGS2': 2},
+        request: _row(5),
+      ),
+      PickLine(
+        lineNum: 2,
+        itemCode: 'S',
+        binCode: 'MGS2',
+        requiredQty: 2,
+        pickedQty: 2,
+        serials: const ['7', '9'],
+        pickedByBin: const {'MGS2': 2},
+        serialsByBin: const {
+          'MGS2': ['7', '9'],
+        },
+        request: _row(2),
+      ),
+      const PickLine(
+        lineNum: 3,
+        itemCode: 'K',
+        binCode: 'MGS1',
+        requiredQty: 4,
+        pickedQty: 4,
+        pickedByBin: {'MGS1': 4},
+        batchesByBin: {
+          'MGS1': {'X9': 4},
+        },
+      ),
+    ];
+
+class _PickLists implements PickListRepository {
+  _PickLists(this.lines);
+  final List<PickLine> lines;
 
   @override
-  Future<TransferRequest> request(int docEntry) async => TransferRequest(
-        docEntry: docEntry,
-        docNum: 1,
-        fromWarehouse: 'MGS',
-        toWarehouse: 'FGS',
-        docDate: DateTime(2026),
-        dueDate: DateTime(2026),
-        requester: '',
-        lines: const [
-          TransferRequestLine(lineNum: 0, itemCode: 'K', quantity: 6),
-          TransferRequestLine(lineNum: 1, itemCode: 'P', quantity: 5),
-          TransferRequestLine(lineNum: 2, itemCode: 'S', quantity: 2),
-        ],
+  Future<PickList> pickList(int absEntry) async => PickList(
+        absEntry: absEntry,
+        salesOrderNum: 5,
+        customer: const BusinessPartner(cardCode: 'C1', name: 'Customer', city: ''),
+        shipTo: '',
+        pickDate: DateTime(2026),
+        warehouseCode: 'MGS',
+        lines: lines,
       );
 
   @override
-  Future<PostingResult> transferFromRequest(int docEntry, String destinationBin, List<RequestTransferInput> lines,
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Transfers implements PickedTransferRepository {
+  int? pickList;
+  List<PickedTransferInput>? posted;
+
+  @override
+  Future<PostingResult> postTransfer(int absEntry, List<PickedTransferInput> rows,
       {required String user, Future<void> Function(Map<int, double> open)? onSend}) async {
-    posted = lines;
+    pickList = absEntry;
+    posted = rows;
     return PostingResult(object: SapObject.stockTransfer, docNum: 1, postedAt: DateTime(2026), lineCount: 1, quantity: 1);
   }
 
@@ -98,21 +160,25 @@ class _Requests implements TransferRequestRepository {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-/// Transfer from Request, one row per scan with its own batch and bins, as
-/// the old app's pick list transfer had.
+/// Stock Transfer from Picklist as in the old app: what was picked is scanned
+/// again, one row per scan, and goes from where it was picked to the target
+/// bin.
 void main() {
-  late _Requests requests;
+  late _Inventory inventory;
+  late _Transfers transfers;
   late TransferFromRequestController c;
   late TfrState Function() s;
 
-  setUp(() async {
-    requests = _Requests();
+  Future<void> open([List<PickLine>? lines]) async {
+    inventory = _Inventory();
+    transfers = _Transfers();
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     final container = ProviderContainer(overrides: [
       sharedPreferencesProvider.overrideWithValue(prefs),
-      inventoryRepositoryProvider.overrideWithValue(_Inventory()),
-      transferRequestRepositoryProvider.overrideWithValue(requests),
+      inventoryRepositoryProvider.overrideWithValue(inventory),
+      pickListRepositoryProvider.overrideWithValue(_PickLists(lines ?? _lines())),
+      pickedTransferRepositoryProvider.overrideWithValue(transfers),
       barcodeParserProvider.overrideWithValue(const BarcodeParser()),
     ]);
     addTearDown(container.dispose);
@@ -121,29 +187,132 @@ void main() {
     await container.read(provider.future);
     c = container.read(provider.notifier);
     s = () => container.read(provider).requireValue;
-  });
+  }
+
+  setUp(open);
 
   List<(String?, String, String?, double)> rows() =>
       [for (final r in s().rows) (r.batch ?? r.serial, r.fromBin, r.to?.binCode, r.quantity)];
 
-  test('every scan is its own row with its batch, source and target bin, and is posted so', () async {
+  /// What is still to be scanned: item, batch or serial, bin and quantity.
+  List<(String, String?, String, double)> toScan() => [
+        for (final p in s().toScan) (p.line.itemCode, p.pick.batch ?? p.pick.serial, p.pick.bin, s().leftOf(p)),
+      ];
+
+  Future<void> refused(String code, NoticeCode why, [Map<String, String>? args]) async {
+    final before = s().rows;
+    expect(await c.handleScan(code), isNot(ScanTone.success), reason: code);
+    expect(s().notice!.code, why, reason: code);
+    if (args != null) expect(s().notice!.args, args, reason: code);
+    expect(s().rows, before, reason: code);
+  }
+
+  test('lists what was picked for the request, one per bin and batch, and nothing of the sales order', () async {
+    expect(toScan(), [
+      ('K', 'X1', 'MGS1', 3),
+      ('K', 'X2', 'MGS1', 2),
+      ('K', 'X1', 'MGS2', 2),
+      ('P', null, 'MGS1', 3),
+      ('P', null, 'MGS2', 2),
+      ('S', '7', 'MGS2', 1),
+      ('S', '9', 'MGS2', 1),
+    ]);
+    expect(s().pickList.requestNums, [90]);
+    expect(s().destination, const LocationRef('FGS'));
+    // Scanned in full, a pick leaves the list.
+    await c.handleScan('K/X2*2');
+    await c.handleScan('K/X1');
+    expect(toScan().take(3), [('K', 'X1', 'MGS1', 2), ('K', 'X1', 'MGS2', 2), ('P', null, 'MGS1', 3)]);
+  });
+
+  test('every scan is its own row, from where it was picked, and is posted so', () async {
     await c.handleScan('FGS1');
     expect(await c.handleScan('K/X1'), ScanTone.success);
     expect(await c.handleScan('K/X1'), ScanTone.success);
     await c.handleScan('FGS2');
-    // X3 is not in the line's bin: it is taken from the bin that holds it.
-    expect(await c.handleScan('K/X3'), ScanTone.success);
+    expect(await c.handleScan('S#7'), ScanTone.success);
 
-    expect(rows(), [('X1', 'MGS1', 'FGS1', 1), ('X1', 'MGS1', 'FGS1', 1), ('X3', 'MGS2', 'FGS2', 1)]);
-    expect(s().qtyOf(0), 3);
+    expect(rows(), [('X1', 'MGS1', 'FGS1', 1), ('X1', 'MGS1', 'FGS1', 1), ('7', 'MGS2', 'FGS2', 1)]);
+    expect(s().qtyOf(0), 2);
     expect(c.validate(), isEmpty);
 
     await c.post();
-    expect([for (final i in requests.posted!) (i.lineNum, i.batch, i.fromBin, i.toBin, i.quantity)], [
-      (0, 'X1', 'MGS1', 'FGS1', 1),
-      (0, 'X1', 'MGS1', 'FGS1', 1),
-      (0, 'X3', 'MGS2', 'FGS2', 1),
+    expect(transfers.pickList, 4);
+    expect([for (final i in transfers.posted!) (i.lineNum, i.batch, i.serial, i.fromBin, i.toBin, i.quantity)], [
+      (0, 'X1', null, 'MGS1', 'FGS1', 1),
+      (0, 'X1', null, 'MGS1', 'FGS1', 1),
+      (2, null, '7', 'MGS2', 'FGS2', 1),
     ]);
+  });
+
+  test('what was not picked for the request is refused, though it is in stock', () async {
+    await refused('K/X5', NoticeCode.notPicked, {'item': 'K · X5'});
+    // Picked, but for the sales order.
+    await refused('K/X9', NoticeCode.notPicked, {'item': 'K · X9'});
+    await refused('S#8', NoticeCode.notPicked, {'item': 'S · 8'});
+    await refused('K', NoticeCode.batchRequired);
+    await refused('S', NoticeCode.serialRequired);
+  });
+
+  test('more than was picked is refused', () async {
+    await refused('K/X2*3', NoticeCode.exceedsOpen, {'item': 'K · X2', 'open': '2'});
+    await refused('K/X1*6', NoticeCode.exceedsOpen, {'item': 'K · X1', 'open': '5'});
+    await c.handleScan('K/X2*2');
+    await refused('K/X2', NoticeCode.exceedsOpen, {'item': 'K · X2', 'open': '0'});
+  });
+
+  test('a label picked from two bins is one row per bin; a bin that has it all goes first', () async {
+    await c.handleScan('K/X1*4');
+    expect(rows(), [('X1', 'MGS1', null, 3), ('X1', 'MGS2', null, 1)]);
+    c.clearAll();
+    // MGS1 has 1 left of its 3, MGS2 both.
+    await c.handleScan('K/X1*2');
+    await c.handleScan('K/X1*2');
+    expect(rows(), [('X1', 'MGS1', null, 2), ('X1', 'MGS2', null, 2)]);
+  });
+
+  test('goods no longer in the bin they were picked from are refused', () async {
+    inventory.stock['K']!
+      ..removeWhere((r) => r.batch == 'X2')
+      ..removeWhere((r) => r.batch == 'X1' && r.binCode == 'MGS2');
+    await refused('K/X2', NoticeCode.notInStock, {'item': 'K · X2', 'location': 'MGS1'});
+    await refused('K/X1*4', NoticeCode.insufficientStock, {'item': 'K · X1', 'available': '3'});
+    expect(await c.handleScan('K/X1*3'), ScanTone.success);
+  });
+
+  test('no more than the request has open can go, however much is picked', () async {
+    await open([
+      PickLine(
+        lineNum: 0,
+        itemCode: 'P',
+        binCode: 'MGS1',
+        requiredQty: 4,
+        pickedQty: 10,
+        pickedByBin: const {'MGS1': 6, 'MGS2': 4},
+        request: _row(10, open: 4),
+      ),
+      PickLine(
+        lineNum: 1,
+        itemCode: 'K',
+        binCode: 'MGS1',
+        requiredQty: 3,
+        pickedQty: 3,
+        pickedByBin: const {'MGS1': 3},
+        batchesByBin: const {
+          'MGS1': {'X1': 3},
+        },
+        request: _row(3, closed: true),
+      ),
+    ]);
+    // SAP closed the row of K: nothing of it is to be transferred.
+    expect({for (final p in s().toScan) p.line.itemCode}, {'P'});
+    await refused('K/X1', NoticeCode.itemNotOnDocument);
+    await refused('P*5', NoticeCode.exceedsOpen, {'item': 'P', 'open': '4'});
+    await c.handleScan('P*3');
+    await c.handleScan('P');
+    expect(s().toScan, isEmpty);
+    await refused('P', NoticeCode.exceedsOpen, {'item': 'P', 'open': '0'});
+    expect(rows(), [(null, 'MGS1', null, 3), (null, 'MGS1', null, 1)]);
   });
 
   test('lowering or removing one row keeps the others', () async {
@@ -152,9 +321,9 @@ void main() {
     }
     c.setRowQty(s().rows[1].id, 0.5);
     expect([for (final r in rows()) (r.$1, r.$4)], [('X1', 1), ('X2', 0.5), ('X2', 1)]);
-    // Up to what the line needs and the bin holds of that batch.
+    // Up to what was picked of that batch in that bin.
     c.setRowQty(s().rows[0].id, 99);
-    expect(rows().first.$4, 3);
+    expect(rows().first, ('X1', 'MGS1', null, 3));
     c.setRowQty(s().rows[1].id, 0);
     expect([for (final r in rows()) (r.$1, r.$4)], [('X1', 3), ('X2', 1)]);
     c.removeRow(s().rows.first.id);
@@ -184,59 +353,76 @@ void main() {
     expect(s().destinationLocked, isFalse);
   });
 
-  test('a batch is required, must be in stock and is not taken beyond its stock', () async {
-    expect(await c.handleScan('K'), ScanTone.error);
-    expect(s().notice!.code, NoticeCode.batchRequired);
-    expect(await c.handleScan('K/NOPE'), ScanTone.error);
-    expect(s().notice!.code, NoticeCode.notInStock);
-    await c.handleScan('K/X3');
-    await c.handleScan('K/X3');
-    expect(await c.handleScan('K/X3'), ScanTone.error);
-    expect(s().rows, hasLength(2));
+  test('the target cannot be locked before a bin was scanned', () async {
+    c.toggleLock();
+    expect((s().destinationLocked, s().notice!.code), (false, NoticeCode.scanTargetFirst));
+    await c.handleScan('K/X1');
+    expect(rows().single.$3, isNull);
+    expect(c.validate().map((i) => i.code), [IssueCode.missingBin]);
   });
 
-  test('a scanned source bin is where the last scan came from, and the next ones', () async {
-    await c.handleScan('P');
-    expect(rows().last.$2, 'MGS1');
-    await c.handleScan('MGS2');
-    expect(s().notice!.code, NoticeCode.rowLocationSet);
-    await c.handleScan('P');
-    expect([for (final r in rows()) r.$2], ['MGS2', 'MGS2']);
-    // MGS2 holds 2 of P: only that bin serves the line now.
-    expect(await c.handleScan('P'), ScanTone.error);
-
-    // Back to MGS1 for the rest: rows from MGS2 stay there.
-    await c.handleScan('MGS1');
-    await c.handleScan('P');
-    expect([for (final r in rows()) r.$2], ['MGS2', 'MGS2', 'MGS1']);
+  test('the bin the goods come from is not scanned: only one of the target warehouse is taken', () async {
+    await c.handleScan('K/X1');
+    await refused('MGS2', NoticeCode.wrongWarehouse, {'warehouse': 'FGS'});
+    await refused('QGS1', NoticeCode.wrongWarehouse, {'warehouse': 'FGS'});
+    expect(rows(), [('X1', 'MGS1', null, 1)]);
   });
 
-  test('a serial is taken from its own bin, once', () async {
+  test('requests to two warehouses on one pick list: every row goes to its own', () async {
+    await open([
+      _lines()[0],
+      PickLine(
+        lineNum: 1,
+        itemCode: 'P',
+        binCode: 'MGS1',
+        requiredQty: 5,
+        pickedQty: 5,
+        pickedByBin: const {'MGS1': 5},
+        request: _row(5, docNum: 91, to: 'QGS'),
+      ),
+    ]);
+    expect(s().pickList.requestNums, [90, 91]);
+    await refused('MGS1', NoticeCode.wrongWarehouse, {'warehouse': 'FGS, QGS'});
+    await c.handleScan('FGS1');
+    await c.handleScan('K/X1');
+    // The bin in the header is not in the warehouse P goes to.
+    await c.handleScan('P');
+    expect([for (final r in rows()) r.$3], ['FGS1', null]);
+    await c.handleScan('QGS1');
+    expect([for (final r in rows()) r.$3], ['FGS1', 'QGS1']);
+    // Nor can a row be sent to the other one.
+    await c.handleScan('QGS1');
+    c.selectRow(s().rows.first.id);
+    await refused('QGS1', NoticeCode.wrongWarehouse, {'warehouse': 'FGS'});
+  });
+
+  test('a serial is taken once', () async {
     expect(await c.handleScan('S#7'), ScanTone.success);
     expect(rows(), [('7', 'MGS2', null, 1)]);
-    expect(await c.handleScan('S#7'), ScanTone.error);
-    expect(s().notice!.code, NoticeCode.duplicateSerial);
-    expect(await c.handleScan('S#8'), ScanTone.error);
-    expect(s().notice!.code, NoticeCode.serialNotInSource);
+    await refused('S#7', NoticeCode.duplicateSerial);
   });
 
-  test('Fill available adds rows from the source bin, first expiry first', () async {
+  test('Fill available adds all that was picked and is not scanned yet', () async {
     await c.handleScan('K/X1');
     c.fillAll();
     expect(rows(), [
       ('X1', 'MGS1', null, 1),
-      ('X2', 'MGS1', null, 4),
-      ('X1', 'MGS1', null, 1),
+      ('X1', 'MGS1', null, 2),
+      ('X2', 'MGS1', null, 2),
+      ('X1', 'MGS2', null, 2),
       (null, 'MGS1', null, 3),
+      (null, 'MGS2', null, 2),
       ('7', 'MGS2', null, 1),
+      ('9', 'MGS2', null, 1),
     ]);
-    expect(s().toScanLines.map((l) => l.lineNum), [1, 2]);
+    expect(s().toScan, isEmpty);
   });
 
-  test('a quantity is typed only on a line without batches or serials', () async {
-    c.addEntered(0, 2);
+  test('a quantity is typed only on a pick without batches or serials', () async {
+    final [k, _, _, p, ...] = s().toScan;
+    c.addEntered(k, 2);
     expect(s().rows, isEmpty);
-    c.addEntered(1, 99);
+    c.addEntered(p, 99);
     expect(rows(), [(null, 'MGS1', null, 3)]);
   });
 }

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:mwm_app/app/theme/app_theme.dart';
 import 'package:mwm_app/core/scanner/barcode_parser.dart';
 import 'package:mwm_app/core/widgets/document_card.dart';
+import 'package:mwm_app/core/widgets/posting.dart';
 import 'package:mwm_app/features/picking/application/pick_drafts.dart';
 import 'package:mwm_app/features/picking/application/picking_controller.dart';
 import 'package:mwm_app/features/picking/presentation/pick_list_page.dart';
@@ -59,14 +60,22 @@ class _Picks implements PickListRepository {
   double required = 20;
   String item = _ink;
 
+  /// The transfer request pick list 4 was released from.
+  int? request;
+
   @override
   Future<List<PickList>> openPickLists() async => [for (final n in open) await pickList(n)];
+  bool _ofRequest(int absEntry) => request != null && absEntry == 4;
   @override
   Future<PickList> pickList(int absEntry) async => PickList(
         absEntry: absEntry,
-        salesOrderNum: 100 + absEntry,
-        customer: BusinessPartner(cardCode: 'C$absEntry', name: 'Druckerei Nr. $absEntry', city: ''),
-        shipTo: 'Feldkirchener Str. 15',
+        salesOrderNum: _ofRequest(absEntry) ? 0 : 100 + absEntry,
+        transferRequestNum: _ofRequest(absEntry) ? request : null,
+        toWarehouse: _ofRequest(absEntry) ? 'FGS' : '',
+        customer: _ofRequest(absEntry)
+            ? const BusinessPartner(cardCode: '', name: '', city: '')
+            : BusinessPartner(cardCode: 'C$absEntry', name: 'Druckerei Nr. $absEntry', city: ''),
+        shipTo: _ofRequest(absEntry) ? '' : 'Feldkirchener Str. 15',
         pickDate: DateTime(2026),
         warehouseCode: 'MGS',
         lines: [
@@ -303,6 +312,30 @@ void main() {
       await openList(tester, 3);
       expect(find.text(l.overPickedTitle), findsOneWidget);
       expect(find.textContaining('• ${l.overPickedLine(_ink, '18', '12.5')}'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a list from a transfer request names it and its warehouses in ${locale.languageCode}', (tester) async {
+      picks.request = 9005;
+      await pump(tester, [paused(4)], locale: locale);
+      expect(find.text('MGS → FGS'), findsOneWidget);
+      expect(find.text(l.transferRequestRef(9005)), findsOneWidget);
+      // The other list still names its customer and sales order.
+      expect(find.text('Druckerei Nr. 3'), findsOneWidget);
+      expect(find.text('${l.salesOrderRef(103)} · Feldkirchener Str. 15'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tap(tester, 'MGS → FGS');
+      expect(find.text('MGS → FGS'), findsOneWidget);
+      expect(find.textContaining(l.transferRequestRef(9005)), findsOneWidget);
+      expect(find.textContaining('OWTQ 9005'), findsOneWidget);
+      expect(find.textContaining('ORDR'), findsNothing);
+
+      await tester.tap(find.byIcon(Icons.save_rounded).last);
+      await _settle(tester);
+      final facts = tester.widget<TransactionReviewPage>(find.byType(TransactionReviewPage)).facts;
+      expect([for (final f in facts.take(3)) (f.label, f.value)],
+          [(l.from, 'MGS'), (l.to, 'FGS'), (l.baseDocument, 'OWTQ 9005')]);
       expect(tester.takeException(), isNull);
     });
 

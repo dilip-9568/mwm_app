@@ -499,7 +499,7 @@ abstract class AppLocalizations {
   /// No description provided for @moduleTransferFromRequestSub.
   ///
   /// In en, this message translates to:
-  /// **'Fulfil open transfer requests'**
+  /// **'Transfer goods picked for requests'**
   String get moduleTransferFromRequestSub;
 
   /// No description provided for @moduleStockTake.
@@ -1636,6 +1636,12 @@ abstract class AppLocalizations {
   /// **'Next scan shows barcode info only – tap to cancel'**
   String get infoScanArmed;
 
+  /// No description provided for @noticeNotPicked.
+  ///
+  /// In en, this message translates to:
+  /// **'{item} was not picked on this pick list'**
+  String noticeNotPicked(String item);
+
   /// No description provided for @noticeItemNotOnDocument.
   ///
   /// In en, this message translates to:
@@ -2362,6 +2368,12 @@ abstract class AppLocalizations {
   /// **'SO {number}'**
   String salesOrderRef(int number);
 
+  /// No description provided for @transferRequestRef.
+  ///
+  /// In en, this message translates to:
+  /// **'Request {number}'**
+  String transferRequestRef(int number);
+
   /// No description provided for @requester.
   ///
   /// In en, this message translates to:
@@ -2491,7 +2503,7 @@ abstract class AppLocalizations {
   /// No description provided for @noPickListsHint.
   ///
   /// In en, this message translates to:
-  /// **'All pick lists are picked. New lists appear when sales orders are released.'**
+  /// **'All pick lists are picked. New lists appear when sales orders or transfer requests are released.'**
   String get noPickListsHint;
 
   /// No description provided for @scannedRows.
@@ -2638,23 +2650,29 @@ abstract class AppLocalizations {
   /// **'This device'**
   String get createdHere;
 
-  /// No description provided for @transferNow.
+  /// No description provided for @searchPickedTransfers.
   ///
   /// In en, this message translates to:
-  /// **'Transfer now'**
-  String get transferNow;
+  /// **'Search pick list, request or item'**
+  String get searchPickedTransfers;
 
-  /// No description provided for @selectTransferRequest.
+  /// No description provided for @noPickedTransfers.
   ///
   /// In en, this message translates to:
-  /// **'Select a transfer request'**
-  String get selectTransferRequest;
+  /// **'Nothing picked to transfer'**
+  String get noPickedTransfers;
 
-  /// No description provided for @requestLines.
+  /// No description provided for @noPickedTransfersHint.
   ///
   /// In en, this message translates to:
-  /// **'Request lines'**
-  String get requestLines;
+  /// **'A pick list for a transfer request appears here once it has been picked and saved.'**
+  String get noPickedTransfersHint;
+
+  /// No description provided for @pickedItems.
+  ///
+  /// In en, this message translates to:
+  /// **'Picked items'**
+  String get pickedItems;
 
   /// No description provided for @fillAvailable.
   ///
@@ -3724,6 +3742,12 @@ abstract class AppLocalizations {
   /// **'Not in this bin'**
   String get pickNotInBin;
 
+  /// No description provided for @scanNotPicked.
+  ///
+  /// In en, this message translates to:
+  /// **'More than picked'**
+  String get scanNotPicked;
+
   /// No description provided for @scansGoneTitle.
   ///
   /// In en, this message translates to:
@@ -3769,7 +3793,7 @@ abstract class AppLocalizations {
   /// No description provided for @pausedClosedMessage.
   ///
   /// In en, this message translates to:
-  /// **'SAP has nothing left to pick on this pick list: it was completed, closed or removed, or its sales order was changed. These scans are only on this device.'**
+  /// **'SAP has nothing left to pick on this pick list: it was completed, closed or removed, or its sales order or transfer request was changed. These scans are only on this device.'**
   String get pausedClosedMessage;
 
   /// No description provided for @openPickList.
@@ -3805,7 +3829,7 @@ abstract class AppLocalizations {
   /// No description provided for @overPickedMessage.
   ///
   /// In en, this message translates to:
-  /// **'The sales order was lowered after these items were picked. The pick has to be corrected in SAP Business One.'**
+  /// **'The sales order or transfer request was lowered after these items were picked. The pick has to be corrected in SAP Business One.'**
   String get overPickedMessage;
 
   /// No description provided for @overPickedLine.
@@ -3817,7 +3841,7 @@ abstract class AppLocalizations {
   /// No description provided for @issueOverPicked.
   ///
   /// In en, this message translates to:
-  /// **'{item}: {picked} are picked in SAP, but the sales order now needs only {required}. Correct the pick in SAP Business One.'**
+  /// **'{item}: {picked} are picked in SAP, but only {required} are needed now. Correct the pick in SAP Business One.'**
   String issueOverPicked(String item, String picked, String required);
 
   /// No description provided for @docScansGoneTitle.
@@ -3856,17 +3880,11 @@ abstract class AppLocalizations {
   /// **'Open order'**
   String get openOrder;
 
-  /// No description provided for @pausedRequestClosedMessage.
+  /// No description provided for @pausedTransferClosedMessage.
   ///
   /// In en, this message translates to:
-  /// **'This transfer request is not open in SAP any more: it was transferred in full, closed or cancelled. These scans are only on this device.'**
-  String get pausedRequestClosedMessage;
-
-  /// No description provided for @openRequest.
-  ///
-  /// In en, this message translates to:
-  /// **'Open request'**
-  String get openRequest;
+  /// **'SAP has nothing left to transfer on this pick list: its goods were transferred, or the pick list or its transfer request was closed or changed. These scans are only on this device.'**
+  String get pausedTransferClosedMessage;
 
   /// No description provided for @noPausedDocs.
   ///

@@ -283,7 +283,7 @@ class RowQuantity extends StatelessWidget {
 
 /// Scrolls a document's list to its end, where the row just scanned is (the
 /// old app's `ScrollTo(last, End)`). Rows not built yet have an estimated
-/// height, so the end is checked again once reached.
+/// height, so the end is checked again each time it is reached.
 void scrollToLastRow(ScrollController controller) {
   WidgetsBinding.instance.addPostFrameCallback((_) async {
     if (!controller.hasClients) return;
@@ -292,6 +292,11 @@ void scrollToLastRow(ScrollController controller) {
       duration: AppDurations.fast,
       curve: Curves.easeOut,
     );
-    if (controller.hasClients) controller.jumpTo(controller.position.maxScrollExtent);
+    while (true) {
+      // The rows there are measured only once the frame is drawn.
+      await WidgetsBinding.instance.endOfFrame;
+      if (!controller.hasClients || controller.offset >= controller.position.maxScrollExtent) return;
+      controller.jumpTo(controller.position.maxScrollExtent);
+    }
   });
 }

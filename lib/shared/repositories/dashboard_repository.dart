@@ -8,7 +8,6 @@ class DashboardStats {
     required this.openPickLists,
     required this.highPriorityPicks,
     required this.deliverable,
-    required this.openRequests,
     required this.openCounts,
     required this.lowStockCount,
   });
@@ -18,7 +17,6 @@ class DashboardStats {
   final int openPickLists;
   final int highPriorityPicks;
   final int deliverable;
-  final int openRequests;
   final int openCounts;
   /// Items below their minimum stock.
   final int lowStockCount;

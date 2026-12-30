@@ -18,9 +18,10 @@ import '../../../shared/state/scan_drafts.dart';
 import '../../../shared/widgets/paused_scans.dart';
 import '../application/transfer_from_request_controller.dart';
 
-enum _Filter { all, paused, due, partial }
+enum _Filter { all, paused, picked, partial }
 
-/// Open transfer requests that can be fulfilled with a stock transfer.
+/// Pick lists with goods picked for a transfer request, ready for their stock
+/// transfer.
 class TransferFromRequestListPage extends ConsumerStatefulWidget {
   const TransferFromRequestListPage({super.key});
 
@@ -37,32 +38,31 @@ class _TransferFromRequestListPageState extends ConsumerState<TransferFromReques
     return q.isEmpty || texts.any((t) => t.toLowerCase().contains(q));
   }
 
-  bool _matches(TransferRequest r, {required bool paused}) {
-    final now = DateTime.now();
-    final keep = switch (_filter) {
-      _Filter.all => true,
-      _Filter.paused => paused,
-      _Filter.due => r.dueDate.isBefore(DateTime(now.year, now.month, now.day, 23, 59)),
-      _Filter.partial => r.status == RequestStatus.partiallyTransferred,
-    };
-    return keep && _found(['${r.docNum}', r.requester, r.remarks, for (final l in r.lines) l.itemCode]);
-  }
+  bool _matches(PickList p, {required bool paused}) =>
+      switch (_filter) {
+        _Filter.all => true,
+        _Filter.paused => paused,
+        _Filter.picked => p.status == PickStatus.picked,
+        _Filter.partial => p.status == PickStatus.partiallyPicked,
+      } &&
+      _found(['${p.absEntry}', for (final n in p.requestNums) '$n', p.title, for (final l in p.lines) l.itemCode]);
 
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
-    final requests = ref.watch(openTransferRequestsProvider);
+    final lists = ref.watch(pickedTransfersProvider);
     final whs = ref.watch(warehouseMapProvider);
     final drafts = ref.watch(transferDraftsProvider);
+    String name(String code) => whs[code]?.name ?? code;
     return WorkflowScaffold(
       title: l.moduleTransferFromRequest,
-      subtitle: l.selectTransferRequest,
+      subtitle: l.selectPickList,
       object: SapObject.stockTransfer,
       body: Column(
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(AppSpace.md, AppSpace.xs, AppSpace.md, AppSpace.sm),
-            child: AppSearchField(hint: l.searchRequests, onChanged: (v) => setState(() => _query = v)),
+            child: AppSearchField(hint: l.searchPickedTransfers, onChanged: (v) => setState(() => _query = v)),
           ),
           FilterChipBar<_Filter>(
             options: _Filter.values,
@@ -71,17 +71,17 @@ class _TransferFromRequestListPageState extends ConsumerState<TransferFromReques
             label: (f) => switch (f) {
               _Filter.all => l.filterAll,
               _Filter.paused => l.statusPaused,
-              _Filter.due => l.filterDue,
-              _Filter.partial => l.statusPartiallyTransferred,
+              _Filter.picked => l.statusPicked,
+              _Filter.partial => l.statusPartiallyPicked,
             },
           ),
           Expanded(
             child: AsyncValueView(
-              value: requests,
-              onRetry: () => ref.invalidate(openTransferRequestsProvider),
+              value: lists,
+              onRetry: () => ref.invalidate(pickedTransfersProvider),
               data: (all) {
-                final list = [for (final r in all) if (_matches(r, paused: drafts.containsKey(r.docEntry))) r];
-                final open = {for (final r in all) r.docEntry};
+                final list = [for (final p in all) if (_matches(p, paused: drafts.containsKey(p.absEntry))) p];
+                final open = {for (final p in all) p.absEntry};
                 final closed = [
                   if (_filter == _Filter.all || _filter == _Filter.paused)
                     for (final d in drafts.values)
@@ -91,7 +91,7 @@ class _TransferFromRequestListPageState extends ConsumerState<TransferFromReques
                   return _filter == _Filter.paused
                       ? EmptyState(
                           icon: Icons.pause_circle_outline_rounded, title: l.noPausedDocs, message: l.noPausedDocsHint)
-                      : EmptyState(icon: Icons.move_down_rounded, title: l.noRequests, message: l.noResultsHint);
+                      : EmptyState(icon: Icons.move_down_rounded, title: l.noPickedTransfers, message: l.noPickedTransfersHint);
                 }
                 return ListView.separated(
                   padding: const EdgeInsets.all(AppSpace.md),
@@ -101,37 +101,34 @@ class _TransferFromRequestListPageState extends ConsumerState<TransferFromReques
                     if (i < closed.length) {
                       final d = closed[i];
                       return ClosedDraftCard(
-                        object: SapObject.transferRequest,
+                        object: SapObject.pickList,
                         docNum: d.docNum,
                         title: d.title,
                         changedAt: d.changedAt,
                         scans: scanLines([for (final r in d.rows) (itemCode: d.items[r.lineNum] ?? '', row: r)]),
-                        message: l.pausedRequestClosedMessage,
-                        openLabel: l.openRequest,
+                        message: l.pausedTransferClosedMessage,
+                        openLabel: l.openPickList,
                         onOpen: () => context.push('/transfer-from-request/${d.docEntry}'),
                         onDelete: () => ref
                             .read(transferDraftsProvider.notifier)
                             .remove(ref.read(scanDraftOwnerProvider), d.docEntry),
                       );
                     }
-                    final r = list[i - closed.length];
+                    final p = list[i - closed.length];
                     return DocumentCard(
-                      object: SapObject.transferRequest,
-                      docNum: r.docNum,
-                      title: '${whs[r.fromWarehouse]?.name ?? r.fromWarehouse} → ${whs[r.toWarehouse]?.name ?? r.toWarehouse}',
-                      subtitle: '${r.fromWarehouse} → ${r.toWarehouse} · ${r.remarks.isEmpty ? r.requester : r.remarks}',
-                      status: StatusBadge(label: r.status.label(l), tone: r.status.tone, dot: true),
-                      flags: [
-                        if (drafts[r.docEntry] case final draft?) PausedBadge(draft.rows.length),
-                        DueBadge(due: r.dueDate),
-                      ],
-                      progress: r.progress,
-                      progressLabel: '${Fmt.qty(r.transferredTotal)} / ${Fmt.qty(r.quantityTotal)}',
+                      object: SapObject.pickList,
+                      docNum: p.absEntry,
+                      title: '${p.warehouses.map(name).join(', ')} → ${p.toWarehouses.map(name).join(', ')}',
+                      subtitle: '${p.requestsRef(l)} · ${p.title}',
+                      status: StatusBadge(label: p.status.label(l), tone: p.status.tone, dot: true),
+                      flags: [if (drafts[p.absEntry] case final draft?) PausedBadge(draft.rows.length)],
+                      progress: p.progress,
+                      progressLabel: '${Fmt.qty(p.pickedTotal)} / ${Fmt.qty(p.requiredTotal)}',
                       meta: [
-                        (Icons.format_list_bulleted_rounded, l.linesCount(r.lines.length)),
-                        (Icons.person_outline_rounded, r.requester),
+                        (Icons.format_list_bulleted_rounded, l.linesCount(p.lines.length)),
+                        (Icons.event_rounded, Fmt.date(p.pickDate)),
                       ],
-                      onTap: () => context.push('/transfer-from-request/${r.docEntry}'),
+                      onTap: () => context.push('/transfer-from-request/${p.absEntry}'),
                     );
                   },
                 );

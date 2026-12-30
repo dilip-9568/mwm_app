@@ -228,7 +228,7 @@ class AppLocalizationsHu extends AppLocalizations {
   String get moduleTransferFromRequest => 'Áttárolás szedési listából';
 
   @override
-  String get moduleTransferFromRequestSub => 'Nyitott igények teljesítése';
+  String get moduleTransferFromRequestSub => 'Kiszedett áru áttárolása';
 
   @override
   String get moduleStockTake => 'Leltár';
@@ -902,6 +902,11 @@ class AppLocalizationsHu extends AppLocalizations {
       'A következő beolvasás csak vonalkód-infót mutat – koppintson a megszakításhoz';
 
   @override
+  String noticeNotPicked(String item) {
+    return '$item nincs kiszedve ezen a szedési listán';
+  }
+
+  @override
   String noticeItemNotOnDocument(String item) {
     return '$item nem része ennek a bizonylatnak';
   }
@@ -1380,6 +1385,11 @@ class AppLocalizationsHu extends AppLocalizations {
   }
 
   @override
+  String transferRequestRef(int number) {
+    return 'Igény $number';
+  }
+
+  @override
   String get requester => 'Igénylő';
 
   @override
@@ -1449,7 +1459,7 @@ class AppLocalizationsHu extends AppLocalizations {
 
   @override
   String get noPickListsHint =>
-      'Minden lista kiszedve. Új listák a vevői rendelések kiadásával jelennek meg.';
+      'Minden lista kiszedve. Új listák a vevői rendelések vagy áttárolási igények kiadásával jelennek meg.';
 
   @override
   String get scannedRows => 'Szkennelve';
@@ -1534,13 +1544,17 @@ class AppLocalizationsHu extends AppLocalizations {
   String get createdHere => 'Ez az eszköz';
 
   @override
-  String get transferNow => 'Áttárolás most';
+  String get searchPickedTransfers => 'Lista, igény vagy cikk keresése';
 
   @override
-  String get selectTransferRequest => 'Áttárolási igény választása';
+  String get noPickedTransfers => 'Nincs áttárolásra kiszedett áru';
 
   @override
-  String get requestLines => 'Igénysorok';
+  String get noPickedTransfersHint =>
+      'Az áttárolási igényhez tartozó szedési lista a kiszedés és mentés után jelenik meg itt.';
+
+  @override
+  String get pickedItems => 'Kiszedett tételek';
 
   @override
   String get fillAvailable => 'Elérhető kitöltése';
@@ -2205,6 +2219,9 @@ class AppLocalizationsHu extends AppLocalizations {
   String get pickNotInBin => 'Nincs a tárhelyen';
 
   @override
+  String get scanNotPicked => 'Több a kiszedettnél';
+
+  @override
   String get scansGoneTitle => 'Sorok, amelyek már nincsenek a listán';
 
   @override
@@ -2231,7 +2248,7 @@ class AppLocalizationsHu extends AppLocalizations {
 
   @override
   String get pausedClosedMessage =>
-      'Ezen a szedési listán az SAP-ban már nincs mit kiszedni: befejezték, lezárták vagy törölték, vagy módosították a vevői rendelését. Ezek a beolvasások csak ezen az eszközön vannak.';
+      'Ezen a szedési listán az SAP-ban már nincs mit kiszedni: befejezték, lezárták vagy törölték, vagy módosították a vevői rendelését vagy áttárolási igényét. Ezek a beolvasások csak ezen az eszközön vannak.';
 
   @override
   String get openPickList => 'Lista megnyitása';
@@ -2251,7 +2268,7 @@ class AppLocalizationsHu extends AppLocalizations {
 
   @override
   String get overPickedMessage =>
-      'A vevői rendelést csökkentették, miután ezeket a cikkeket kiszedték. A szedést az SAP Business One-ban kell javítani.';
+      'A vevői rendelést vagy áttárolási igényt csökkentették, miután ezeket a cikkeket kiszedték. A szedést az SAP Business One-ban kell javítani.';
 
   @override
   String overPickedLine(String item, String picked, String required) {
@@ -2260,7 +2277,7 @@ class AppLocalizationsHu extends AppLocalizations {
 
   @override
   String issueOverPicked(String item, String picked, String required) {
-    return '$item: az SAP-ban $picked van kiszedve, de a vevői rendeléshez már csak $required kell. Javítsa a szedést az SAP Business One-ban.';
+    return '$item: az SAP-ban $picked van kiszedve, de már csak $required kell. Javítsa a szedést az SAP Business One-ban.';
   }
 
   @override
@@ -2287,11 +2304,8 @@ class AppLocalizationsHu extends AppLocalizations {
   String get openOrder => 'Rendelés megnyitása';
 
   @override
-  String get pausedRequestClosedMessage =>
-      'Ez az áttárolási igény az SAP-ban már nem nyitott: teljesen áttárolták, lezárták vagy törölték. Ezek a beolvasások csak ezen az eszközön vannak.';
-
-  @override
-  String get openRequest => 'Igény megnyitása';
+  String get pausedTransferClosedMessage =>
+      'Ezen a szedési listán az SAP-ban már nincs mit áttárolni: az árut áttárolták, vagy a listát, illetve az áttárolási igényét lezárták vagy módosították. Ezek a beolvasások csak ezen az eszközön vannak.';
 
   @override
   String get noPausedDocs => 'Nincs szüneteltetett bizonylat';

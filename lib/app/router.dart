@@ -95,7 +95,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/transfer-from-request',
         builder: (_, _) => const TransferFromRequestListPage(),
         routes: [
-          GoRoute(path: ':docEntry', builder: (_, s) => TransferFromRequestPage(docEntry: _int(s, 'docEntry'))),
+          GoRoute(path: ':absEntry', builder: (_, s) => TransferFromRequestPage(absEntry: _int(s, 'absEntry'))),
         ],
       ),
       GoRoute(

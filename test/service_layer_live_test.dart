@@ -20,7 +20,6 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mwm_app/core/scanner/barcode_parser.dart';
 import 'package:mwm_app/core/scanner/scan_notice.dart';
-import 'package:mwm_app/shared/models/documents.dart';
 import 'package:mwm_app/shared/models/item.dart';
 import 'package:mwm_app/shared/models/location.dart';
 import 'package:mwm_app/shared/models/scan_resolution.dart';
@@ -172,7 +171,9 @@ void main() {
     final orders = await po.openOrders();
     final picks = await SlPickListRepository(session, activity, inv).openPickLists();
     final deliverable = await SlDeliveryRepository(session, activity, inv).deliverable();
-    final requests = await SlTransferRequestRepository(session, activity, inv).requests();
+    await SlTransferRequestRepository(session, activity, inv).requests();
+    final transfers = await SlPickedTransferRepository(session, activity, inv).transferable();
+    expect(transfers.where((p) => p.lines.any((l) => l.request == null)), isEmpty);
     final countings = await SlCountingRepository(session, activity, inv).countings();
 
     // The $batch counters agree with the lists the screens show.
@@ -180,7 +181,6 @@ void main() {
     expect(stats.openOrders, greaterThanOrEqualTo(orders.length));
     expect(stats.openPickLists, picks.length);
     expect(stats.deliverable, deliverable.length);
-    expect(stats.openRequests, requests.where((r) => r.status != RequestStatus.closed).length);
     expect(stats.openCounts, countings.where((c) => !c.completed).length);
     expect(stats.lowStockCount, greaterThanOrEqualTo(0));
 
@@ -265,7 +265,8 @@ void main() {
       posted++;
     }
 
-    // Transfer request to the warehouse without bins, then transfer from bin A.
+    // Transfer request to the warehouse without bins: SAP releases a pick list
+    // of it, the app picks it from bin A and transfers what was picked.
     if (plain == null) {
       note('no warehouse without bins: transfer request left out');
     } else {
@@ -278,12 +279,30 @@ void main() {
       );
       final req = (await tr.requests()).firstWhere((r) => r.docNum == created.docNum);
       expect(req.createdOnDevice, isTrue);
-      final moved = await tr.transferFromRequest(
-          req.docEntry, plain.warehouseCode, [RequestTransferInput(lineNum: req.lines.first.lineNum, quantity: 1, fromBin: a.binCode!)],
-          user: 'test');
+      await sl.postNoContent('PickLists', {
+        if (postingDate != null) 'PickDate': sapDate(postingDate),
+        'PickListsLines': [
+          {
+            'BaseObjectType': '1250000001',
+            'OrderEntry': req.docEntry,
+            'OrderRowID': req.lines.first.lineNum,
+            'ReleasedQuantity': 1,
+          },
+        ],
+      });
+      final picking = SlPickListRepository(session, activity, inv);
+      final pl = (await picking.openPickLists()).lastWhere((p) => p.transferRequestNum == created.docNum);
+      final transfers = SlPickedTransferRepository(session, activity, inv);
+      Future<List<int>> listed() async => [for (final p in await transfers.transferable()) p.absEntry];
+      expect(await listed(), isNot(contains(pl.absEntry)));
+      final n = pl.lines.single.lineNum;
+      await picking.savePick(pl.absEntry, [PickInput(lineNum: n, pickedQty: 1, binCode: a.binCode!)], user: 'test');
+      expect(await listed(), contains(pl.absEntry));
+      final moved = await transfers.postTransfer(
+          pl.absEntry, [PickedTransferInput(lineNum: n, quantity: 1, fromBin: a.binCode!)], user: 'test');
       expect(moved.docNum, greaterThan(0));
-      expect((await tr.request(req.docEntry)).lines.first.openQty, 0);
-      posted += 2;
+      expect(await listed(), isNot(contains(pl.absEntry)));
+      posted += 3;
     }
 
     // Inventory counting: SAP creates it (the app only counts), then count.

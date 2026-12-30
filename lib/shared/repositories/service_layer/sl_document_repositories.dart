@@ -4,6 +4,7 @@ import 'dart:math' show min;
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
 
+import '../../../core/utilities/sap_trace.dart';
 import '../../models/documents.dart';
 import '../../models/location.dart';
 import '../../models/transaction.dart';
@@ -483,7 +484,7 @@ Future<List<Json>?> baseDocumentLines(
           final abs = pickedBin ?? (await binStock(item, whs, no)).where((s) => s.qty > 0).firstOrNull?.binAbs;
           if (abs == null) {
             throw SapException('Line ${lineNum + 1} ($item): serial number $no is in no bin of $whs, '
-                'so it cannot be allocated on the sales order.');
+                'so it cannot be allocated in SAP.');
           }
           bins.add({
             'BinAbsEntry': abs,
@@ -519,7 +520,7 @@ Future<List<Json>?> baseDocumentLines(
         }
         if (left > 1e-9) {
           throw SapException('Line ${lineNum + 1} ($item): no bin in $whs holds the remaining '
-              '${_qty(left)} of batch $no, so it cannot be allocated on the sales order.');
+              '${_qty(left)} of batch $no, so it cannot be allocated in SAP.');
         }
         for (final MapEntry(key: abs, value: q) in at.entries) {
           if (q > 1e-9) {
@@ -666,7 +667,7 @@ PickInput withPicks(PickLine line, List<SavedPick> before, PickInput? add) {
 
 /// The message for lines that would hold more than they require, because SAP
 /// holds more of them than when the list was opened here, or their sales order
-/// was lowered since; null when none does.
+/// or transfer request was lowered since; null when none does.
 /// [held]: before this save, [whole]: with it, [added]: picked here.
 String? _tooMuchPickedMessage(
     PickList pl, Map<int, List<SavedPick>> held, Map<int, PickInput?> whole, Map<int, PickInput> added) {
@@ -680,7 +681,8 @@ String? _tooMuchPickedMessage(
         ' · Still open ${_qty(open > 0 ? open : 0)} · Picked here ${_qty(added[n]!.pickedQty)}');
   }
   if (rows.isEmpty) return null;
-  return 'More was picked on this pick list in SAP, or its sales order was lowered, after it was opened here:'
+  final order = pl.transferRequestNum == null ? 'sales order' : 'transfer request';
+  return 'More was picked on this pick list in SAP, or its $order was lowered, after it was opened here:'
       '\n\n${rows.join('\n')}\n\n'
       'Lower or remove these scans, or open the pick list again. Nothing was saved.';
 }
@@ -833,9 +835,82 @@ class SlPurchaseOrderRepository implements PurchaseOrderRepository {
 // Pick lists (OPKL) and deliveries (ODLN)
 // ---------------------------------------------------------------------------
 
+/// The documents pick lists are released from that are picked here, and their
+/// Service Layer entity. SAP also releases production orders (202): the app
+/// does not pick those, and must not take them for another document.
+const _pickSources = {
+  SapObject.salesOrder: 'Orders',
+  SapObject.reserveInvoice: 'Invoices',
+  SapObject.transferRequest: 'InventoryTransferRequests',
+};
+
+/// What [pickLine] was released from; null when that is not picked here.
+SapObject? _pickSource(Json pickLine) =>
+    _pickSources.keys.where((o) => '${o.objType}' == '${pickLine['BaseObjectType']}').firstOrNull;
+
+/// The document of [pickLine]. Both parts are needed: a sales order and a
+/// transfer request may have the same DocEntry.
+String _baseKey(Json pickLine) => '${pickLine['BaseObjectType']}:${pickLine['OrderEntry']}';
+
+/// A transfer request with its lines also as `DocumentLines`, as a sales order
+/// has them: picked in the warehouse, and from the bins, they leave. Where
+/// they go is `ToWarehouseCode`.
+Json _requestAsOrder(Json request) {
+  String from(Json l) => switch ('${l['FromWarehouseCode'] ?? ''}') {
+        '' => '${request['FromWarehouse'] ?? ''}',
+        final whs => whs,
+      };
+  return {
+    ...request,
+    'DocumentLines': [
+      for (final l in _list(request['StockTransferLines']))
+        {
+          ...l,
+          'WarehouseCode': from(l),
+          'ToWarehouseCode': switch ('${l['WarehouseCode'] ?? ''}') {
+            '' => '${request['ToWarehouse'] ?? ''}',
+            final whs => whs,
+          },
+          'DocumentLinesBinAllocations': [
+            for (final a in _list(l['StockTransferLinesBinAllocations']))
+              if (a['BinActionType'] != 'batToWarehouse') a,
+          ],
+        },
+    ],
+  };
+}
+
+/// The other way round: [lines] of [baseDocumentLines] as the
+/// `StockTransferLines` of [request]. The warehouse and bins a line goes to
+/// stay as they are.
+@visibleForTesting
+List<Json> transferRequestLines(Json request, List<Json> lines) {
+  final held = {for (final l in _list(request['StockTransferLines'])) _int(l['LineNum']): l};
+  return [
+    for (final l in lines)
+      {
+        'LineNum': l['LineNum'],
+        'ItemCode': l['ItemCode'],
+        'Quantity': l['Quantity'],
+        'FromWarehouseCode': l['WarehouseCode'],
+        'WarehouseCode': ?held[l['LineNum']]?['WarehouseCode'],
+        'BatchNumbers': ?l['BatchNumbers'],
+        'SerialNumbers': ?l['SerialNumbers'],
+        if ([
+          for (final a in _list(l['DocumentLinesBinAllocations'])) {...a, 'BinActionType': 'batFromWarehouse'},
+          for (final a in _list(held[l['LineNum']]?['StockTransferLinesBinAllocations']))
+            if (a['BinActionType'] == 'batToWarehouse')
+              {..._binRow(a, _int(l['LineNum'])), 'BinActionType': 'batToWarehouse'},
+        ]
+            case final bins when bins.isNotEmpty)
+          'StockTransferLinesBinAllocations': bins,
+      },
+  ];
+}
+
 /// What a pick list line ([pick]) requires by now, in all, given the [row] of
 /// the document it was released from: what was released, but no more than the
-/// sales order row orders, nor than is picked already and still open on it.
+/// row orders or requests, nor than is picked already and still open on it.
 /// SAP leaves the released quantity (PKL1) as it was when the row is lowered,
 /// closed or delivered otherwise later on.
 @visibleForTesting
@@ -844,10 +919,10 @@ double pickRequired(Json pick, Json row) {
   final before = _num(pick['PreviouslyReleasedQuantity']);
   final released = before > 0 ? before : _num(pick['ReleasedQuantity']) + picked;
   // A reserve invoice can't be changed once it is added.
-  if ('${pick['BaseObjectType']}' != '${SapObject.salesOrder.objType}' || row['Quantity'] == null) return released;
+  if (_pickSource(pick) == SapObject.reserveInvoice || row['Quantity'] == null) return released;
   final ordered = _num(row['Quantity']);
   final open = row['LineStatus'] == 'bost_Close' ? 0.0 : _num(row['RemainingOpenQuantity'] ?? ordered);
-  // Sold in another unit than it is stocked in, the larger number counts, as
+  // Ordered in another unit than it is stocked in, the larger number counts, as
   // SAP does not say which unit the pick list is in: no pick is refused that
   // the row still needs.
   final stocked = _num(row['InventoryQuantity']);
@@ -857,9 +932,9 @@ double pickRequired(Json pick, Json row) {
   return min(released, min(ordered * unit, picked + open * unit));
 }
 
-/// Reads pick lists together with the sales orders / reserve invoices they
-/// were released from (item, warehouse, customer and what is still ordered
-/// live there).
+/// Reads pick lists together with the documents they were released from
+/// ([_pickSources]): item, warehouse, customer and what is still ordered live
+/// there.
 class _PickLists {
   _PickLists(this._d);
   final _Docs _d;
@@ -868,30 +943,46 @@ class _PickLists {
 
   Future<List<Json>> rawOpen() => _d.sl.getAll('PickLists', query: {r'$filter': "Status ne 'ps_Closed'"});
 
-  /// Base documents keyed by `objType:docEntry`, a few per round trip: read
-  /// one by one, the 38 orders of the client's open pick lists took 9 s (log
-  /// of 2026-12-28).
-  Future<Map<String, Json>> bases(Iterable<Json> pickLists) async {
-    final keys = <String>{
+  /// Base documents by [_baseKey], a few per round trip: read one by one, the
+  /// 38 orders of the client's open pick lists took 9 s (log of 2026-12-28).
+  /// Those of a kind not picked here are left out, and with [skipUnreadable]
+  /// also those SAP does not hold or does not let the user read; otherwise
+  /// such a document throws. [withType]: with the type of the transfer
+  /// requests, which only some companies have.
+  Future<Map<String, Json>> bases(Iterable<Json> pickLists,
+      {bool skipUnreadable = false, bool withType = false}) async {
+    final sources = <String, (SapObject, Object?)>{
       for (final p in pickLists)
-        for (final l in _list(p['PickListsLines'])) '${l['BaseObjectType']}:${l['OrderEntry']}',
+        for (final l in _list(p['PickListsLines']))
+          if (_pickSource(l) case final source?) _baseKey(l): (source, l['OrderEntry']),
     };
     const perBatch = 20;
     final paths = [
-      for (final k in keys)
+      for (final (source, entry) in sources.values)
         (
-          '${k.startsWith('13:') ? 'Invoices' : 'Orders'}(${k.split(':')[1]})',
-          {r'$select': 'DocEntry,DocNum,CardCode,CardName,Address2,DocumentLines'},
+          '${_pickSources[source]}($entry)',
+          {
+            r'$select': source == SapObject.transferRequest
+                ? 'DocEntry,DocNum,FromWarehouse,ToWarehouse,StockTransferLines${withType ? ',U_stType' : ''}'
+                : 'DocEntry,DocNum,CardCode,CardName,Address2,DocumentLines',
+          },
         ),
     ];
-    final docs = <Json>[
-      if (paths.length == 1)
+    final docs = <Json?>[
+      if (paths.length == 1 && !skipUnreadable)
         await _d.sl.get(paths.single.$1, query: paths.single.$2)
       else
         for (var i = 0; i < paths.length; i += perBatch)
-          for (final text in await _d.sl.batchGet(paths.skip(i).take(perBatch).toList())) jsonDecode(text) as Json,
+          for (final text in await switch (paths.skip(i).take(perBatch).toList()) {
+            final some when skipUnreadable => _d.sl.batchGetAllowed(some, orMissing: true),
+            final some => _d.sl.batchGet(some),
+          })
+            text == null ? null : jsonDecode(text) as Json,
     ];
-    return {for (final (i, k) in keys.indexed) k: docs[i]};
+    return {
+      for (final (i, MapEntry(:key, value: (source, _))) in sources.entries.indexed)
+        if (docs[i] case final doc?) key: source == SapObject.transferRequest ? _requestAsOrder(doc) : doc,
+    };
   }
 
   /// Whether the bin rows [allocs] add up to [quantity].
@@ -899,7 +990,7 @@ class _PickLists {
       (allocs.fold<double>(0, (s, a) => s + _num(a['Quantity'])) - quantity).abs() <= 1e-9;
 
   static Json? baseLine(Json pickLine, Map<String, Json> bases) {
-    final doc = bases['${pickLine['BaseObjectType']}:${pickLine['OrderEntry']}'];
+    final doc = bases[_baseKey(pickLine)];
     return _list(doc?['DocumentLines']).where((l) => l['LineNum'] == pickLine['OrderRowID']).firstOrNull;
   }
 
@@ -910,8 +1001,13 @@ class _PickLists {
       for (final l in pickLines)
         for (final a in _list(l['DocumentLinesBinAllocations'])) _int(a['BinAbsEntry']),
     ]);
-    final first = pickLines.firstOrNull;
-    final base = first == null ? null : bases['${first['BaseObjectType']}:${first['OrderEntry']}'];
+    // A list may mix documents: a sales order or invoice names it first, as
+    // that is what the delivery is for.
+    final read = pickLines.where((l) => bases.containsKey(_baseKey(l)));
+    final first =
+        read.where((l) => _pickSource(l) != SapObject.transferRequest).firstOrNull ?? read.firstOrNull;
+    final source = first == null ? null : _pickSource(first);
+    final base = first == null ? null : bases[_baseKey(first)];
     final lines = <PickLine>[];
     String? warehouse;
     for (final l in pickLines) {
@@ -983,14 +1079,26 @@ class _PickLists {
         pickedByBin: byBin,
         batchesByBin: batchesByBin,
         serialsByBin: serialsByBin,
+        request: _pickSource(l) != SapObject.transferRequest
+            ? null
+            : RequestRow(
+                docNum: _int(bases[_baseKey(l)]!['DocNum']),
+                toWarehouse: '${bl['ToWarehouseCode']}',
+                quantity: _num(bl['Quantity']),
+                openQty: _num(bl['RemainingOpenQuantity'] ?? bl['Quantity']),
+                closed: bl['LineStatus'] == 'bost_Close' ||
+                    l['PickStatus'] == 'ps_Closed' ||
+                    p['Status'] == 'ps_Closed',
+              ),
       ));
     }
-    final fromInvoice = first?['BaseObjectType'] == SapObject.reserveInvoice.objType ||
-        '${first?['BaseObjectType']}' == '${SapObject.reserveInvoice.objType}';
+    final docNum = _int(base?['DocNum']);
     return PickList(
       absEntry: _int(p['Absoluteentry'] ?? p['AbsoluteEntry']),
-      salesOrderNum: _int(base?['DocNum']),
-      reserveInvoiceNum: fromInvoice ? _int(base?['DocNum']) : null,
+      salesOrderNum: source == SapObject.transferRequest ? 0 : docNum,
+      reserveInvoiceNum: source == SapObject.reserveInvoice ? docNum : null,
+      transferRequestNum: source == SapObject.transferRequest ? docNum : null,
+      toWarehouse: '${base?['ToWarehouse'] ?? ''}',
       customer: BusinessPartner(cardCode: '${base?['CardCode'] ?? ''}', name: '${base?['CardName'] ?? ''}', city: ''),
       shipTo: '${base?['Address2'] ?? ''}'.replaceAll('\r', ', '),
       pickDate: parseSapDate(p['PickDate']) ?? DateTime.now(),
@@ -1026,9 +1134,18 @@ class _PickLists {
     }
   }
 
+  /// A line whose document cannot be read here is left out, so that one such
+  /// pick list does not keep all others from being shown. A list without any
+  /// other line has nothing to pick, and is not offered.
   Future<List<PickList>> _load() async {
     final raws = await rawOpen();
-    final b = await bases(raws);
+    final b = await bases(raws, skipUnreadable: true);
+    for (final p in raws) {
+      final out = {for (final l in _list(p['PickListsLines'])) if (!b.containsKey(_baseKey(l))) _baseKey(l)};
+      if (out.isEmpty) continue;
+      SapTrace.event('PICKLIST', '${p['Absoluteentry'] ?? p['AbsoluteEntry']}: lines of ${out.join(', ')} left out '
+          '(object type:DocEntry), not picked here, not in SAP or not permitted');
+    }
     return [for (final p in raws) await toModel(p, b)];
   }
 }
@@ -1093,8 +1210,8 @@ class SlPickListRepository implements PickListRepository {
     for (final line in pl.lines) {
       final n = line.lineNum;
       final changes = added.containsKey(n) || (unanswered?.held.containsKey(n) ?? false);
-      // A line SAP holds too much of stays as it is: the lowered sales order
-      // row can't take all of its batches again.
+      // A line SAP holds too much of stays as it is: the lowered row of its
+      // document can't take all of its batches again.
       final leave = !changes && line.overPicked > 0;
       if (leave || !await _readable(line, pl.warehouseOf(line))) {
         if (changes) throw SapException(_unreadablePicksMessage(line));
@@ -1176,7 +1293,7 @@ class SlPickListRepository implements PickListRepository {
       ];
       if (rawLines[pick.lineNum] case final rl?) {
         baseBatches
-            .putIfAbsent('${rl['BaseObjectType']}:${rl['OrderEntry']}', () => {})
+            .putIfAbsent(_baseKey(rl), () => {})
             .putIfAbsent(_int(rl['OrderRowID']), () => [])
             .addAll(parts.where((p) => p.batch != null || p.serial != null));
       }
@@ -1184,6 +1301,11 @@ class SlPickListRepository implements PickListRepository {
       if (sys.isNotEmpty) serialSys[line.itemCode] = sys;
       lines.add(pickListLine(pick.lineNum, pick.pickedQty, parts,
           binManaged: md.binManaged(whs), sysNumbers: sys));
+    }
+    // Lines not picked here (a production order's) must not get lost either.
+    for (final MapEntry(key: n, value: rl) in rawLines.entries) {
+      if (pl.lines.any((l) => l.lineNum == n)) continue;
+      lines.add(_pickListLineAsHeld(rl, binManaged: _list(rl['DocumentLinesBinAllocations']).isNotEmpty));
     }
     await _allocateOnBase(bases, baseBatches, serialSys);
     if (kDebugMode) debugPrint('MWMDBG PATCH PickLists($absEntry) ${jsonEncode({'PickListsLines': lines})}');
@@ -1198,20 +1320,24 @@ class SlPickListRepository implements PickListRepository {
       if (kDebugMode) debugPrint('SL PickLists($absEntry) lines before save: ${jsonEncode(raw['PickListsLines'])}');
       rethrow;
     }
-    return _d.record(SapObject.pickList, absEntry, [for (final p in picks) p.pickedQty], pl.customer.name, user,
+    return _d.record(SapObject.pickList, absEntry, [for (final p in picks) p.pickedQty], pl.title, user,
         // Lines still open, by what SAP holds now.
         partial: pl.lines.any((l) => (whole[l.lineNum]?.pickedQty ?? l.pickedQty) < l.requiredQty - 1e-9));
   }
 
   /// SAP accepts a picked batch or serial only when the base document line
-  /// (sales order or reserve invoice) holds it as an allocation; otherwise the
-  /// pick list update fails with -4014 "Cannot add row without complete
+  /// (see [_pickSources]) holds it as an allocation; otherwise the pick list
+  /// update fails with -4014 "Cannot add row without complete
   /// selection of batch/serial numbers". The old CIT_EWS server therefore
   /// added the picked batches to the base line before updating the pick list
   /// (UpdateDocuments.UpdatePicklist); this does the same. Every line of the
   /// base document is sent (see [baseDocumentLines]) with its batches and
   /// their bins in full, and the collections are replaced, so a re-save
   /// does not append the same batch twice.
+  ///
+  /// The old server did the same on transfer requests. Sending their bins
+  /// through Service Layer has not been tried on a real SAP yet (2026-12-29);
+  /// SAP 10.0 does keep them (WTQ19). If it refuses, nothing is saved.
   Future<void> _allocateOnBase(Map<String, Json> bases, Map<String, Map<int, List<PickPart>>> picked,
       Map<String, Map<String, int>> serialSys) async {
     final md = _d.session.master;
@@ -1236,9 +1362,14 @@ class SlPickListRepository implements PickListRepository {
         },
       );
       if (docLines == null) continue;
-      final entity = key.startsWith('${SapObject.reserveInvoice.objType}:') ? 'Invoices' : 'Orders';
-      if (kDebugMode) debugPrint('MWMDBG PATCH $entity(${key.split(':')[1]}) ${jsonEncode({'DocumentLines': docLines})}');
-      await _d.sl.patch('$entity(${key.split(':')[1]})', {'DocumentLines': docLines}, replaceCollections: true);
+      final [type, entry] = key.split(':');
+      final source = _pickSources.keys.firstWhere((o) => '${o.objType}' == type);
+      final path = '${_pickSources[source]}($entry)';
+      final body = source == SapObject.transferRequest
+          ? {'StockTransferLines': transferRequestLines(doc, docLines)}
+          : {'DocumentLines': docLines};
+      if (kDebugMode) debugPrint('MWMDBG PATCH $path ${jsonEncode(body)}');
+      await _d.sl.patch(path, body, replaceCollections: true);
     }
   }
 }
@@ -1252,7 +1383,7 @@ class SlDeliveryRepository implements DeliveryRepository {
 
   @override
   Future<List<PickList>> deliverable() async =>
-      (await _p.open()).where((p) => !p.delivered && p.pickedTotal > 0).toList()
+      [for (final p in await _p.open()) if (!p.delivered) p.forDelivery].where((p) => p.pickedTotal > 0).toList()
         ..sort((a, b) => b.progress.compareTo(a.progress));
 
   @override
@@ -1284,15 +1415,15 @@ class SlDeliveryRepository implements DeliveryRepository {
   }
 
   /// What is picked on pick list [raw]: the delivery lines per customer, and
-  /// the quantity of every line.
+  /// the quantity of every line. Transfer requests have no delivery.
   static (Map<String, List<Json>>, List<double>) _picked(Json raw, Map<String, Json> bases) {
     final byCard = <String, List<Json>>{};
     final quantities = <double>[];
     for (final l in _list(raw['PickListsLines'])) {
       final picked = _num(l['PickedQuantity']);
       final bl = _PickLists.baseLine(l, bases);
-      if (picked <= 0 || bl == null) continue;
-      final base = bases['${l['BaseObjectType']}:${l['OrderEntry']}']!;
+      if (picked <= 0 || bl == null || _pickSource(l) == SapObject.transferRequest) continue;
+      final base = bases[_baseKey(l)]!;
       quantities.add(picked);
       byCard.putIfAbsent('${base['CardCode']}', () => []).add({
         'BaseType': _int(l['BaseObjectType']),
@@ -1328,8 +1459,152 @@ class SlDeliveryRepository implements DeliveryRepository {
   }
 }
 
+/// Stock transfers of what was picked for transfer requests, as the old
+/// CIT_EWS made them (UpdateDocuments.AddStockTransferForPicklist): one for the
+/// pick list, each line based on its request row, taken from the picked bins.
+class SlPickedTransferRepository implements PickedTransferRepository {
+  SlPickedTransferRepository(SlSession s, LocalActivityRepository a, SlInventoryRepository i)
+      : _d = _Docs(s, a, i),
+        _p = _PickLists(_Docs(s, a, i));
+  final _Docs _d;
+  final _PickLists _p;
+
+  @override
+  Future<List<PickList>> transferable() async =>
+      [for (final p in await _p.open()) p.forTransfer].where((p) => p.toTransferTotal > 0).toList()
+        ..sort((a, b) => a.absEntry.compareTo(b.absEntry));
+
+  @override
+  Future<PostingResult> postTransfer(int absEntry, List<PickedTransferInput> rows,
+      {required String user, Future<void> Function(Map<int, double> open)? onSend}) async {
+    // The requests' type (OWTQ.U_stType) and, per line, its destination
+    // warehouse (WTQ1.U_dWhsCode, read only when the company has it).
+    final hasType = await _d.session.hasUserField('OWTQ', 'stType');
+    // Read again: the pick list or its requests may have changed since they
+    // were opened here.
+    final raw = await _p.raw(absEntry);
+    final rawLines = {
+      for (final l in _list(raw['PickListsLines']))
+        if (_pickSource(l) == SapObject.transferRequest) _int(l['LineNumber']): l,
+    };
+    final own = {...raw, 'PickListsLines': [...rawLines.values]};
+    final bases = await _p.bases([own], withType: hasType);
+    final pl = (await _p.toModel(own, bases)).forTransfer;
+    final lines = {for (final l in pl.lines) l.lineNum: l};
+    _stillOpen('Pick list $absEntry', [for (final r in rows) (r.lineNum, r.quantity)],
+        {for (final l in pl.lines) l.lineNum: (l.itemCode, l.toTransfer)});
+    if (notPickedMessage(pl, rows) case final message?) throw SapException(message);
+
+    final byLine = <int, List<PickedTransferInput>>{};
+    for (final r in rows) {
+      byLine.putIfAbsent(r.lineNum, () => []).add(r);
+    }
+    final requests = {for (final n in byLine.keys) _baseKey(rawLines[n]!): bases[_baseKey(rawLines[n]!)]!}.values;
+    final nums = [for (final r in requests) _int(r['DocNum'])].join(', ');
+    final types = {for (final r in requests) hasType ? '${r['U_stType'] ?? ''}'.trim() : ''};
+    final targets = {for (final n in byLine.keys) lines[n]!.request!.toWarehouse};
+    final gitType = gitRequestTypeFor(types.first);
+    if (types.length > 1 || (gitType != null && targets.length > 1)) {
+      throw SapException('The requests $nums are of different transfer types or go to different transit warehouses, so '
+          'their items cannot go on one stock transfer. Transfer the items of one request first, then the others. '
+          'Nothing was saved.');
+    }
+
+    // One document line per pick list line, with every scan's batch and bins.
+    final docLines = <Json>[];
+    for (final MapEntry(key: n, value: scans) in byLine.entries) {
+      final line = lines[n]!;
+      final from = LocationRef(pl.warehouseOf(line)), to = LocationRef(line.request!.toWarehouse);
+      docLines.add({
+        'ItemCode': line.itemCode,
+        'Quantity': scans.fold<double>(0, (s, r) => s + r.quantity),
+        'FromWarehouseCode': from.warehouseCode,
+        'WarehouseCode': to.warehouseCode,
+        'BaseType': 'InventoryTransferRequest',
+        'BaseEntry': _int(rawLines[n]!['OrderEntry']),
+        'BaseLine': _int(rawLines[n]!['OrderRowID']),
+        ...await _d.details([
+          for (final r in scans)
+            _Part(r.quantity,
+                batch: r.batch,
+                serial: r.serial,
+                from: LocationRef(from.warehouseCode, r.fromBin.isEmpty ? null : r.fromBin),
+                to: LocationRef(to.warehouseCode, r.toBin)),
+        ], itemCode: line.itemCode, from: from, to: to, transfer: true),
+      });
+    }
+    final transfer = {
+      ..._d.dates,
+      'FromWarehouse': docLines.first['FromWarehouseCode'],
+      'ToWarehouse': docLines.first['WarehouseCode'],
+      'Comments': _comments(['MWM', 'Pick list $absEntry', 'Request $nums']),
+      ...await _d.requestTransferType(types.first),
+      'StockTransferLines': docLines,
+    };
+    final git = gitType == null
+        ? null
+        : gitRequestBody(
+            type: gitType,
+            gitWarehouse: targets.first,
+            transferLines: docLines,
+            destinations: {
+              for (final (i, n) in byLine.keys.indexed)
+                i: '${_PickLists.baseLine(rawLines[n]!, bases)?['U_dWhsCode'] ?? ''}'.trim(),
+            },
+            comments: _comments(['MWM', 'GIT', 'Request $nums']),
+            dates: _d.dates,
+            withType: hasType,
+          );
+    final bins = {for (final r in rows) r.toBin ?? lines[r.lineNum]!.request!.toWarehouse};
+    final summary = 'OPKL $absEntry · OWTQ $nums · ${pl.warehouseLabel} → ${bins.join(', ')}';
+    final quantities = [for (final l in docLines) _num(l['Quantity'])];
+    await onSend?.call({for (final n in byLine.keys) n: lines[n]!.request!.openQty});
+    return _p.changing(() async {
+      if (git == null) {
+        final res = await _d.sl.post('StockTransfers', transfer);
+        return _d.record(SapObject.stockTransfer, _int(res['DocNum']), quantities, summary, user);
+      }
+      // Both documents in one changeset, like the old CIT_EWS transaction: a
+      // transfer into the GIT warehouse without its onward request (or the
+      // other way round) is never left behind.
+      final [st, rfst] = await _d.sl.postAll([('StockTransfers', transfer), ('InventoryTransferRequests', git)]);
+      await _d.record(
+          SapObject.transferRequest,
+          _int(rfst['DocNum']),
+          [for (final l in _list(git['StockTransferLines'])) _num(l['Quantity'])],
+          '${targets.first} → ${git['ToWarehouse']} · GIT',
+          user);
+      return _d.record(
+          SapObject.stockTransfer, _int(st['DocNum']), quantities, '$summary · GIT OWTQ ${_int(rfst['DocNum'])}', user);
+    });
+  }
+}
+
+/// The message for [rows] that take more from a bin, or of a batch or serial
+/// there, than SAP holds as picked on [pl]; null when none does.
+@visibleForTesting
+String? notPickedMessage(PickList pl, List<PickedTransferInput> rows) {
+  final taken = <(int, String, String?, String?), double>{};
+  for (final r in rows) {
+    final key = (r.lineNum, r.fromBin, r.batch, r.serial);
+    taken[key] = (taken[key] ?? 0) + r.quantity;
+  }
+  final wrong = <String>[];
+  for (final MapEntry(key: (n, bin, batch, serial), value: qty) in taken.entries) {
+    final line = pl.lines.firstWhere((l) => l.lineNum == n);
+    final picked = line.savedPicks
+        .where((p) => p.bin == bin && p.batch == batch && p.serial == serial)
+        .fold<double>(0, (s, p) => s + p.quantity);
+    if (qty <= picked + 1e-6) continue;
+    wrong.add('• ${[line.itemCode, ?batch, ?serial].join(' · ')}\n   Bin $bin · Picked ${_qty(picked)} · Scanned ${_qty(qty)}');
+  }
+  if (wrong.isEmpty) return null;
+  return 'More was scanned than is picked on pick list ${pl.absEntry} in SAP by now:\n\n${wrong.join('\n')}\n\n'
+      'Go back and open the pick list again. Nothing was saved.';
+}
+
 // ---------------------------------------------------------------------------
-// Inventory transfer requests (OWTQ) and transfers based on them (OWTR)
+// Inventory transfer requests (OWTQ)
 // ---------------------------------------------------------------------------
 
 class SlTransferRequestRepository implements TransferRequestRepository {
@@ -1349,16 +1624,6 @@ class SlTransferRequestRepository implements TransferRequestRepository {
     final md = _d.session.master;
     await md.loadItems([for (final r in rows) ..._lineItems(r['StockTransferLines'])]);
     return [for (final r in rows) _model(r, md, mine)];
-  }
-
-  @override
-  Future<TransferRequest> request(int docEntry) async =>
-      _withItems(await _d.sl.get('InventoryTransferRequests($docEntry)', query: {r'$select': _select}));
-
-  Future<TransferRequest> _withItems(Json raw) async {
-    final md = _d.session.master;
-    await md.loadItems(_lineItems(raw['StockTransferLines']));
-    return _model(raw, md, await _createdHere());
   }
 
   Future<Set<int>> _createdHere() async => {
@@ -1416,110 +1681,6 @@ class SlTransferRequestRepository implements TransferRequestRepository {
       saved: (docNum) => _d.record(SapObject.transferRequest, docNum, [for (final l in draft.lines) l.quantity],
           '${from.warehouseCode} → ${to.warehouseCode}', user),
     );
-  }
-
-  @override
-  Future<PostingResult> transferFromRequest(int docEntry, String destinationBin, List<RequestTransferInput> lines,
-      {required String user, Future<void> Function(Map<int, double> open)? onSend}) async {
-    // The request's type (OWTQ.U_stType) and, per line, its destination
-    // warehouse (WTQ1.U_dWhsCode, read only when the company has it).
-    final hasType = await _d.session.hasUserField('OWTQ', 'stType');
-    final raw = await _d.sl.get('InventoryTransferRequests($docEntry)',
-        query: {r'$select': hasType ? '$_select,U_stType' : _select});
-    final req = await _withItems(raw);
-    // As for a receipt: another transfer may have taken from it meanwhile.
-    final open = _stillOpen('Request ${req.docNum}', [for (final l in lines) (l.lineNum, l.quantity)],
-        {for (final l in req.lines) l.lineNum: (l.itemCode, l.openQty)});
-    final requestType = hasType ? (raw['U_stType'] as String?)?.trim() : null;
-    final destByLine = {
-      for (final l in _list(raw['StockTransferLines'])) _int(l['LineNum']): '${l['U_dWhsCode'] ?? ''}'.trim(),
-    };
-    final to = LocationRef(req.toWarehouse, destinationBin.isEmpty ? null : destinationBin);
-    LocationRef fromOf(RequestTransferInput i) =>
-        LocationRef(req.fromWarehouse, i.fromBin.isEmpty ? null : i.fromBin);
-    String itemOf(RequestTransferInput i) => req.lines.firstWhere((l) => l.lineNum == i.lineNum).itemCode;
-    // Batches the scans name are not handed out again to those without one.
-    final taken = <(String, LocationRef), Map<String, double>>{};
-    void take(String item, LocationRef from, String batch, double qty) {
-      final m = taken.putIfAbsent((item, from), () => {});
-      m[batch] = (m[batch] ?? 0) + qty;
-    }
-
-    final byLine = <int, List<RequestTransferInput>>{};
-    for (final i in lines) {
-      byLine.putIfAbsent(i.lineNum, () => []).add(i);
-      if (i.batch case final batch?) take(itemOf(i), fromOf(i), batch, i.quantity);
-    }
-    // One document line per request line, with every scan's batch and bins.
-    final docLines = <Json>[];
-    for (final MapEntry(key: lineNum, value: inputs) in byLine.entries) {
-      final itemCode = itemOf(inputs.first);
-      final parts = <_Part>[];
-      for (final i in inputs) {
-        final from = fromOf(i);
-        final target = i.toBin == null ? to : LocationRef(req.toWarehouse, i.toBin);
-        if (i.batch != null || i.serial != null) {
-          parts.add(_Part(i.quantity, batch: i.batch, serial: i.serial, from: from, to: target));
-          continue;
-        }
-        final found =
-            await _d.allocate(itemCode, from, i.quantity, taken: taken[(itemCode, from)] ?? const {});
-        for (final p in found) {
-          if (p.batch case final batch?) take(itemCode, from, batch, p.qty);
-          parts.add(_Part(p.qty, batch: p.batch, serial: p.serial, from: from, to: target));
-        }
-      }
-      docLines.add({
-        'ItemCode': itemCode,
-        'Quantity': inputs.fold<double>(0, (s, i) => s + i.quantity),
-        'FromWarehouseCode': req.fromWarehouse,
-        'WarehouseCode': req.toWarehouse,
-        'BaseType': 'InventoryTransferRequest',
-        'BaseEntry': docEntry,
-        'BaseLine': lineNum,
-        ...await _d.details(parts, itemCode: itemCode, from: fromOf(inputs.first), to: to, transfer: true),
-      });
-    }
-    final transfer = {
-      ..._d.dates,
-      'FromWarehouse': req.fromWarehouse,
-      'ToWarehouse': req.toWarehouse,
-      'Comments': _comments(['MWM', 'Request ${req.docNum}']),
-      ...await _d.requestTransferType(requestType),
-      'StockTransferLines': docLines,
-    };
-    final gitType = gitRequestTypeFor(requestType);
-    final git = gitType == null
-        ? null
-        : gitRequestBody(
-            type: gitType,
-            gitWarehouse: req.toWarehouse,
-            transferLines: docLines,
-            destinations: {for (final (i, lineNum) in byLine.keys.indexed) i: destByLine[lineNum] ?? ''},
-            comments: _comments(['MWM', 'GIT', 'Request ${req.docNum}']),
-            dates: _d.dates,
-            withType: hasType,
-          );
-    final targets = {for (final i in lines) i.toBin ?? to.label};
-    final summary = 'OWTQ ${req.docNum} · ${req.fromWarehouse} → ${targets.join(', ')}';
-    final quantities = [for (final l in docLines) _num(l['Quantity'])];
-    await onSend?.call(open);
-    if (git == null) {
-      final res = await _d.sl.post('StockTransfers', transfer);
-      return _d.record(SapObject.stockTransfer, _int(res['DocNum']), quantities, summary, user);
-    }
-    // Both documents in one changeset, like the old CIT_EWS transaction: a
-    // transfer into the GIT warehouse without its onward request (or the
-    // other way round) is never left behind.
-    final [st, rfst] = await _d.sl.postAll([('StockTransfers', transfer), ('InventoryTransferRequests', git)]);
-    await _d.record(
-        SapObject.transferRequest,
-        _int(rfst['DocNum']),
-        [for (final l in _list(git['StockTransferLines'])) _num(l['Quantity'])],
-        '${req.toWarehouse} → ${git['ToWarehouse']} · GIT',
-        user);
-    return _d.record(
-        SapObject.stockTransfer, _int(st['DocNum']), quantities, '$summary · GIT OWTQ ${_int(rfst['DocNum'])}', user);
   }
 }
 
@@ -1811,10 +1972,9 @@ class SlDashboardRepository implements DashboardRepository {
       count('PurchaseOrders', "DocumentStatus eq 'bost_Open' and DocDueDate le '$today'"),
       count('PickLists', "Status eq 'ps_Released' or Status eq 'ps_PartiallyPicked'"),
       count('PickLists', "Status eq 'ps_Picked' or Status eq 'ps_PartiallyPicked' or Status eq 'ps_PartiallyDelivered'"),
-      count('InventoryTransferRequests', "DocumentStatus eq 'bost_Open'"),
       count('InventoryCountings', "DocumentStatus eq 'cdsOpen'"),
     ]);
-    final [orders, due, picks, deliverable, requests, countings] = [for (final r in replies) int.tryParse(r ?? '') ?? 0];
+    final [orders, due, picks, deliverable, countings] = [for (final r in replies) int.tryParse(r ?? '') ?? 0];
     int lowStock;
     try {
       lowStock = await _inventory.lowStockCount();
@@ -1828,7 +1988,6 @@ class SlDashboardRepository implements DashboardRepository {
       openPickLists: picks,
       highPriorityPicks: 0,
       deliverable: deliverable,
-      openRequests: requests,
       openCounts: countings,
       lowStockCount: lowStock,
     );

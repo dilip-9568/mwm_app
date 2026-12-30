@@ -1,3 +1,5 @@
+import 'dart:math' show min;
+
 import 'package:flutter/foundation.dart';
 
 /// SAP Business One document objects used by the app.
@@ -134,6 +136,31 @@ enum PickStatus { released, partiallyPicked, picked, delivered }
 
 enum Priority { high, normal, low }
 
+/// The transfer request row (WTQ1) a pick list line was released from.
+@immutable
+class RequestRow {
+  const RequestRow({
+    required this.docNum,
+    required this.toWarehouse,
+    required this.quantity,
+    required this.openQty,
+    this.closed = false,
+  });
+
+  /// Number of the request.
+  final int docNum;
+  final String toWarehouse;
+  final double quantity;
+
+  /// What no transfer has taken from the row yet. Unlike the picked quantity
+  /// this is sure to go down with every transfer, so it is what tells whether
+  /// SAP holds one it did not answer.
+  final double openQty;
+
+  /// SAP closed the row, or the pick list line: nothing is left to transfer.
+  final bool closed;
+}
+
 /// One pick SAP holds on a pick list line: its own bin, batch or serial.
 typedef SavedPick = ({String bin, double quantity, String? batch, String? serial});
 
@@ -152,6 +179,7 @@ class PickLine {
     this.pickedByBin = const {},
     this.batchesByBin = const {},
     this.serialsByBin = const {},
+    this.request,
   });
 
   final int lineNum;
@@ -167,7 +195,12 @@ class PickLine {
   /// bin is picked from (old app). Empty when the warehouse has none.
   final String defaultBin;
 
-  /// What is to be picked in all, by what the sales order needs now.
+  /// Set when released from a transfer request: what is picked then leaves
+  /// with a stock transfer, never with a delivery.
+  final RequestRow? request;
+
+  /// What is to be picked in all, by what the sales order or transfer request
+  /// needs now.
   final double requiredQty;
   final double pickedQty;
 
@@ -188,9 +221,16 @@ class PickLine {
 
   bool get isComplete => pickedQty >= requiredQty;
 
-  /// How much more SAP holds than the line requires: its sales order was
-  /// lowered after it was picked.
+  /// How much more SAP holds than the line requires: its sales order or
+  /// transfer request was lowered after it was picked.
   double get overPicked => pickedQty > requiredQty + 1e-9 ? pickedQty - requiredQty : 0;
+
+  /// What was picked for the line's transfer request and is not transferred
+  /// yet, as far as SAP tells: no more than the request has open.
+  double get toTransfer => switch (request) {
+        RequestRow(closed: false, :final openQty) => min(pickedQty, openQty),
+        _ => 0,
+      };
 
   /// Bins and quantities the line holds on the pick list in SAP.
   Map<String, double> get savedBins => pickedByBin.isNotEmpty ? pickedByBin : {if (pickedQty > 0) binCode: pickedQty};
@@ -235,6 +275,7 @@ class PickLine {
         pickedByBin: pickedByBin,
         batchesByBin: batchesByBin,
         serialsByBin: serialsByBin,
+        request: request,
       );
 }
 
@@ -250,13 +291,23 @@ class PickList {
     required this.lines,
     this.priority = Priority.normal,
     this.reserveInvoiceNum,
+    this.transferRequestNum,
+    this.toWarehouse = '',
     this.delivered = false,
     this.deliveryNum,
   });
 
   final int absEntry;
+
+  /// 0 when the list was released from a transfer request.
   final int salesOrderNum;
   final int? reserveInvoiceNum;
+
+  /// The transfer request the list was released from, and the warehouse its
+  /// goods go to. Null for a list that also holds lines of a sales order or
+  /// reserve invoice: that one is named instead.
+  final int? transferRequestNum;
+  final String toWarehouse;
   final BusinessPartner customer;
   final String shipTo;
   final DateTime pickDate;
@@ -265,6 +316,44 @@ class PickList {
   final Priority priority;
   final bool delivered;
   final int? deliveryNum;
+
+  /// The document the list is named after.
+  (SapObject, int) get source => switch (transferRequestNum) {
+        final n? => (SapObject.transferRequest, n),
+        null => (SapObject.salesOrder, salesOrderNum),
+      };
+
+  /// Who the goods are for: the customer, or for a transfer request the
+  /// warehouses they go from and to.
+  String get title => transferRequestNum == null ? customer.name : '$warehouseLabel → $toWarehouse';
+
+  /// Without the lines that are not delivered ([PickLine.request]).
+  PickList get forDelivery => copyWith(lines: [for (final l in lines) if (l.request == null) l]);
+
+  /// Only the lines that leave with a stock transfer, named after their
+  /// transfer request.
+  PickList get forTransfer {
+    final own = [for (final l in lines) if (l.request != null) l];
+    return PickList(
+      absEntry: absEntry,
+      salesOrderNum: 0,
+      transferRequestNum: own.firstOrNull?.request!.docNum,
+      toWarehouse: {for (final l in own) l.request!.toWarehouse}.join(', '),
+      customer: customer,
+      shipTo: '',
+      pickDate: pickDate,
+      warehouseCode: own.isEmpty ? warehouseCode : warehouseOf(own.first),
+      lines: own,
+      priority: priority,
+      delivered: delivered,
+    );
+  }
+
+  /// The transfer requests of the lines, and the warehouses they go to.
+  List<int> get requestNums => {for (final l in lines) ?l.request?.docNum}.toList();
+  List<String> get toWarehouses => {for (final l in lines) ?l.request?.toWarehouse}.toList();
+
+  double get toTransferTotal => lines.fold(0, (s, l) => s + l.toTransfer);
 
   /// Warehouse [line] is picked in.
   String warehouseOf(PickLine line) => line.warehouseCode.isEmpty ? warehouseCode : line.warehouseCode;
@@ -292,6 +381,8 @@ class PickList {
         absEntry: absEntry,
         salesOrderNum: salesOrderNum,
         reserveInvoiceNum: reserveInvoiceNum,
+        transferRequestNum: transferRequestNum,
+        toWarehouse: toWarehouse,
         customer: customer,
         shipTo: shipTo,
         pickDate: pickDate,

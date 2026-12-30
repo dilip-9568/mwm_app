@@ -63,6 +63,9 @@ final pickListRepositoryProvider = Provider<PickListRepository>((ref) => _sl(ref
 
 final deliveryRepositoryProvider = Provider<DeliveryRepository>((ref) => _sl(ref, SlDeliveryRepository.new));
 
+final pickedTransferRepositoryProvider =
+    Provider<PickedTransferRepository>((ref) => _sl(ref, SlPickedTransferRepository.new));
+
 final transferRequestRepositoryProvider =
     Provider<TransferRequestRepository>((ref) => _sl(ref, SlTransferRequestRepository.new));
 

@@ -241,7 +241,7 @@ class AppLocalizationsDe extends AppLocalizations {
   String get moduleTransferFromRequest => 'Umlagerung aus Kommissionierliste';
 
   @override
-  String get moduleTransferFromRequestSub => 'Offene Anforderungen erfüllen';
+  String get moduleTransferFromRequestSub => 'Gepickte Ware umlagern';
 
   @override
   String get moduleStockTake => 'Bestandszählung';
@@ -920,6 +920,11 @@ class AppLocalizationsDe extends AppLocalizations {
       'Nächster Scan zeigt nur Barcode-Info – zum Abbrechen tippen';
 
   @override
+  String noticeNotPicked(String item) {
+    return '$item wurde auf dieser Pickliste nicht gepickt';
+  }
+
+  @override
   String noticeItemNotOnDocument(String item) {
     return '$item gehört nicht zu diesem Beleg';
   }
@@ -1406,6 +1411,11 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
+  String transferRequestRef(int number) {
+    return 'Anforderung $number';
+  }
+
+  @override
   String get requester => 'Anforderer';
 
   @override
@@ -1475,7 +1485,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get noPickListsHint =>
-      'Alle Picklisten sind gepickt. Neue Listen erscheinen, sobald Aufträge freigegeben werden.';
+      'Alle Picklisten sind gepickt. Neue Listen erscheinen, sobald Aufträge oder Umlagerungsanforderungen freigegeben werden.';
 
   @override
   String get scannedRows => 'Gescannt';
@@ -1559,13 +1569,18 @@ class AppLocalizationsDe extends AppLocalizations {
   String get createdHere => 'Dieses Gerät';
 
   @override
-  String get transferNow => 'Jetzt umlagern';
+  String get searchPickedTransfers =>
+      'Pickliste, Anforderung oder Artikel suchen';
 
   @override
-  String get selectTransferRequest => 'Umlagerungsanforderung wählen';
+  String get noPickedTransfers => 'Nichts zum Umlagern gepickt';
 
   @override
-  String get requestLines => 'Anforderungszeilen';
+  String get noPickedTransfersHint =>
+      'Eine Pickliste zu einer Umlagerungsanforderung erscheint hier, sobald sie gepickt und gespeichert wurde.';
+
+  @override
+  String get pickedItems => 'Gepickte Artikel';
 
   @override
   String get fillAvailable => 'Verfügbare übernehmen';
@@ -2300,6 +2315,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String get pickNotInBin => 'Nicht auf dem Platz';
 
   @override
+  String get scanNotPicked => 'Mehr als gepickt';
+
+  @override
   String get scansGoneTitle => 'Zeilen nicht mehr auf der Pickliste';
 
   @override
@@ -2326,7 +2344,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get pausedClosedMessage =>
-      'Auf dieser Pickliste ist in SAP nichts mehr zu picken: Sie wurde abgeschlossen, geschlossen oder entfernt, oder ihr Kundenauftrag wurde geändert. Diese Scans sind nur auf diesem Gerät.';
+      'Auf dieser Pickliste ist in SAP nichts mehr zu picken: Sie wurde abgeschlossen, geschlossen oder entfernt, oder ihr Kundenauftrag oder ihre Umlagerungsanforderung wurde geändert. Diese Scans sind nur auf diesem Gerät.';
 
   @override
   String get openPickList => 'Pickliste öffnen';
@@ -2346,7 +2364,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get overPickedMessage =>
-      'Der Kundenauftrag wurde verringert, nachdem diese Artikel gepickt wurden. Der Pick muss in SAP Business One korrigiert werden.';
+      'Der Kundenauftrag oder die Umlagerungsanforderung wurde verringert, nachdem diese Artikel gepickt wurden. Der Pick muss in SAP Business One korrigiert werden.';
 
   @override
   String overPickedLine(String item, String picked, String required) {
@@ -2355,7 +2373,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String issueOverPicked(String item, String picked, String required) {
-    return '$item: In SAP sind $picked gepickt, der Kundenauftrag benötigt aber nur noch $required. Bitte den Pick in SAP Business One korrigieren.';
+    return '$item: In SAP sind $picked gepickt, benötigt werden aber nur noch $required. Bitte den Pick in SAP Business One korrigieren.';
   }
 
   @override
@@ -2382,11 +2400,8 @@ class AppLocalizationsDe extends AppLocalizations {
   String get openOrder => 'Bestellung öffnen';
 
   @override
-  String get pausedRequestClosedMessage =>
-      'Diese Umlagerungsanforderung ist in SAP nicht mehr offen: Sie wurde vollständig umgelagert, geschlossen oder storniert. Diese Scans sind nur auf diesem Gerät.';
-
-  @override
-  String get openRequest => 'Anforderung öffnen';
+  String get pausedTransferClosedMessage =>
+      'Auf dieser Pickliste ist in SAP nichts mehr umzulagern: Die Ware wurde umgelagert, oder die Pickliste oder ihre Umlagerungsanforderung wurde geschlossen oder geändert. Diese Scans sind nur auf diesem Gerät.';
 
   @override
   String get noPausedDocs => 'Nichts pausiert';

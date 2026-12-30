@@ -218,7 +218,6 @@ class _ModuleGrid extends StatelessWidget {
       AppModule.goodsReceiptPo => (s.openOrders, Tone.accent),
       AppModule.picking => (s.openPickLists, Tone.accent),
       AppModule.delivery => (s.deliverable, Tone.warning),
-      AppModule.transferFromRequest => (s.openRequests, Tone.info),
       AppModule.stockTake => (s.openCounts, Tone.accent),
       AppModule.stockInfo => (s.lowStockCount, Tone.danger),
       _ => null,

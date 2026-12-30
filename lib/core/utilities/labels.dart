@@ -37,6 +37,17 @@ extension SapObjectLabel on SapObject {
       };
 }
 
+extension PickListSourceLabel on PickList {
+  /// The document the list was released from, e.g. "SO 123".
+  String sourceRef(AppLocalizations l) => switch (source) {
+        (SapObject.transferRequest, final n) => l.transferRequestRef(n),
+        (_, final n) => l.salesOrderRef(n),
+      };
+
+  /// Every transfer request on it, e.g. "Request 12, Request 14".
+  String requestsRef(AppLocalizations l) => requestNums.map(l.transferRequestRef).join(', ');
+}
+
 extension PoStatusLabel on PoStatus {
   String label(AppLocalizations l) => switch (this) {
         PoStatus.open => l.statusOpen,

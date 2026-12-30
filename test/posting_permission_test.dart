@@ -1,51 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:go_router/go_router.dart';
 import 'package:mwm_app/app/modules.dart';
 import 'package:mwm_app/app/theme/app_theme.dart';
 import 'package:mwm_app/core/scanner/scan_feedback.dart';
 import 'package:mwm_app/core/widgets/posting.dart';
-import 'package:mwm_app/features/transfer_request/presentation/transfer_request_list_page.dart';
 import 'package:mwm_app/l10n/app_localizations.dart';
 import 'package:mwm_app/shared/models/documents.dart';
-import 'package:mwm_app/shared/models/item.dart';
-import 'package:mwm_app/shared/models/location.dart';
 import 'package:mwm_app/shared/models/transaction.dart';
-import 'package:mwm_app/shared/repositories/document_repositories.dart';
-import 'package:mwm_app/shared/repositories/inventory_repository.dart';
-import 'package:mwm_app/shared/repositories/providers.dart';
 import 'package:mwm_app/shared/repositories/service_layer/sl_auth_repository.dart';
 import 'package:mwm_app/shared/state/session_controller.dart';
 
 import 'support/signed_in.dart';
-
-class _Requests implements TransferRequestRepository {
-  @override
-  Future<List<TransferRequest>> requests() async => [
-        TransferRequest(
-          docEntry: 3,
-          docNum: 33,
-          fromWarehouse: 'MGS',
-          toWarehouse: 'FGS',
-          docDate: DateTime(2026),
-          dueDate: DateTime(2026),
-          requester: 'whs1',
-          lines: const [TransferRequestLine(lineNum: 0, itemCode: 'A', quantity: 5)],
-        ),
-      ];
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-class _Inventory implements InventoryRepository {
-  @override
-  Future<Map<String, Item>> items(Iterable<String> codes) async => const {};
-  @override
-  Future<List<Warehouse>> warehouses() async => const [];
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
 
 /// What a user may not post is stopped in every module, not only in the
 /// one it was reported for.
@@ -113,33 +79,5 @@ void main() {
         await tester.pumpAndSettle();
       });
     }
-  }
-
-  for (final denied in [true, false]) {
-    testWidgets('a transfer request ${denied ? 'does not lead' : 'leads'} to a Stock Transfer '
-        '${denied ? 'without' : 'with'} the right to post one', (tester) async {
-      final router = GoRouter(routes: [GoRoute(path: '/', builder: (_, _) => const TransferRequestListPage())]);
-      addTearDown(router.dispose);
-      await tester.pumpWidget(ProviderScope(
-        overrides: [
-          transferRequestRepositoryProvider.overrideWithValue(_Requests()),
-          inventoryRepositoryProvider.overrideWithValue(_Inventory()),
-          sessionProvider.overrideWith(() => SignedIn(denied ? {SapObject.stockTransfer} : const {})),
-        ],
-        child: MaterialApp.router(
-          theme: AppTheme.light(),
-          locale: const Locale('en'),
-          supportedLocales: AppLocalizations.supportedLocales,
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          routerConfig: router,
-        ),
-      ));
-      await tester.pumpAndSettle();
-      await tester.tap(find.textContaining('33').first);
-      await tester.pumpAndSettle();
-
-      expect(find.text('Requester'), findsWidgets);
-      expect(find.text('Transfer now'), denied ? findsNothing : findsOneWidget);
-    });
   }
 }

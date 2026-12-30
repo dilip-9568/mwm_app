@@ -23,14 +23,14 @@ import '../../../shared/transaction/doc_draft.dart';
 import '../../../shared/transaction/pallet_scan.dart';
 import '../../../shared/validation/validators.dart';
 
-final openTransferRequestsProvider = FutureProvider.autoDispose<List<TransferRequest>>((ref) async {
+/// Pick lists with goods picked for a transfer request and not transferred yet.
+final pickedTransfersProvider = FutureProvider.autoDispose<List<PickList>>((ref) {
   ref.watch(dataRevisionProvider);
-  final all = await ref.watch(transferRequestRepositoryProvider).requests();
-  return all.where((r) => r.status != RequestStatus.closed).toList()..sort((a, b) => a.dueDate.compareTo(b.dueDate));
+  return ref.watch(pickedTransferRepositoryProvider).transferable();
 });
 
-/// One scan (or one typed or filled quantity) of a request line, its own row
-/// as in the old app: its batch or serial, the bin it is taken from and the
+/// One scan (or one typed or filled quantity) of a pick list line, its own row
+/// as in the old app: its batch or serial, the bin it was picked from and the
 /// bin it goes to. Changing or removing it never touches another row.
 @immutable
 class TransferRow implements DocRow<TransferRow> {
@@ -43,7 +43,6 @@ class TransferRow implements DocRow<TransferRow> {
     this.batch,
     this.serial,
     this.step = 1,
-    this.assumedBin = false,
   });
 
   /// A row kept on the device ([toJson]).
@@ -55,8 +54,7 @@ class TransferRow implements DocRow<TransferRow> {
         to = locationFromJson(j['to']),
         batch = j['batch'] as String?,
         serial = j['serial'] as String?,
-        step = (j['step'] as num).toDouble(),
-        assumedBin = j['assumed'] as bool;
+        step = (j['step'] as num).toDouble();
 
   @override
   Map<String, Object?> toJson() => {
@@ -68,7 +66,6 @@ class TransferRow implements DocRow<TransferRow> {
         'batch': batch,
         'serial': serial,
         'step': step,
-        'assumed': assumedBin,
       };
 
   @override
@@ -90,20 +87,18 @@ class TransferRow implements DocRow<TransferRow> {
   /// What +/− steps by: the scanned label's quantity, else 1.
   final double step;
 
-  /// [fromBin] was taken from SAP's stock, not scanned or chosen: a source
-  /// bin scanned right after this row is where it really came from.
-  final bool assumedBin;
+  /// Whether it was scanned off [pick] of its line.
+  bool isOf(SavedPick pick) => pick.bin == fromBin && pick.batch == batch && pick.serial == serial;
 
-  TransferRow copyWith({double? quantity, String? fromBin, LocationRef? to, bool? assumedBin}) => TransferRow(
+  TransferRow copyWith({double? quantity, LocationRef? to}) => TransferRow(
         id: id,
         lineNum: lineNum,
         quantity: quantity ?? this.quantity,
-        fromBin: fromBin ?? this.fromBin,
+        fromBin: fromBin,
         to: to ?? this.to,
         batch: batch,
         serial: serial,
         step: step,
-        assumedBin: assumedBin ?? this.assumedBin,
       );
 
   @override
@@ -113,58 +108,48 @@ class TransferRow implements DocRow<TransferRow> {
   }
 }
 
-/// The signed-in user's transfer requests with scans not posted yet.
+/// The signed-in user's pick lists with scans not transferred yet. The drafts
+/// of v1 were kept by transfer request, and are not read any more.
 final transferDraftsProvider = NotifierProvider<DocDrafts<TransferRow>, Map<int, DocDraft<TransferRow>>>(
-    () => DocDrafts('transfer_draft.v1', TransferRow.fromJson));
+    () => DocDrafts('transfer_draft.v2', TransferRow.fromJson));
+
+/// A pick of a pick list line.
+typedef LinePick = ({PickLine line, SavedPick pick});
 
 @immutable
 class TfrState {
   const TfrState({
-    required this.request,
+    required this.pickList,
     required this.items,
     this.rows = const [],
     required this.stock,
-    required this.sourceBins,
-    this.chosenBins = const {},
     required this.destination,
     this.destinationLocked = false,
-    this.selected,
     this.selectedRow,
     this.notice,
     this.gone = const [],
     this.unsure = const {},
   });
 
-  final TransferRequest request;
+  /// With its lines of transfer requests only ([PickList.forTransfer]).
+  final PickList pickList;
   final Map<String, Item> items;
 
   /// What is being transferred now, oldest scan first.
   final List<TransferRow> rows;
 
-  /// Stock per item in the request's source warehouse.
+  /// Stock per item.
   final Map<String, List<StockRecord>> stock;
-
-  /// Bin the next scans of each line are taken from; [chosenBin] when shown.
-  final Map<int, String> sourceBins;
-
-  /// Lines whose source bin was scanned or chosen: their items come from it
-  /// only. Otherwise a batch is looked for in every bin.
-  final Set<int> chosenBins;
-
-  /// The source bin scanned or chosen for [lineNum]; null while the app
-  /// still finds one itself, so only the warehouse is shown.
-  String? chosenBin(int? lineNum) => chosenBins.contains(lineNum) ? sourceBins[lineNum] : null;
 
   /// Target bin of the next scans, shown in the header.
   final LocationRef destination;
   final bool destinationLocked;
-  final int? selected;
 
   /// Row last scanned or tapped; target of "Remove selected row".
   final int? selectedRow;
   final ScanNotice? notice;
 
-  /// Scans of a paused transfer whose line is not on the request any more,
+  /// Scans of a paused transfer whose line is not on the pick list any more,
   /// with their item: they can't be posted, and are dropped once the user has
   /// seen them.
   final List<({String itemCode, TransferRow row})> gone;
@@ -173,69 +158,89 @@ class TfrState {
   /// ([UnansweredPost.isIn]).
   final Set<int> unsure;
 
-  List<TransferRequestLine> get openLines => request.lines.where((l) => l.openQty > 0).toList();
+  /// What was picked and is not scanned yet, as the old app lists it: one per
+  /// bin and batch or serial, gone once it is scanned in full.
+  List<LinePick> get toScan => [
+        for (final line in pickList.lines)
+          for (final pick in line.savedPicks)
+            if (leftOf((line: line, pick: pick)) > 0) (line: line, pick: pick),
+      ];
 
-  /// Lines listed on the scan screen: open, and not yet scanned in full.
-  List<TransferRequestLine> get toScanLines => [for (final l in request.lines) if (openOf(l) > 0) l];
-
-  TransferRequestLine line(int lineNum) => request.lines.firstWhere((l) => l.lineNum == lineNum);
-  Iterable<TransferRow> rowsOf(int lineNum) => rows.where((r) => r.lineNum == lineNum);
+  PickLine line(int lineNum) => pickList.lines.firstWhere((l) => l.lineNum == lineNum);
   TransferRow? row(int? id) => rows.where((r) => r.id == id).firstOrNull;
 
-  double qtyOf(int lineNum) => rowsOf(lineNum).fold(0, (s, r) => s + r.quantity);
+  /// Warehouse the rows of [lineNum] go to.
+  String targetWarehouse(int lineNum) => line(lineNum).request!.toWarehouse;
+
+  double qtyOf(int lineNum) => rows.where((r) => r.lineNum == lineNum).fold(0, (s, r) => s + r.quantity);
 
   /// What [line] can still take.
-  double openOf(TransferRequestLine line) {
-    final open = line.openQty - qtyOf(line.lineNum);
-    return open > 1e-9 ? open : 0;
+  double openOf(PickLine line) => _positive(line.toTransfer - qtyOf(line.lineNum));
+
+  /// How much too much is on [line], when SAP has less to transfer than was
+  /// scanned.
+  double overOf(PickLine line) => _positive(qtyOf(line.lineNum) - line.toTransfer);
+
+  double _scannedOf(LinePick p) =>
+      rows.where((r) => r.lineNum == p.line.lineNum && r.isOf(p.pick)).fold(0, (s, r) => s + r.quantity);
+
+  /// What of [p] is not scanned yet, no more than its line can still take.
+  double leftOf(LinePick p) => _positive(min(p.pick.quantity - _scannedOf(p), openOf(p.line)));
+
+  /// [leftOf] as far as its bin still holds it: somebody may have taken the
+  /// goods from there since they were picked.
+  double freeOf(LinePick p) {
+    final (:line, :pick) = p;
+    return _positive(min(
+        leftOf(p),
+        stockIn(line, pick.bin, batch: pick.batch, serial: pick.serial) -
+            takenFrom(line, pick.bin, batch: pick.batch, serial: pick.serial)));
   }
 
-  /// How much too much is on [line], when SAP has less open than was scanned.
-  double overOf(TransferRequestLine line) {
-    final over = qtyOf(line.lineNum) - line.openQty;
-    return over > 1e-9 ? over : 0;
-  }
-
-  /// Why [row] can't be posted as it is, by the stock last looked up here;
-  /// empty when nothing is known.
+  /// Why [row] can't be posted as it is, by what SAP held when the pick list
+  /// was read; empty when nothing is known.
   List<ScanProblem> problemsOf(TransferRow row) {
     final line = this.line(row.lineNum);
-    final held = row.serial == null
-        ? stockIn(line.itemCode, row.fromBin, batch: row.batch)
-        : (stock[line.itemCode] ?? const <StockRecord>[])
-            .where((r) => r.serial == row.serial && r.binCode == row.fromBin)
-            .fold(0.0, (s, r) => s + r.quantity);
+    final held = stockIn(line, row.fromBin, batch: row.batch, serial: row.serial);
     return [
+      if (_scannedOf((line: line, pick: _pickOf(row))) > pickedOf(row) + 1e-6) ScanProblem.notPicked,
       if (held <= 1e-9)
         ScanProblem.notInBin
-      else if (row.serial == null && takenFrom(line.itemCode, row.fromBin, batch: row.batch) > held + 1e-9)
+      else if (takenFrom(line, row.fromBin, batch: row.batch, serial: row.serial) > held + 1e-9)
         ScanProblem.binShort,
       if (overOf(line) > 0) ScanProblem.overLine,
     ];
   }
 
+  SavedPick _pickOf(TransferRow row) =>
+      (bin: row.fromBin, quantity: row.quantity, batch: row.batch, serial: row.serial);
+
+  /// How much SAP holds as picked of what [row] was scanned off.
+  double pickedOf(TransferRow row) =>
+      line(row.lineNum).savedPicks.where(row.isOf).fold(0, (s, p) => s + p.quantity);
+
   double get totalNow => rows.fold(0, (s, r) => s + r.quantity);
   int get activeLines => {for (final r in rows) r.lineNum}.length;
 
-  /// Stock of [itemCode] in [bin] (of [batch] only, when given).
-  double stockIn(String itemCode, String bin, {String? batch}) => (stock[itemCode] ?? const <StockRecord>[])
-      .where((r) => r.binCode == bin && (batch == null || r.batch == batch))
+  /// Stock of the item of [line] in [bin] of its warehouse, of [batch] or
+  /// [serial] only, when given.
+  double stockIn(PickLine line, String bin, {String? batch, String? serial}) =>
+      (stock[line.itemCode] ?? const <StockRecord>[])
+          .where((r) =>
+              r.binCode == bin &&
+              r.warehouseCode == pickList.warehouseOf(line) &&
+              (batch == null || r.batch == batch) &&
+              (serial == null || r.serial == serial))
+          .fold(0, (s, r) => s + r.quantity);
+
+  /// What the rows here take of that, for whichever line.
+  double takenFrom(PickLine line, String bin, {String? batch, String? serial}) => rows
+      .where((r) =>
+          r.fromBin == bin &&
+          (batch == null || r.batch == batch) &&
+          (serial == null || r.serial == serial) &&
+          this.line(r.lineNum).itemCode == line.itemCode)
       .fold(0, (s, r) => s + r.quantity);
-
-  /// Stock of [itemCode] in the whole source warehouse.
-  double stockOf(String itemCode) =>
-      (stock[itemCode] ?? const <StockRecord>[]).fold(0, (s, r) => s + r.quantity);
-
-  /// What the rows here take of [itemCode] (of [batch], when given) in [bin].
-  double takenFrom(String itemCode, String bin, {String? batch}) => rows
-      .where((r) => r.fromBin == bin && (batch == null || r.batch == batch) && line(r.lineNum).itemCode == itemCode)
-      .fold(0, (s, r) => s + r.quantity);
-
-  /// [stockIn] less what the rows here already take.
-  double freeIn(String itemCode, String bin, {String? batch}) {
-    final free = stockIn(itemCode, bin, batch: batch) - takenFrom(itemCode, bin, batch: batch);
-    return free > 1e-9 ? free : 0;
-  }
 
   /// Every row knows its target bin.
   bool get allHaveTargets => rows.every((r) => r.to != null);
@@ -246,14 +251,17 @@ class TfrState {
     return used.isEmpty ? destination.label : used.join(', ');
   }
 
+  /// The target the header gives to the next scan of [lineNum]; null while
+  /// none was scanned in its warehouse.
+  LocationRef? targetFor(int lineNum) =>
+      (destination.hasBin || destinationLocked) && destination.warehouseCode == targetWarehouse(lineNum)
+          ? destination
+          : null;
+
   TfrState copyWith({
     List<TransferRow>? rows,
-    Map<String, List<StockRecord>>? stock,
-    Map<int, String>? sourceBins,
-    Set<int>? chosenBins,
     LocationRef? destination,
     bool? destinationLocked,
-    int? selected,
     int? selectedRow,
     bool clearSelectedRow = false,
     ScanNotice? notice,
@@ -261,15 +269,12 @@ class TfrState {
     Set<int>? unsure,
   }) =>
       TfrState(
-        request: request,
+        pickList: pickList,
         items: items,
         rows: rows ?? this.rows,
-        stock: stock ?? this.stock,
-        sourceBins: sourceBins ?? this.sourceBins,
-        chosenBins: chosenBins ?? this.chosenBins,
+        stock: stock,
         destination: destination ?? this.destination,
         destinationLocked: destinationLocked ?? this.destinationLocked,
-        selected: selected ?? this.selected,
         selectedRow: clearSelectedRow ? null : (selectedRow ?? this.selectedRow),
         notice: notice ?? this.notice,
         gone: gone ?? this.gone,
@@ -277,12 +282,19 @@ class TfrState {
       );
 
   /// What a [DocDraft] keeps of this.
-  Object get _kept => (rows, sourceBins, chosenBins, destination, destinationLocked, selected, selectedRow);
+  Object get _kept => (rows, destination, destinationLocked, selectedRow);
 }
 
+double _positive(double v) => v > 1e-9 ? v : 0;
+
+/// Stock transfer of what was picked for a transfer request, as in the old
+/// app: the items are scanned again and need a target bin, the bin they come
+/// from is the one they were picked from.
 class TransferFromRequestController extends AsyncNotifier<TfrState> {
-  TransferFromRequestController(this.docEntry);
-  final int docEntry;
+  TransferFromRequestController(this.absEntry);
+
+  /// The pick list.
+  final int absEntry;
   int _seq = 0;
 
   /// The last posting, when SAP never answered it.
@@ -299,32 +311,22 @@ class TransferFromRequestController extends AsyncNotifier<TfrState> {
     return _load();
   }
 
-  /// The request as SAP holds it now, with the scans kept of it.
+  /// The pick list as SAP holds it now, with the scans kept of it.
   Future<TfrState> _load() async {
-    final draft = ref.read(transferDraftsProvider)[docEntry];
+    final draft = ref.read(transferDraftsProvider)[absEntry];
     final scanned = {for (final r in draft?.rows ?? const <TransferRow>[]) r.lineNum};
     final repo = ref.read(inventoryRepositoryProvider);
-    final req = await ref.read(transferRequestRepositoryProvider).request(docEntry);
-    final items = await repo.items(req.lines.map((l) => l.itemCode));
+    final pl = (await ref.read(pickListRepositoryProvider).pickList(absEntry)).forTransfer;
+    final items = await repo.items(pl.lines.map((l) => l.itemCode));
     final stock = <String, List<StockRecord>>{};
-    final bins = <int, String>{};
-    for (final line in req.lines.where((l) => l.openQty > 0 || scanned.contains(l.lineNum))) {
-      final rows = stock[line.itemCode] ??= await _stockOf(line.itemCode, req.fromWarehouse);
-      final byBin = <String, double>{};
-      for (final r in rows) {
-        byBin[r.binCode] = (byBin[r.binCode] ?? 0) + r.quantity;
-      }
-      if (byBin.isEmpty) continue;
-      bins[line.lineNum] = byBin.entries.reduce((a, b) => a.value >= b.value ? a : b).key;
+    for (final line in pl.lines.where((l) => l.toTransfer > 0 || scanned.contains(l.lineNum))) {
+      stock[line.itemCode] ??= await repo.stockForItem(line.itemCode);
     }
     final s = TfrState(
-      request: req,
+      pickList: pl,
       items: items,
       stock: stock,
-      sourceBins: bins,
-      destination: LocationRef(req.toWarehouse),
-      // No line is selected until the user taps one or scans an item.
-      selected: null,
+      destination: LocationRef(pl.toWarehouses.firstOrNull ?? ''),
       notice: ScanNotice(ScanTone.info, NoticeCode.ready),
     );
     if (draft != null) return _resume(draft, s);
@@ -335,31 +337,25 @@ class TransferFromRequestController extends AsyncNotifier<TfrState> {
 
   /// Goes on with a paused transfer, checked against what SAP holds now.
   Future<TfrState> _resume(DocDraft<TransferRow> draft, TfrState s) async {
-    final req = s.request;
+    final lines = {for (final l in s.pickList.lines) l.lineNum: l};
     final r = draft.resume(
-      open: {for (final l in req.lines) l.lineNum: l.openQty},
+      // By the request, not by the picks: only there is it sure that a
+      // transfer shows (see [RequestRow.openQty]).
+      open: {for (final l in lines.values) l.lineNum: l.request!.openQty},
       still: (row, item) =>
-          req.lines.any((l) => l.lineNum == row.lineNum && l.itemCode == item) &&
-          (row.to == null || row.to!.warehouseCode == req.toWarehouse),
+          lines[row.lineNum]?.itemCode == item &&
+          (row.to == null || row.to!.warehouseCode == lines[row.lineNum]!.request!.toWarehouse),
     );
     _unanswered = r.unanswered;
     _seq = draft.rows.fold(_seq, (m, row) => max(m, row.id));
     _pallets.clear();
     var next = s.copyWith(gone: r.gone, unsure: r.unsure);
     if (r.rows.isNotEmpty) {
-      final lines = {for (final l in req.lines) l.lineNum};
-      final chosen = {
-        for (final MapEntry(:key, value: bin) in draft.bins.entries)
-          if (lines.contains(int.parse(key))) int.parse(key): bin,
-      };
-      final sameTarget = draft.destination.warehouseCode == req.toWarehouse;
+      final sameTarget = s.pickList.toWarehouses.contains(draft.destination.warehouseCode);
       next = next.copyWith(
         rows: r.rows,
-        sourceBins: {...s.sourceBins, ...chosen},
-        chosenBins: {...chosen.keys},
         destination: sameTarget ? draft.destination : null,
         destinationLocked: sameTarget && draft.destinationLocked,
-        selected: lines.contains(draft.selected) ? draft.selected : null,
         selectedRow: r.rows.any((row) => row.id == draft.selectedRow) ? draft.selectedRow : null,
       );
       _pallets.addAll(draft.pallets);
@@ -396,31 +392,24 @@ class TransferFromRequestController extends AsyncNotifier<TfrState> {
   Future<void> _keep() => _inPallet ? Future.value() : _store(_s, DateTime.now());
 
   Future<void> _store(TfrState s, DateTime changedAt) {
-    if (s.rows.isEmpty) return _drafts.remove(_owner, docEntry);
+    if (s.rows.isEmpty) return _drafts.remove(_owner, absEntry);
     return _drafts.put(
       _owner,
       DocDraft(
-        docEntry: docEntry,
-        docNum: s.request.docNum,
-        title: '${s.request.fromWarehouse} → ${s.request.toWarehouse}',
+        docEntry: absEntry,
+        docNum: absEntry,
+        title: s.pickList.title,
         changedAt: changedAt,
         rows: s.rows,
         items: {for (final r in s.rows) r.lineNum: s.line(r.lineNum).itemCode},
         destination: s.destination,
         destinationLocked: s.destinationLocked,
-        bins: {for (final n in s.chosenBins) '$n': ?s.sourceBins[n]},
-        selected: s.selected,
         selectedRow: s.selectedRow,
         pallets: {..._pallets},
         unanswered: _unanswered,
       ),
     );
   }
-
-  Future<List<StockRecord>> _stockOf(String itemCode, String whs) async => [
-        for (final r in await ref.read(inventoryRepositoryProvider).stockForItem(itemCode))
-          if (r.warehouseCode == whs && r.quantity > 0) r,
-      ];
 
   TfrState get _s => state.requireValue;
   void _emit(TfrState s) {
@@ -442,43 +431,45 @@ class TransferFromRequestController extends AsyncNotifier<TfrState> {
       return _say(ScanTone.error, NoticeCode.noDefaultBin, {'warehouse': scanned.warehouse!.code});
     }
     final res = scanned.asLocationScan;
-    final req = _s.request;
     switch (res.target) {
       case ScanTarget.bin:
-        final bin = res.bin!;
-        if (bin.warehouseCode == req.toWarehouse) {
-          final loc = LocationRef(bin.warehouseCode, bin.code);
-          if (_s.destinationLocked && _s.destination == loc) {
-            // Scanning the locked bin again releases it, as on the legacy terminal.
-            _emit(_s.copyWith(destinationLocked: false, clearSelectedRow: true));
-            return _say(ScanTone.info, NoticeCode.locationUnlocked, {'location': loc.label});
-          }
-          // Legacy rule: with no bin locked, a bin is for the selected row
-          // (which is then released), unless rows still wait for theirs.
-          final row = _s.destinationLocked || !_s.allHaveTargets ? null : _s.row(_s.selectedRow);
-          if (row != null) {
-            _emit(_s.copyWith(rows: _replaced(row.copyWith(to: loc)), clearSelectedRow: true));
-            return _say(ScanTone.success, NoticeCode.rowLocationSet,
-                {'item': _s.line(row.lineNum).itemCode, 'location': loc.label});
-          }
-          // Any other bin replaces the locked one and is locked in its place.
-          setDestination(loc);
-          return ScanTone.success;
-        }
-        if (bin.warehouseCode == req.fromWarehouse && _s.selected != null) {
-          return setSourceBin(_s.selected!, bin.code);
-        }
-        return _say(ScanTone.error, NoticeCode.wrongWarehouse, {'warehouse': req.toWarehouse});
+        return _scanTarget(LocationRef(res.bin!.warehouseCode, res.bin!.code));
+      case ScanTarget.warehouse:
+        return _scanTarget(LocationRef(res.warehouse!.code));
       case ScanTarget.item:
       case ScanTarget.serial:
         return _scanItem(res);
       case ScanTarget.pallet:
         return _scanPallet(res);
-      case ScanTarget.warehouse:
-        return _say(ScanTone.error, NoticeCode.itemNotOnDocument, {'item': res.code});
       case ScanTarget.unknown:
         return _say(ScanTone.error, res.unknownNotice, res.unknownArgs);
     }
+  }
+
+  /// Only where the goods go is scanned: they come from where they were picked.
+  ScanTone _scanTarget(LocationRef loc) {
+    final targets = _s.pickList.toWarehouses;
+    if (!targets.contains(loc.warehouseCode)) {
+      return _say(ScanTone.error, NoticeCode.wrongWarehouse, {'warehouse': targets.join(', ')});
+    }
+    if (_s.destinationLocked && _s.destination == loc) {
+      // Scanning the locked bin again releases it, as on the legacy terminal.
+      _emit(_s.copyWith(destinationLocked: false, clearSelectedRow: true));
+      return _say(ScanTone.info, NoticeCode.locationUnlocked, {'location': loc.label});
+    }
+    // Legacy rule: with no bin locked, a bin is for the selected row (which is
+    // then released), unless rows still wait for theirs.
+    final row = _s.destinationLocked || !_s.allHaveTargets ? null : _s.row(_s.selectedRow);
+    if (row != null) {
+      final own = _s.targetWarehouse(row.lineNum);
+      if (loc.warehouseCode != own) return _say(ScanTone.error, NoticeCode.wrongWarehouse, {'warehouse': own});
+      _emit(_s.copyWith(rows: _replaced(row.copyWith(to: loc)), clearSelectedRow: true));
+      return _say(ScanTone.success, NoticeCode.rowLocationSet,
+          {'item': _s.line(row.lineNum).itemCode, 'location': loc.label});
+    }
+    // Any other bin replaces the locked one and is locked in its place.
+    setDestination(loc);
+    return ScanTone.success;
   }
 
   /// NVEs taken in on this screen (legacy `_allreadyScannedNves`).
@@ -513,9 +504,8 @@ class TransferFromRequestController extends AsyncNotifier<TfrState> {
 
   ScanTone _scanItem(ScanResolution res) {
     final item = res.item!;
-    final lines = _s.openLines.where((l) => l.itemCode == item.code).toList();
+    final lines = [for (final l in _s.pickList.lines) if (l.itemCode == item.code && l.toTransfer > 0) l];
     if (lines.isEmpty) return _say(ScanTone.error, NoticeCode.itemNotOnDocument, {'item': item.code});
-    final line = lines.firstWhere((l) => _s.openOf(l) > 0, orElse: () => lines.first);
     // As in the old app, each scan names its own batch or serial.
     final batch = item.isBatch ? res.batch : null;
     final serial = item.isSerial ? res.serial : null;
@@ -526,82 +516,71 @@ class TransferFromRequestController extends AsyncNotifier<TfrState> {
         return _say(ScanTone.error, NoticeCode.duplicateSerial, {'serial': serial});
       }
     }
+    final name = [item.code, ?batch, ?serial].join(' · ');
+    final picks = [
+      for (final line in lines)
+        for (final pick in line.savedPicks)
+          if (pick.batch == batch && pick.serial == serial) (line: line, pick: pick),
+    ];
+    if (picks.isEmpty) return _say(ScanTone.error, NoticeCode.notPicked, {'item': name});
     final qty = item.isSerial ? 1.0 : (res.quantity ?? 1);
-    if (qty > _s.openOf(line) + 1e-9) {
-      return _say(ScanTone.error, NoticeCode.exceedsOpen, {'item': item.code, 'open': Fmt.qty(line.openQty)});
+    final left = _sum(picks, _s.leftOf);
+    if (qty > left + 1e-9) return _say(ScanTone.error, NoticeCode.exceedsOpen, {'item': name, 'open': Fmt.qty(left)});
+    final (:next, :rest) = _taking(picks, qty, step: res.packQuantity);
+    if (rest > 1e-9) {
+      final free = _sum(picks, _s.freeOf);
+      return free <= 0
+          ? _say(ScanTone.error, NoticeCode.notInStock,
+              {'item': name, 'location': {for (final p in picks) p.pick.bin}.join(', ')})
+          : _say(ScanTone.error, NoticeCode.insufficientStock, {'item': name, 'available': Fmt.qty(free)});
     }
-    final String bin;
-    if (serial != null) {
-      final at = _s.stock[item.code]?.where((r) => r.serial == serial).firstOrNull?.binCode;
-      final chosen = _s.chosenBins.contains(line.lineNum) ? _s.sourceBins[line.lineNum] : null;
-      if (at == null || (chosen != null && at != chosen)) {
-        return _say(ScanTone.error, NoticeCode.serialNotInSource,
-            {'serial': serial, 'location': chosen ?? _s.request.fromWarehouse});
-      }
-      bin = at;
-    } else {
-      final found = _binHolding(line, qty, batch);
-      if (found == null) return ScanTone.error;
-      bin = found;
-    }
-    _addRow(line, qty, bin,
-        batch: batch,
-        serial: serial,
-        step: res.packQuantity,
-        assumedBin: serial == null && !_s.chosenBins.contains(line.lineNum));
+    _emit(next);
+    final line = _s.line(_s.rows.last.lineNum);
     if (_s.openOf(line) <= 0) return _say(ScanTone.success, NoticeCode.lineComplete, {'item': item.code});
     return _say(
         ScanTone.success, NoticeCode.qtyIncreased, {'item': item.code, 'qty': Fmt.qty(_s.qtyOf(line.lineNum))});
   }
 
-  /// The bin [qty] of [line]'s item (in [batch]) is taken from: the line's
-  /// source bin, or, when that one was not scanned or chosen and holds too
-  /// little, the bin holding most. Says why and returns null when there is
-  /// not enough.
-  String? _binHolding(TransferRequestLine line, double qty, String? batch) {
-    final code = line.itemCode;
-    double free(String bin) => _s.freeIn(code, bin, batch: batch);
-    final current = _s.sourceBins[line.lineNum];
-    if (current != null && free(current) + 1e-9 >= qty) return current;
-    final chosen = current != null && _s.chosenBins.contains(line.lineNum);
-    final bins = chosen ? {current} : {for (final r in _s.stock[code] ?? const <StockRecord>[]) r.binCode};
-    final best = bins.isEmpty ? null : bins.reduce((a, b) => free(a) >= free(b) ? a : b);
-    final most = best == null ? 0.0 : free(best);
-    if (most > 0 && most + 1e-9 >= qty) return best;
-    if (most <= 0) {
-      _say(ScanTone.error, NoticeCode.notInStock, {
-        'item': batch == null ? code : '$code · $batch',
-        'location': chosen ? current : _s.request.fromWarehouse,
-      });
-    } else {
-      _say(ScanTone.error, NoticeCode.insufficientStock, {'item': code, 'available': Fmt.qty(most)});
+  /// [of] each of [picks] in all, no more than their lines can still take.
+  double _sum(List<LinePick> picks, double Function(LinePick) of) {
+    final byLine = <int, double>{};
+    for (final p in picks) {
+      byLine[p.line.lineNum] = (byLine[p.line.lineNum] ?? 0) + of(p);
     }
-    return null;
+    return byLine.entries.fold(0, (s, e) => s + min(e.value, _s.openOf(_s.line(e.key))));
   }
 
-  void _addRow(TransferRequestLine line, double qty, String bin,
-      {String? batch, String? serial, double? step, bool assumedBin = false}) {
-    final row = TransferRow(
-      id: ++_seq,
-      lineNum: line.lineNum,
-      quantity: qty,
-      fromBin: bin,
-      to: _s.destination.hasBin ? _s.destination : null,
-      batch: batch,
-      serial: serial,
-      step: step ?? 1,
-      assumedBin: assumedBin,
-    );
-    _emit(_s.copyWith(rows: [..._s.rows, row], selected: line.lineNum, selectedRow: row.id));
+  /// The scans with [qty] of [picks] added: one row when one of them has it
+  /// all, else as far as each has it, a row each like the old app. [rest] is
+  /// what none of them has.
+  ({TfrState next, double rest}) _taking(List<LinePick> picks, double qty, {double? step}) {
+    final whole = picks.where((p) => _s.freeOf(p) + 1e-9 >= qty).firstOrNull;
+    var next = _s;
+    var rest = qty;
+    for (final p in whole == null ? picks : [whole]) {
+      final take = min(rest, next.freeOf(p));
+      if (take <= 1e-9) continue;
+      final row = TransferRow(
+        id: ++_seq,
+        lineNum: p.line.lineNum,
+        quantity: take,
+        fromBin: p.pick.bin,
+        to: next.targetFor(p.line.lineNum),
+        batch: p.pick.batch,
+        serial: p.pick.serial,
+        step: step ?? 1,
+      );
+      next = next.copyWith(rows: [...next.rows, row], selectedRow: row.id);
+      rest -= take;
+    }
+    return (next: next, rest: rest);
   }
-
-  void select(int lineNum) => _emit(_s.copyWith(selected: lineNum, clearSelectedRow: true));
 
   /// Selects a scanned row, for "Remove selected row" and a bin scanned for it.
-  void selectRow(int id) => _emit(_s.copyWith(selected: _s.row(id)?.lineNum, selectedRow: id));
+  void selectRow(int id) => _emit(_s.copyWith(selectedRow: id));
 
   /// Every row of a batch- or serial-managed item names its batch or serial,
-  /// so it is scanned (or filled from stock), not typed.
+  /// so it is scanned (or filled in), not typed.
   bool needsScan(int lineNum) {
     final item = _s.items[_s.line(lineNum).itemCode];
     return item != null && (item.isBatch || item.isSerial);
@@ -613,28 +592,19 @@ class TransferFromRequestController extends AsyncNotifier<TfrState> {
     _say(ScanTone.warning, serial ? NoticeCode.serialRequired : NoticeCode.batchRequired, {'item': code});
   }
 
-  /// The most that can still be typed on [lineNum]: what it can take, and
-  /// what its source bin holds.
-  double maxEntry(int lineNum) {
-    final line = _s.line(lineNum);
-    final bin = _s.sourceBins[lineNum];
-    return bin == null ? 0 : min(_s.openOf(line), _s.freeIn(line.itemCode, bin));
+  /// A quantity typed on a pick is a row of its own, like a scan.
+  void addEntered(LinePick p, double qty) {
+    if (needsScan(p.line.lineNum)) return;
+    _emit(_taking([p], qty).next);
   }
 
-  /// A quantity typed on a line is a row of its own, like a scan.
-  void addEntered(int lineNum, double qty) {
-    if (needsScan(lineNum)) return;
-    final add = min(qty, maxEntry(lineNum));
-    if (add <= 0) return;
-    _addRow(_s.line(lineNum), add, _s.sourceBins[lineNum]!, assumedBin: !_s.chosenBins.contains(lineNum));
-  }
-
-  /// The most a row may be set to: what it has plus what its line can still
-  /// take and its bin still holds. A serial stays 1.
+  /// The most a row may be set to: what it has plus what is left of the pick
+  /// it was scanned off. A serial stays 1.
   double maxOf(TransferRow row) {
     if (row.serial != null) return 1;
     final line = _s.line(row.lineNum);
-    return row.quantity + min(_s.openOf(line), _s.freeIn(line.itemCode, row.fromBin, batch: row.batch));
+    final pick = line.savedPicks.where(row.isOf).firstOrNull;
+    return row.quantity + (pick == null ? 0 : _s.freeOf((line: line, pick: pick)));
   }
 
   /// Changes one row, up or down; all other rows stay. 0 removes it.
@@ -656,42 +626,13 @@ class TransferFromRequestController extends AsyncNotifier<TfrState> {
     ));
   }
 
-  /// Removes every row of the line.
-  void clearLine(int lineNum) => _emit(_s.copyWith(
-        rows: [for (final r in _s.rows) if (r.lineNum != lineNum) r],
-        clearSelectedRow: true,
-        notice: ScanNotice(ScanTone.info, NoticeCode.lineRemoved, {'item': _s.line(lineNum).itemCode}),
-      ));
-
-  /// Makes [bin] the source of the line's next scans. The row just scanned
-  /// moves there too when its bin was only assumed and [bin] holds it.
-  Future<ScanTone> setSourceBin(int lineNum, String bin) async {
-    final line = _s.line(lineNum);
-    final fresh = await _stockOf(line.itemCode, _s.request.fromWarehouse);
-    if (!ref.mounted) return ScanTone.error;
-    _emit(_s.copyWith(
-      stock: {..._s.stock, line.itemCode: fresh},
-      sourceBins: {..._s.sourceBins, lineNum: bin},
-      chosenBins: {..._s.chosenBins, lineNum},
-      selected: lineNum,
-    ));
-    final row = _s.row(_s.selectedRow);
-    if (row != null &&
-        row.lineNum == lineNum &&
-        row.assumedBin &&
-        (row.fromBin == bin || _s.freeIn(line.itemCode, bin, batch: row.batch) + 1e-9 >= row.quantity)) {
-      _emit(_s.copyWith(rows: _replaced(row.copyWith(fromBin: bin, assumedBin: false))));
-      return _say(ScanTone.success, NoticeCode.rowLocationSet, {'item': line.itemCode, 'location': bin});
-    }
-    return _say(ScanTone.success, NoticeCode.sourceSet, {'location': bin});
-  }
-
   /// Locks [loc] as the target of the next scans. Rows still waiting for a
-  /// target get it; the others keep theirs.
+  /// target in its warehouse get it; the others keep theirs.
   void setDestination(LocationRef loc) {
-    final waiting = _s.rows.where((r) => r.to == null).length;
+    bool waits(TransferRow r) => r.to == null && _s.targetWarehouse(r.lineNum) == loc.warehouseCode;
+    final waiting = _s.rows.where(waits).length;
     _emit(_s.copyWith(
-      rows: [for (final r in _s.rows) r.to == null ? r.copyWith(to: loc) : r],
+      rows: [for (final r in _s.rows) waits(r) ? r.copyWith(to: loc) : r],
       destination: loc,
       destinationLocked: true,
     ));
@@ -701,11 +642,15 @@ class TransferFromRequestController extends AsyncNotifier<TfrState> {
   }
 
   /// Unlocking releases the selected row too, so the next bin scanned does
-  /// not move a row that already has its bin.
-  void toggleLock() => _emit(_s.copyWith(
-        destinationLocked: !_s.destinationLocked,
-        clearSelectedRow: _s.destinationLocked,
-      ));
+  /// not move a row that already has its bin. There is nothing to lock before
+  /// a bin was scanned or chosen.
+  void toggleLock() {
+    if (!_s.destinationLocked && !_s.destination.hasBin) {
+      _say(ScanTone.warning, NoticeCode.scanTargetFirst);
+      return;
+    }
+    _emit(_s.copyWith(destinationLocked: !_s.destinationLocked, clearSelectedRow: _s.destinationLocked));
+  }
 
   /// "Remove all": discards every row.
   void clearAll() {
@@ -717,51 +662,39 @@ class TransferFromRequestController extends AsyncNotifier<TfrState> {
     ));
   }
 
-  /// "Fill available": adds what each line still needs from its source bin,
-  /// as far as the bin holds it, with the batches expiring first or the
-  /// serials found there.
+  /// "Fill available": adds all that was picked and is not scanned yet, as far
+  /// as its bin still holds it.
   void fillAll() {
-    for (final line in _s.toScanLines) {
-      final bin = _s.sourceBins[line.lineNum];
-      final item = _s.items[line.itemCode];
-      if (bin == null) continue;
-      if (item == null || (!item.isBatch && !item.isSerial)) {
-        addEntered(line.lineNum, _s.openOf(line));
-        continue;
-      }
-      final stock = [
-        for (final r in _s.stock[line.itemCode] ?? const <StockRecord>[])
-          if (r.binCode == bin) r,
-      ]..sort((a, b) => (a.expiry ?? DateTime(2100)).compareTo(b.expiry ?? DateTime(2100)));
-      for (final r in stock) {
-        final open = _s.openOf(line);
-        if (open <= 0) break;
-        if (item.isSerial) {
-          if (r.serial == null || open < 1 || _s.rows.any((x) => x.serial == r.serial)) continue;
-          _addRow(line, 1, bin, serial: r.serial);
-        } else if (r.batch != null) {
-          final take = min(open, _s.freeIn(line.itemCode, bin, batch: r.batch));
-          if (take > 0) _addRow(line, take, bin, batch: r.batch);
-        }
-      }
+    for (final p in _s.toScan) {
+      _emit(_taking([p], _s.leftOf(p)).next);
     }
     _emit(_s.copyWith(clearSelectedRow: true));
   }
 
-  List<ValidationIssue> validate() => DocumentValidators.transferFromRequest(
-        _s.request,
-        {for (final l in _s.request.lines) l.lineNum: _s.qtyOf(l.lineNum)},
-        // Stock taken twice: rows of one item, bin and batch count together.
-        {
-          for (final r in _s.rows)
-            for (final p in _s.problemsOf(r))
-              if (p != ScanProblem.overLine)
-                _s.line(r.lineNum).itemCode: p == ScanProblem.notInBin
-                    ? 0
-                    : _s.stockIn(_s.line(r.lineNum).itemCode, r.fromBin, batch: r.batch),
-        },
-        hasBin: _s.allHaveTargets,
-      );
+  List<ValidationIssue> validate() {
+    final short = <String, double>{}, notPicked = <String, double>{};
+    for (final r in _s.rows) {
+      final line = _s.line(r.lineNum);
+      for (final p in _s.problemsOf(r)) {
+        switch (p) {
+          case ScanProblem.notInBin:
+            short[line.itemCode] = 0;
+          case ScanProblem.binShort:
+            short[line.itemCode] = _s.stockIn(line, r.fromBin, batch: r.batch, serial: r.serial);
+          case ScanProblem.notPicked:
+            notPicked[[line.itemCode, ?r.batch, ?r.serial].join(' · ')] = _s.pickedOf(r);
+          case ScanProblem.overLine:
+        }
+      }
+    }
+    return DocumentValidators.pickedTransfer(
+      _s.pickList,
+      {for (final l in _s.pickList.lines) l.lineNum: _s.qtyOf(l.lineNum)},
+      short: short,
+      notPicked: notPicked,
+      hasBin: _s.allHaveTargets,
+    );
+  }
 
   Future<PostingResult> post() async {
     // SAP may hold the last one after all: the same goods must not be moved
@@ -774,7 +707,7 @@ class TransferFromRequestController extends AsyncNotifier<TfrState> {
     final s = _s;
     final inputs = [
       for (final r in s.rows)
-        RequestTransferInput(
+        PickedTransferInput(
           lineNum: r.lineNum,
           quantity: r.quantity,
           fromBin: r.fromBin,
@@ -784,9 +717,8 @@ class TransferFromRequestController extends AsyncNotifier<TfrState> {
         ),
     ];
     try {
-      return _posted(await ref.read(transferRequestRepositoryProvider).transferFromRequest(
-        docEntry,
-        s.destination.binCode ?? '',
+      return _posted(await ref.read(pickedTransferRepositoryProvider).postTransfer(
+        absEntry,
         inputs,
         user: ref.read(currentUserNameProvider),
         // Kept on the device before it is sent: the app may be closed, or the
@@ -807,7 +739,7 @@ class TransferFromRequestController extends AsyncNotifier<TfrState> {
   }
 
   PostingResult _posted(PostingResult result) {
-    unawaited(_drafts.remove(_owner, docEntry));
+    unawaited(_drafts.remove(_owner, absEntry));
     ref.read(dataRevisionProvider.notifier).bump();
     if (ref.mounted) ref.invalidateSelf();
     return result;

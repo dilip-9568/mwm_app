@@ -83,6 +83,9 @@ enum ScanProblem {
 
   /// Its bin does not hold it any more.
   notInBin,
+
+  /// More of its batch and bin is scanned than the pick list holds as picked.
+  notPicked,
 }
 
 /// Said when a paused document is opened: [count] scans are back, [misfits] of

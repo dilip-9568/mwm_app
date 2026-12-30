@@ -37,6 +37,7 @@ enum NoticeCode {
   serialAssigned,
   locationUnlocked,
   itemNotOnDocument,
+  notPicked,
   exceedsOpen,
   lineComplete,
   allComplete,

@@ -391,7 +391,7 @@ class PickingController extends AsyncNotifier<PickingState> {
       _owner,
       PickDraft(
         absEntry: absEntry,
-        customer: s.pickList.customer.name,
+        customer: s.pickList.title,
         changedAt: changedAt,
         scans: scans,
         items: {for (final p in scans) p.lineNum: s.line(p.lineNum).itemCode},

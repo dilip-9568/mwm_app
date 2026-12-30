@@ -234,19 +234,22 @@ abstract final class DocumentValidators {
     return issues;
   }
 
-  /// [qty] per request line; [short] holds the stock (item -> available) of
-  /// items the transfer takes more of than their bin and batch hold.
-  static List<ValidationIssue> transferFromRequest(
-      TransferRequest req, Map<int, double> qty, Map<String, double> short, {required bool hasBin}) {
+  /// [qty] per pick list line; [short] holds the stock (item -> available) of
+  /// items the transfer takes more of than their bin and batch hold, and
+  /// [notPicked] what was picked (item and batch -> quantity) where more was
+  /// scanned.
+  static List<ValidationIssue> pickedTransfer(PickList pl, Map<int, double> qty,
+      {required Map<String, double> short, required Map<String, double> notPicked, required bool hasBin}) {
     final issues = <ValidationIssue>[];
     if (qty.values.every((q) => q <= 0)) issues.add(const ValidationIssue.error(IssueCode.noLines));
     if (!hasBin) issues.add(const ValidationIssue.error(IssueCode.missingBin, {'side': 'target'}));
-    for (final l in req.lines) {
-      final q = qty[l.lineNum] ?? 0;
-      if (q <= 0) continue;
-      if (q > l.openQty + 1e-9) {
-        issues.add(ValidationIssue.error(IssueCode.exceedsOpen, {'item': l.itemCode, 'open': _q(l.openQty)}));
+    for (final l in pl.lines) {
+      if ((qty[l.lineNum] ?? 0) > l.toTransfer + 1e-9) {
+        issues.add(ValidationIssue.error(IssueCode.exceedsOpen, {'item': l.itemCode, 'open': _q(l.toTransfer)}));
       }
+    }
+    for (final MapEntry(key: item, value: picked) in notPicked.entries) {
+      issues.add(ValidationIssue.error(IssueCode.exceedsOpen, {'item': item, 'open': _q(picked)}));
     }
     for (final MapEntry(key: item, value: available) in short.entries) {
       issues.add(ValidationIssue.error(IssueCode.insufficientStock, {'item': item, 'available': _q(available)}));

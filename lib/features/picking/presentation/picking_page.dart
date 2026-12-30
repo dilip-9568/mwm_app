@@ -254,8 +254,14 @@ class _PickingPageState extends ConsumerState<PickingPage> {
         postLabel: l.savePick,
         confirmMessage: l.confirmSavePick,
         facts: [
-          ReviewFact(l.customer, s.pickList.customer.name, icon: Icons.business_rounded),
-          ReviewFact(l.salesOrder, Fmt.doc(SapObject.salesOrder, s.pickList.salesOrderNum), icon: Icons.link_rounded, mono: true),
+          if (s.pickList.transferRequestNum case final request?) ...[
+            ReviewFact(l.from, s.pickList.warehouseLabel, icon: Icons.logout_rounded),
+            ReviewFact(l.to, s.pickList.toWarehouse, icon: Icons.login_rounded),
+            ReviewFact(l.baseDocument, Fmt.doc(SapObject.transferRequest, request), icon: Icons.link_rounded, mono: true),
+          ] else ...[
+            ReviewFact(l.customer, s.pickList.customer.name, icon: Icons.business_rounded),
+            ReviewFact(l.salesOrder, Fmt.doc(SapObject.salesOrder, s.pickList.salesOrderNum), icon: Icons.link_rounded, mono: true),
+          ],
           ReviewFact(l.progress, l.linesDone(s.doneLines, s.pickList.lines.length), icon: Icons.checklist_rounded),
           ReviewFact(l.picker, ref.read(currentUserNameProvider), icon: Icons.person_outline_rounded),
         ],
@@ -336,7 +342,7 @@ class _PickingPageState extends ConsumerState<PickingPage> {
         child: WorkflowScaffold(
           title: l.modulePicking,
           object: SapObject.pickList,
-          subtitle: s == null ? null : '${Fmt.doc(SapObject.pickList, s.pickList.absEntry)} · ${l.salesOrderRef(s.pickList.salesOrderNum)}',
+          subtitle: s == null ? null : '${Fmt.doc(SapObject.pickList, s.pickList.absEntry)} · ${s.pickList.sourceRef(l)}',
           actions: const [ScanIndicator()],
           header: s == null
               ? null
@@ -376,10 +382,10 @@ class _PickingPageState extends ConsumerState<PickingPage> {
                       slivers: [
                         SliverToBoxAdapter(
                           child: DocumentHeader(
-                            object: SapObject.salesOrder,
-                            docNum: s.pickList.salesOrderNum,
-                            title: s.pickList.customer.name,
-                            subtitle: s.pickList.shipTo,
+                            object: s.pickList.source.$1,
+                            docNum: s.pickList.source.$2,
+                            title: s.pickList.title,
+                            subtitle: s.pickList.shipTo.isEmpty ? null : s.pickList.shipTo,
                             progress: s.progress,
                             badges: [StatusBadge(label: s.pickList.priority.label(l), tone: s.pickList.priority.tone)],
                             meta: [
@@ -633,7 +639,7 @@ class _LeavingLineState extends State<_LeavingLine> with SingleTickerProviderSta
       );
 }
 
-/// Lines SAP holds more of than their sales order needs by now. Only SAP
+/// Lines SAP holds more of than their document needs by now. Only SAP
 /// Business One can lower what it holds.
 class _OverPickedCard extends StatelessWidget {
   const _OverPickedCard(this.pickList);

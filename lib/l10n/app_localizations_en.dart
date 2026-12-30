@@ -240,7 +240,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get moduleTransferFromRequest => 'Stock Transfer from Picklist';
 
   @override
-  String get moduleTransferFromRequestSub => 'Fulfil open transfer requests';
+  String get moduleTransferFromRequestSub =>
+      'Transfer goods picked for requests';
 
   @override
   String get moduleStockTake => 'Stock Take';
@@ -917,6 +918,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'Next scan shows barcode info only – tap to cancel';
 
   @override
+  String noticeNotPicked(String item) {
+    return '$item was not picked on this pick list';
+  }
+
+  @override
   String noticeItemNotOnDocument(String item) {
     return '$item is not part of this document';
   }
@@ -1403,6 +1409,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String transferRequestRef(int number) {
+    return 'Request $number';
+  }
+
+  @override
   String get requester => 'Requester';
 
   @override
@@ -1471,7 +1482,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get noPickListsHint =>
-      'All pick lists are picked. New lists appear when sales orders are released.';
+      'All pick lists are picked. New lists appear when sales orders or transfer requests are released.';
 
   @override
   String get scannedRows => 'Scanned';
@@ -1554,13 +1565,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get createdHere => 'This device';
 
   @override
-  String get transferNow => 'Transfer now';
+  String get searchPickedTransfers => 'Search pick list, request or item';
 
   @override
-  String get selectTransferRequest => 'Select a transfer request';
+  String get noPickedTransfers => 'Nothing picked to transfer';
 
   @override
-  String get requestLines => 'Request lines';
+  String get noPickedTransfersHint =>
+      'A pick list for a transfer request appears here once it has been picked and saved.';
+
+  @override
+  String get pickedItems => 'Picked items';
 
   @override
   String get fillAvailable => 'Fill available';
@@ -2292,6 +2307,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get pickNotInBin => 'Not in this bin';
 
   @override
+  String get scanNotPicked => 'More than picked';
+
+  @override
   String get scansGoneTitle => 'Lines no longer on this pick list';
 
   @override
@@ -2318,7 +2336,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get pausedClosedMessage =>
-      'SAP has nothing left to pick on this pick list: it was completed, closed or removed, or its sales order was changed. These scans are only on this device.';
+      'SAP has nothing left to pick on this pick list: it was completed, closed or removed, or its sales order or transfer request was changed. These scans are only on this device.';
 
   @override
   String get openPickList => 'Open pick list';
@@ -2338,7 +2356,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get overPickedMessage =>
-      'The sales order was lowered after these items were picked. The pick has to be corrected in SAP Business One.';
+      'The sales order or transfer request was lowered after these items were picked. The pick has to be corrected in SAP Business One.';
 
   @override
   String overPickedLine(String item, String picked, String required) {
@@ -2347,7 +2365,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String issueOverPicked(String item, String picked, String required) {
-    return '$item: $picked are picked in SAP, but the sales order now needs only $required. Correct the pick in SAP Business One.';
+    return '$item: $picked are picked in SAP, but only $required are needed now. Correct the pick in SAP Business One.';
   }
 
   @override
@@ -2374,11 +2392,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get openOrder => 'Open order';
 
   @override
-  String get pausedRequestClosedMessage =>
-      'This transfer request is not open in SAP any more: it was transferred in full, closed or cancelled. These scans are only on this device.';
-
-  @override
-  String get openRequest => 'Open request';
+  String get pausedTransferClosedMessage =>
+      'SAP has nothing left to transfer on this pick list: its goods were transferred, or the pick list or its transfer request was closed or changed. These scans are only on this device.';
 
   @override
   String get noPausedDocs => 'Nothing paused';

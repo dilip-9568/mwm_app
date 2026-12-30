@@ -172,11 +172,11 @@ abstract interface class DeliveryRepository {
   Future<PostingResult> postDelivery(int absEntry, {required String user});
 }
 
-/// One scanned quantity of a request line; a line may have several, in
+/// One scanned quantity of a pick list line; a line may have several, in
 /// different batches and bins.
 @immutable
-class RequestTransferInput {
-  const RequestTransferInput({
+class PickedTransferInput {
+  const PickedTransferInput({
     required this.lineNum,
     required this.quantity,
     required this.fromBin,
@@ -186,26 +186,34 @@ class RequestTransferInput {
   });
   final int lineNum;
   final double quantity;
+
+  /// Bin it was picked from, with its [batch] or [serial] as picked.
   final String fromBin;
 
-  /// Null = the transfer's destination bin.
+  /// Null in a warehouse without bins.
   final String? toBin;
-
-  /// Null on a batch- or serial-managed item = taken from the bin's stock,
-  /// earliest expiry first.
   final String? batch;
   final String? serial;
 }
 
-/// Inventory transfer requests (OWTQ) and transfers based on them (OWTR).
+/// Stock transfer (OWTR) of what was picked for transfer requests.
+abstract interface class PickedTransferRepository {
+  /// Pick lists with goods picked for a transfer request that are not
+  /// transferred yet, each with these lines only ([PickList.forTransfer]).
+  Future<List<PickList>> transferable();
+
+  /// Throws, before anything is saved, when SAP holds less as picked, or as
+  /// open on the request, than [rows] take. [onSend]: as for
+  /// [PurchaseOrderRepository.postReceipt], with what the request rows of the
+  /// lines have open.
+  Future<PostingResult> postTransfer(int absEntry, List<PickedTransferInput> rows,
+      {required String user, Future<void> Function(Map<int, double> open)? onSend});
+}
+
+/// Inventory transfer requests (OWTQ).
 abstract interface class TransferRequestRepository {
   Future<List<TransferRequest>> requests();
-  Future<TransferRequest> request(int docEntry);
   Future<PostingResult> create(TxDraft draft, {required String user});
-
-  /// [onSend]: as for [PurchaseOrderRepository.postReceipt].
-  Future<PostingResult> transferFromRequest(int docEntry, String destinationBin, List<RequestTransferInput> lines,
-      {required String user, Future<void> Function(Map<int, double> open)? onSend});
 }
 
 /// What was counted of one item in a bin.

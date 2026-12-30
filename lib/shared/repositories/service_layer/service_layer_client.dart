@@ -37,6 +37,10 @@ class SapException implements Exception {
   /// what it uses ([relatedNotPermitted]).
   bool get notPermitted => code == -3000 || code == -6006 || relatedNotPermitted;
 
+  /// SAP does not hold the document asked for (-2028 "No matching records
+  /// found").
+  bool get notFound => status == 404 || code == -2028;
+
   /// SAP refused a posting with -1 "Failed to initialize object data".
   /// Not the document's own right: on 2026-12-21 (SBODEMO) a user with Full
   /// Authorisation on Goods Receipt, Item Management and Bin Locations still
@@ -408,8 +412,9 @@ class ServiceLayerClient {
   /// Like [batchGet], but a read SAP refuses the user
   /// ([SapException.notPermitted]) gives null instead of failing the rest.
   /// SAP stops a `$batch` at a failed request, so the reads after it are
-  /// sent again in a further request.
-  Future<List<String?>> batchGetAllowed(List<(String, Map<String, String>?)> paths) async {
+  /// sent again in a further request. [orMissing]: null for a document SAP
+  /// does not hold, too.
+  Future<List<String?>> batchGetAllowed(List<(String, Map<String, String>?)> paths, {bool orMissing = false}) async {
     final out = <String?>[];
     while (out.length < paths.length) {
       final todo = paths.sublist(out.length);
@@ -421,7 +426,9 @@ class ServiceLayerClient {
           continue;
         }
         final error = _error(p.status, _tryJson(p.body), p.body);
-        if (!error.notPermitted) throw _log('GET', _withQuery(todo[i].$1, todo[i].$2), error, reply: p.body);
+        if (!error.notPermitted && !(orMissing && error.notFound)) {
+          throw _log('GET', _withQuery(todo[i].$1, todo[i].$2), error, reply: p.body);
+        }
         out.add(null);
       }
     }

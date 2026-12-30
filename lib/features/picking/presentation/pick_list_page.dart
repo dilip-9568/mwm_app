@@ -37,7 +37,7 @@ class _PickListPageState extends ConsumerState<PickListPage> {
         _PickFilter.high => p.priority == Priority.high,
         _PickFilter.partial => p.status == PickStatus.partiallyPicked,
       } &&
-      _found(['${p.absEntry}', '${p.salesOrderNum}', p.customer.name, for (final l in p.lines) l.itemCode]);
+      _found(['${p.absEntry}', '${p.source.$2}', p.title, for (final l in p.lines) l.itemCode]);
 
   bool _found(List<String> texts) {
     final q = _query.trim().toLowerCase();
@@ -116,8 +116,8 @@ class _PickListPageState extends ConsumerState<PickListPage> {
                       return DocumentCard(
                         object: SapObject.pickList,
                         docNum: p.absEntry,
-                        title: p.customer.name,
-                        subtitle: '${l.salesOrderRef(p.salesOrderNum)} · ${p.shipTo}',
+                        title: p.title,
+                        subtitle: [p.sourceRef(l), if (p.shipTo.isNotEmpty) p.shipTo].join(' · '),
                         status: StatusBadge(label: p.status.label(l), tone: p.status.tone, dot: true),
                         flags: [
                           if (drafts[p.absEntry] case final draft?) PausedBadge(draft.scans.length),

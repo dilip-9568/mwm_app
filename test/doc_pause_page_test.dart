@@ -49,7 +49,7 @@ const _receiptRows = [
 
 DocDraft<TransferRow> _transfer(int n, UnansweredPost<TransferRow>? unanswered) => DocDraft(
       docEntry: n,
-      docNum: 500 + n,
+      docNum: n,
       title: 'MGS → FGS',
       changedAt: _at,
       rows: _transferRows,
@@ -71,6 +71,8 @@ typedef _Module = ({
   Future<void> Function(ProviderContainer c, int docEntry, {bool sent}) keep,
   Map<int, DocDraft> Function(ProviderContainer c) drafts,
   int Function(ProviderContainer c) rows,
+  /// The number a document is listed by.
+  int Function(int docEntry) num,
   String openLabel,
 
   /// As named in a question.
@@ -86,18 +88,20 @@ final _modules = <_Module>[
         _receipt(n, sent ? const UnansweredPost(open: {0: 10, 1: 5}, rows: _receiptRows) : null)),
     drafts: (c) => c.read(receiptDraftsProvider),
     rows: (c) => c.read(grpoControllerProvider(7)).requireValue.rows.length,
+    num: (n) => 500 + n,
     openLabel: 'Open order',
     place: 'FGS1 · X1',
   ),
   (
     name: 'Stock Transfer from Picklist',
     list: const TransferFromRequestListPage(),
-    page: (n) => TransferFromRequestPage(docEntry: n),
+    page: (n) => TransferFromRequestPage(absEntry: n),
     keep: (c, n, {sent = false}) => c.read(transferDraftsProvider.notifier).put(c.read(scanDraftOwnerProvider),
         _transfer(n, sent ? const UnansweredPost(open: {0: 10, 1: 5}, rows: _transferRows) : null)),
     drafts: (c) => c.read(transferDraftsProvider),
     rows: (c) => c.read(transferFromRequestProvider(7)).requireValue.rows.length,
-    openLabel: 'Open request',
+    num: (n) => n,
+    openLabel: 'Open pick list',
     place: 'MGS1 → FGS1 · X1',
   ),
 ];
@@ -169,10 +173,10 @@ void main() {
 
       testWidgets('the overview marks paused documents and filters them', (tester) async {
         await pump(tester, [7]);
-        expect(listed(tester), [507, 508]);
+        expect(listed(tester), [m.num(7), m.num(8)]);
         expect(find.text('Paused · 2'), findsOneWidget);
         await tap(tester, find.text('Paused'));
-        expect(listed(tester), [507]);
+        expect(listed(tester), [m.num(7)]);
 
         await tester.enterText(find.byType(TextField), 'nothing like it');
         await _settle(tester);
@@ -182,20 +186,20 @@ void main() {
 
       testWidgets('resuming brings the scans back; Back says they are kept', (tester) async {
         await pump(tester, [7], height: 2400);
-        await open(tester, 507);
+        await open(tester, m.num(7));
         expect(find.text('2 scans from Dec 27, 2026 · 12:31 restored'), findsOneWidget);
         expect(find.byKey(const ValueKey('row-1')), findsOneWidget);
         expect(find.byKey(const ValueKey('row-2')), findsOneWidget);
         await tester.pageBack();
         await _settle(tester);
         expect(find.text('Paused: 2 scans are kept on this device'), findsOneWidget);
-        expect(listed(tester), [507, 508]);
+        expect(listed(tester), [m.num(7), m.num(8)]);
         expect(m.drafts(container)[7]!.rows, hasLength(2));
       });
 
       testWidgets('Back without scans says nothing', (tester) async {
         await pump(tester, []);
-        await open(tester, 507);
+        await open(tester, m.num(7));
         await tester.pageBack();
         await _settle(tester);
         expect(find.byType(SnackBar), findsNothing);
@@ -204,10 +208,10 @@ void main() {
 
       testWidgets('posting ends the pause and goes back to the overview', (tester) async {
         await pump(tester, [7], height: 2400);
-        await open(tester, 507);
+        await open(tester, m.num(7));
         await post(tester);
         expect(sap.posted, hasLength(1));
-        expect(listed(tester), [507, 508]);
+        expect(listed(tester), [m.num(7), m.num(8)]);
         expect(find.textContaining('4711'), findsOneWidget);
         expect(find.textContaining('Paused'), findsOneWidget, reason: 'only the filter');
         expect(m.drafts(container), isEmpty);
@@ -215,7 +219,7 @@ void main() {
 
       testWidgets('a document SAP saved without answering is not posted twice', (tester) async {
         await pump(tester, [7], height: 2400);
-        await open(tester, 507);
+        await open(tester, m.num(7));
         sap.reply = Reply.savedSilently;
         await post(tester);
         expect(find.text(l.noAnswerTitle), findsOneWidget);
@@ -226,14 +230,14 @@ void main() {
         await tap(tester, find.text(l.post));
         expect(sap.posted, hasLength(1));
         expect(find.text(l.alreadyInSap), findsOneWidget);
-        expect(listed(tester), [507, 508]);
+        expect(listed(tester), [m.num(7), m.num(8)]);
         expect(m.drafts(container), isEmpty);
       });
 
       testWidgets('scans on a line SAP changed are named, then dropped', (tester) async {
         sap.items[0] = 'S';
         await pump(tester, [7]);
-        await open(tester, 507);
+        await open(tester, m.num(7));
         expect(find.text(l.docScansGoneTitle), findsOneWidget);
         expect(find.text(m.place), findsOneWidget);
         // Neither Back nor a tap beside it closes it.
@@ -250,7 +254,7 @@ void main() {
         testWidgets('scans SAP may already hold are asked about: "$label"', (tester) async {
           sap.open[0] = 4;
           await pump(tester, [7], sent: true);
-          await open(tester, 507);
+          await open(tester, m.num(7));
           expect(find.text(l.scansUnsureTitle), findsOneWidget);
           expect(find.text('K\nOpen in SAP now: 4 of 10'), findsOneWidget);
           await tap(tester, find.text(label));
@@ -262,7 +266,7 @@ void main() {
 
       testWidgets('found out while posting, they are asked about back on the scan page', (tester) async {
         await pump(tester, [7], height: 2400);
-        await open(tester, 507);
+        await open(tester, m.num(7));
         sap.reply = Reply.savedSilently;
         await post(tester);
         await tap(tester, find.text('OK'));
@@ -286,23 +290,23 @@ void main() {
       testWidgets('one SAP closed can still be opened, or its scans deleted', (tester) async {
         sap.listed = [8];
         await pump(tester, [7]);
-        expect(listed(tester), [507, 508]);
+        expect(listed(tester), [m.num(7), m.num(8)]);
         expect(find.text('Not open in SAP'), findsOneWidget);
-        await open(tester, 507);
+        await open(tester, m.num(7));
         expect(find.text(m.place), findsOneWidget);
         // Closed without an answer, nothing happens.
         await tester.binding.handlePopRoute();
         await _settle(tester);
-        expect(listed(tester), [507, 508]);
+        expect(listed(tester), [m.num(7), m.num(8)]);
 
-        await open(tester, 507);
+        await open(tester, m.num(7));
         await tap(tester, find.text(m.openLabel));
         expect(m.rows(container), 2);
         await tester.pageBack();
         await _settle(tester);
-        await open(tester, 507);
+        await open(tester, m.num(7));
         await tap(tester, find.text('Delete scans'));
-        expect(listed(tester), [508]);
+        expect(listed(tester), [m.num(8)]);
         expect(m.drafts(container), isEmpty);
       });
 
@@ -320,14 +324,14 @@ void main() {
           await tap(tester, find.text(l.statusPaused));
           expect(tester.takeException(), isNull);
 
-          await open(tester, 509);
+          await open(tester, m.num(9));
           expect(find.text(l.deleteScans), findsOneWidget);
           expect(tester.takeException(), isNull);
           await tester.binding.handlePopRoute();
           await _settle(tester);
 
           // Unsure of all, and then too much on both lines.
-          await open(tester, 507);
+          await open(tester, m.num(7));
           expect(find.text(l.scansUnsureTitle), findsOneWidget);
           expect(tester.takeException(), isNull);
           await tap(tester, find.text(l.scansNotInSap));

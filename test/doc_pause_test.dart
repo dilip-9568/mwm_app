@@ -435,21 +435,44 @@ void main() {
       await m.scan('FGS1');
     });
 
-    test('a source bin scanned after the break moves the last scan, whose bin was only assumed', () async {
-      sap.stock['P'] = const [
-        StockRecord(itemCode: 'P', warehouseCode: 'MGS', binCode: 'MGS1', quantity: 50),
-        StockRecord(itemCode: 'P', warehouseCode: 'MGS', binCode: 'MGS2', quantity: 5),
-      ];
+    test('scans SAP does not hold as picked any more are marked, and not posted', () async {
+      await m.scan('K/X1*3');
+      await m.scan('P*2');
+      await m.scan('S#7');
+      // Picked again meanwhile: less of X1, P from another bin, another serial.
+      sap.picked
+        ..[0] = const [
+          (bin: 'MGS1', quantity: 2, batch: 'X1', serial: null),
+          (bin: 'MGS1', quantity: 8, batch: 'X2', serial: null),
+        ]
+        ..[1] = const [(bin: 'MGS2', quantity: 5, batch: null, serial: null)]
+        ..[2] = const [(bin: 'MGS1', quantity: 1, batch: null, serial: '8')];
       await start();
-      await m.scan('P');
-      expect(m._s.rows.single.fromBin, 'MGS1');
+      expect(m.rows, [('X1', 3), ('P', 2), ('7', 1)]);
+      expect(m.problems, everyElement([ScanProblem.notPicked]));
+      expect([for (final i in m.validate()) (i.code, i.args['item'], i.args['open'])], [
+        (IssueCode.exceedsOpen, 'K · X1', '2'),
+        (IssueCode.exceedsOpen, 'P', '0'),
+        (IssueCode.exceedsOpen, 'S · 7', '0'),
+      ]);
+      // Lowered or removed, the rest can go.
+      m.setQty(0, 2);
+      m._c.removeRow(m._s.rows.last.id);
+      m._c.removeRow(m._s.rows.last.id);
+      expect(m.validate(), isEmpty);
+    });
+
+    test('a transfer SAP saved without answering is known by the request, though all still shows as picked', () async {
+      await m.scan('K/X1*3');
+      sap.reply = Reply.savedSilently;
+      await expectLater(m.post(), throwsA(isA<SapException>()));
+      sap.reply = Reply.ok;
+      expect(sap.picked[0]!.single.quantity, 10);
       await start();
-      await m.scan('MGS2');
-      expect(m._s.rows.single.fromBin, 'MGS2');
-      // A bin that was chosen is still the line's after another break.
-      await start();
-      await m.scan('P');
-      expect([for (final r in m._s.rows) r.fromBin], ['MGS2', 'MGS2']);
+      expect(m.rows, isEmpty);
+      expect(sap.posted, [
+        [('K', 3.0)],
+      ]);
     });
 
     test('rows whose bin holds too little by now are marked, and not posted', () async {

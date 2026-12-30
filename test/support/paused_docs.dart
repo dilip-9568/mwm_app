@@ -28,8 +28,9 @@ enum Reply {
   lost,
 }
 
-/// Purchase orders and transfer requests as SAP holds them, all with the same
-/// lines, and what was posted of them.
+/// Purchase orders, and pick lists of transfer requests that are picked in
+/// full, as SAP holds them, all with the same lines, and what was posted of
+/// them.
 class Sap {
   static const catalog = {
     'K': Item(code: 'K', description: 'Offset ink 2.5 kg tin', group: '', uom: 'Kg', gtin: '', management: ItemManagement.batch),
@@ -42,6 +43,14 @@ class Sap {
   final items = {0: 'K', 1: 'P', 2: 'S'};
   final ordered = <int, double>{0: 10, 1: 5, 2: 3};
   final open = <int, double>{0: 10, 1: 5, 2: 3};
+
+  /// What the pick lists hold as picked, all from MGS1. SAP keeps it when it is
+  /// transferred: only what the request has [open] goes down.
+  final picked = <int, List<SavedPick>>{
+    0: const [(bin: 'MGS1', quantity: 10, batch: 'X1', serial: null)],
+    1: const [(bin: 'MGS1', quantity: 5, batch: null, serial: null)],
+    2: const [(bin: 'MGS1', quantity: 1, batch: null, serial: '7')],
+  };
 
   /// The documents SAP offers in the overviews.
   var listed = [7, 8];
@@ -62,6 +71,8 @@ class Sap {
         sharedPreferencesProvider.overrideWithValue(prefs),
         inventoryRepositoryProvider.overrideWithValue(_Inventory(this)),
         purchaseOrderRepositoryProvider.overrideWithValue(_Orders(this)),
+        pickListRepositoryProvider.overrideWithValue(_PickLists(this)),
+        pickedTransferRepositoryProvider.overrideWithValue(_Transfers(this)),
         transferRequestRepositoryProvider.overrideWithValue(_Requests(this)),
         transactionRepositoryProvider.overrideWithValue(_Transactions(this)),
         barcodeParserProvider.overrideWithValue(const BarcodeParser()),
@@ -193,40 +204,77 @@ class _Orders implements PurchaseOrderRepository {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-class _Requests implements TransferRequestRepository {
-  _Requests(this.sap);
+class _PickLists implements PickListRepository {
+  _PickLists(this.sap);
   final Sap sap;
 
   @override
-  Future<List<TransferRequest>> requests() async => [for (final n in sap.listed) await request(n)];
-  @override
-  Future<TransferRequest> request(int docEntry) async {
+  Future<PickList> pickList(int absEntry) async {
     sap._reach();
-    return TransferRequest(
-      docEntry: docEntry,
-      docNum: 500 + docEntry,
-      fromWarehouse: 'MGS',
+    return PickList(
+      absEntry: absEntry,
+      salesOrderNum: 0,
+      transferRequestNum: 500 + absEntry,
       toWarehouse: 'FGS',
-      docDate: DateTime(2026),
-      dueDate: DateTime(2027),
-      requester: '',
-      remarks: 'Farbenwerk Nr. $docEntry',
+      customer: const BusinessPartner(cardCode: '', name: '', city: ''),
+      shipTo: '',
+      pickDate: DateTime(2026),
+      warehouseCode: 'MGS',
       lines: [
         for (final MapEntry(key: n, value: item) in sap.items.entries)
-          TransferRequestLine(lineNum: n, itemCode: item, quantity: sap.ordered[n]!, transferredQty: sap.ordered[n]! - sap.open[n]!),
+          if (sap.picked[n]! case final picks)
+            PickLine(
+              lineNum: n,
+              itemCode: item,
+              binCode: 'MGS1',
+              warehouseCode: 'MGS',
+              requiredQty: sap.ordered[n]!,
+              pickedQty: picks.fold(0, (s, p) => s + p.quantity),
+              pickedByBin: {
+                for (final p in picks)
+                  p.bin: picks.where((x) => x.bin == p.bin).fold(0, (s, x) => s + x.quantity),
+              },
+              batchesByBin: {
+                for (final p in picks)
+                  if (p.batch != null) p.bin: {for (final x in picks) if (x.bin == p.bin) x.batch!: x.quantity},
+              },
+              serials: [for (final p in picks) ?p.serial],
+              serialsByBin: {
+                for (final p in picks)
+                  if (p.serial != null) p.bin: [for (final x in picks) if (x.bin == p.bin) x.serial!],
+              },
+              request: RequestRow(
+                  docNum: 500 + absEntry, toWarehouse: 'FGS', quantity: sap.ordered[n]!, openQty: sap.open[n]!),
+            ),
       ],
     );
   }
 
   @override
-  Future<PostingResult> create(TxDraft draft, {required String user}) => _Transactions(sap).post(draft, user: user);
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Transfers implements PickedTransferRepository {
+  _Transfers(this.sap);
+  final Sap sap;
 
   @override
-  Future<PostingResult> transferFromRequest(int docEntry, String destinationBin, List<RequestTransferInput> lines,
+  Future<List<PickList>> transferable() async => [for (final n in sap.listed) await _PickLists(sap).pickList(n)];
+
+  @override
+  Future<PostingResult> postTransfer(int absEntry, List<PickedTransferInput> rows,
       {required String user, Future<void> Function(Map<int, double> open)? onSend}) async {
-    await sap._post([for (final l in lines) (l.lineNum, l.quantity)], onSend);
+    await sap._post([for (final r in rows) (r.lineNum, r.quantity)], onSend);
     return _result(SapObject.stockTransfer);
   }
+}
+
+class _Requests implements TransferRequestRepository {
+  _Requests(this.sap);
+  final Sap sap;
+
+  @override
+  Future<PostingResult> create(TxDraft draft, {required String user}) => _Transactions(sap).post(draft, user: user);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

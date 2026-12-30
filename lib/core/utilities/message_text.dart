@@ -38,6 +38,7 @@ String noticeText(AppLocalizations l, ScanNotice n) {
     NoticeCode.serialAssigned => l.noticeSerialAssigned(a('serial')),
     NoticeCode.locationUnlocked => l.noticeLocationUnlocked(a('location')),
     NoticeCode.itemNotOnDocument => l.noticeItemNotOnDocument(a('item')),
+    NoticeCode.notPicked => l.noticeNotPicked(a('item')),
     NoticeCode.exceedsOpen => l.noticeExceedsOpen(a('item'), a('open')),
     NoticeCode.lineComplete => l.noticeLineComplete(a('item')),
     NoticeCode.allComplete => l.noticeAllComplete,

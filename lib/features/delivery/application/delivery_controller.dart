@@ -61,7 +61,7 @@ class DeliveryController extends AsyncNotifier<DeliveryState> {
   @override
   Future<DeliveryState> build() async {
     _pallets.clear();
-    final pl = await ref.read(pickListRepositoryProvider).pickList(absEntry);
+    final pl = (await ref.read(pickListRepositoryProvider).pickList(absEntry)).forDelivery;
     final items = await ref.read(inventoryRepositoryProvider).items(pl.lines.map((l) => l.itemCode));
     return DeliveryState(pickList: pl, items: items, notice: ScanNotice(ScanTone.info, NoticeCode.ready));
   }

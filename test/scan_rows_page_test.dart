@@ -51,7 +51,10 @@ const _countPage = BinCountPage(docEntry: 5, binCode: 'MGS10802B', binScanned: t
 const _customer = BusinessPartner(cardCode: 'C1', name: 'Customer', city: '');
 
 class _Inventory implements InventoryRepository {
-  _Inventory({this.stock = 1000, this.refused = false});
+  _Inventory({this.stock = 1000, this.refused = false, this.inBin = 100});
+
+  /// What [stockForItem] finds of BATCH-NEW.
+  final double inBin;
 
   /// SAP does not let the user run the saved queries stock is read with.
   final bool refused;
@@ -103,9 +106,9 @@ class _Inventory implements InventoryRepository {
   @override
   Future<List<StockRecord>> stockForItem(String itemCode) async {
     _check();
-    return const [
-      StockRecord(itemCode: _code, warehouseCode: 'MGS', binCode: 'MGS10802B', quantity: 100, batch: 'BATCH-NEW'),
-      StockRecord(itemCode: _code, warehouseCode: 'MGS', binCode: 'MGS0101B', quantity: 50, batch: 'BATCH-TWO'),
+    return [
+      StockRecord(itemCode: _code, warehouseCode: 'MGS', binCode: 'MGS10802B', quantity: inBin, batch: 'BATCH-NEW'),
+      const StockRecord(itemCode: _code, warehouseCode: 'MGS', binCode: 'MGS0101B', quantity: 50, batch: 'BATCH-TWO'),
     ];
   }
 
@@ -132,7 +135,7 @@ class _Picks implements PickListRepository {
         shipTo: '',
         pickDate: DateTime(2026),
         warehouseCode: 'MGS',
-        lines: const [
+        lines: absEntry != 3 ? const [_picked] : const [
           PickLine(
             lineNum: 0,
             itemCode: _code,
@@ -169,21 +172,20 @@ class _Orders implements PurchaseOrderRepository {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-class _Requests implements TransferRequestRepository {
-  @override
-  Future<TransferRequest> request(int docEntry) async => TransferRequest(
-        docEntry: docEntry,
-        docNum: 1,
-        fromWarehouse: 'MGS',
-        toWarehouse: 'FGS',
-        docDate: DateTime(2026),
-        dueDate: DateTime(2026),
-        requester: '',
-        lines: const [TransferRequestLine(lineNum: 0, itemCode: _code, quantity: 20)],
-      );
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
+/// Pick lists 4 and 7: picked for request 1, from two bins.
+const _picked = PickLine(
+  lineNum: 0,
+  itemCode: _code,
+  binCode: 'MGS10802B',
+  requiredQty: 20,
+  pickedQty: 20,
+  pickedByBin: {'MGS10802B': 15, 'MGS0101B': 5},
+  batchesByBin: {
+    'MGS10802B': {'BATCH-NEW': 15},
+    'MGS0101B': {'BATCH-TWO': 5},
+  },
+  request: RequestRow(docNum: 1, toWarehouse: 'FGS', quantity: 20, openQty: 20),
+);
 
 class _Countings implements CountingRepository {
   _Countings({this.lines = const [CountLine(lineNum: 1, itemCode: _code, binCode: 'MGS10802B', expectedQty: 10)]});
@@ -231,7 +233,6 @@ void main() {
         inventoryRepositoryProvider.overrideWithValue(inventory ?? _Inventory()),
         pickListRepositoryProvider.overrideWithValue(_Picks()),
         purchaseOrderRepositoryProvider.overrideWithValue(_Orders()),
-        transferRequestRepositoryProvider.overrideWithValue(_Requests()),
         countingRepositoryProvider.overrideWithValue(countings ?? _Countings()),
         barcodeParserProvider.overrideWithValue(const BarcodeParser()),
         sessionProvider.overrideWith(() => SignedIn(const {}, canReadStock: canReadStock)),
@@ -254,12 +255,12 @@ void main() {
   Finder card(String key) => find.byKey(ValueKey(key));
 
   /// What document line 0 still needs, as shown on its card.
-  String left(WidgetTester tester) => tester.widget<QtyText>(card('left-0')).quantity;
+  String left(WidgetTester tester, [String key = 'left-0']) => tester.widget<QtyText>(card(key)).quantity;
 
   /// The bins or warehouses shown on the card of document line 0.
-  (String?, String?) shownOn(WidgetTester tester) {
+  (String?, String?) shownOn(WidgetTester tester, [String key = 'left-0']) {
     final w = tester.widget<LineLocations>(find.descendant(
-        of: find.ancestor(of: card('left-0'), matching: find.byType(ItemLineTile)),
+        of: find.ancestor(of: card(key), matching: find.byType(ItemLineTile)),
         matching: find.byType(LineLocations)));
     return (w.from, w.to);
   }
@@ -336,13 +337,20 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('available stock: Transfer from Request shows it on the line and the scanned card', (tester) async {
-    final container = await pump(tester, const TransferFromRequestPage(docEntry: 7), height: 2400);
+  testWidgets('available stock: Transfer from Picklist shows it on the scanned card, and on a pick that is short',
+      (tester) async {
+    final container = await pump(tester, const TransferFromRequestPage(absEntry: 7), height: 2400);
     final c = container.read(transferFromRequestProvider(7).notifier);
-    expect(avail(tester), ['Avail. 150']);
+    // What was picked is all there.
+    expect(avail(tester), isEmpty);
     await c.handleScan('BATCH-TWO');
     await _settle(tester);
-    expect(avail(tester), ['Avail. 150', 'Avail. 50']);
+    expect(avail(tester), ['Avail. 50']);
+    await tester.pumpWidget(const SizedBox());
+
+    // Somebody took 5 of the 15 picked from MGS10802B.
+    await pump(tester, const TransferFromRequestPage(absEntry: 7), height: 2400, inventory: _Inventory(inBin: 10));
+    expect(avail(tester), ['Avail. 10']);
     expect(tester.takeException(), isNull);
   });
 
@@ -379,7 +387,7 @@ void main() {
       ('Goods Issue', const GoodsIssuePage()),
       ('Stock Transfer', const StockTransferPage()),
       ('Picking', const PickingPage(absEntry: 3)),
-      ('Transfer from Request', const TransferFromRequestPage(docEntry: 7)),
+      ('Transfer from Picklist', const TransferFromRequestPage(absEntry: 7)),
     ];
     for (final (name, page) in screens) {
       testWidgets('$name names the missing right when it opens, in every language', (tester) async {
@@ -644,23 +652,28 @@ void main() {
     expect(header(tester), (null, 'MGS-REC'));
   });
 
-  testWidgets('Transfer from Request: a line shows what is left and its warehouse, no bin before a scan',
-      (tester) async {
-    final container = await pump(tester, const TransferFromRequestPage(docEntry: 4), height: 2400);
+  testWidgets('Transfer from Picklist: every pick shows its bin, batch and what is left of it', (tester) async {
+    final container = await pump(tester, const TransferFromRequestPage(absEntry: 4), height: 2400);
     final c = container.read(transferFromRequestProvider(4).notifier);
     TfrState state() => container.read(transferFromRequestProvider(4)).requireValue;
-    expect(left(tester), '20');
-    expect(shownOn(tester), ('MGS', 'FGS'));
-    // An item scanned without a bin is still taken from the bin holding most.
+    const one = 'left-0-MGS10802B-BATCH-NEW', two = 'left-0-MGS0101B-BATCH-TWO';
+    // Only the target is asked for in the header, as in the old app.
+    expect(tester.widget<LocationHeader>(find.byType(LocationHeader)).usesFrom, isFalse);
+    expect((left(tester, one), left(tester, two)), ('15', '5'));
+    expect((shownOn(tester, one), shownOn(tester, two)), (('MGS10802B', 'FGS'), ('MGS0101B', 'FGS')));
+    expect(find.text('BATCH-NEW'), findsOneWidget);
+
     await c.handleScan('BATCH-NEW');
     await _settle(tester);
-    expect(left(tester), '17.5');
-    expect(shownOn(tester), ('MGS', 'FGS'));
+    expect((left(tester, one), left(tester, two)), ('12.5', '5'));
     expect(state().rows.single.fromBin, 'MGS10802B');
-    // Its own bin is shown once chosen.
-    await c.setSourceBin(0, 'MGS0101B');
+    // Gone once scanned in full.
+    await c.handleScan('BATCH-TWO');
+    await c.handleScan('BATCH-TWO');
     await _settle(tester);
-    expect(shownOn(tester), ('MGS0101B', 'FGS'));
+    expect(left(tester, one), '12.5');
+    expect(card(two), findsNothing);
+    expect([for (final r in state().rows) r.fromBin], ['MGS10802B', 'MGS0101B', 'MGS0101B']);
     expect(tester.takeException(), isNull);
   });
 
@@ -691,8 +704,8 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Transfer from Request: two batches show as two cards, − changes one', (tester) async {
-    final container = await pump(tester, const TransferFromRequestPage(docEntry: 4));
+  testWidgets('Transfer from Picklist: two batches show as two cards, − changes one', (tester) async {
+    final container = await pump(tester, const TransferFromRequestPage(absEntry: 4));
     final c = container.read(transferFromRequestProvider(4).notifier);
     TfrState state() => container.read(transferFromRequestProvider(4)).requireValue;
     await c.handleScan('BATCH-NEW');
