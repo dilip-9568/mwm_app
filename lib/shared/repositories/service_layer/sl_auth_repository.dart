@@ -52,7 +52,7 @@ class SlAuthRepository implements AuthRepository {
       final profile = await _profile(client, username.trim());
       // A superuser may post everything; for others SAP says which documents
       // they may add, so the menus they may not use are hidden.
-      final denied = profile.superuser ? const <SapObject>{} : await deniedPostings(client);
+      final denied = profile.superuser ? const <SapObject>{} : await deniedPostings(client, profile.userCode);
       final canReadStock = profile.superuser || await mayRunQueries(client);
       // Read while the login button shows progress, so the menu opens ready.
       onLoadingCache?.call();
@@ -123,6 +123,14 @@ class SlAuthRepository implements AuthRepository {
     SapObject.inventoryCounting: 'InventoryCountings',
   };
 
+  /// SAP's permission ID (Permissions List in the SDK help) of the documents
+  /// Service Layer adds whatever the user's authorization is. For the other
+  /// documents SAP itself refuses a user who may not add them.
+  static const permissionIds = {
+    SapObject.goodsReceipt: 93,
+    SapObject.goodsIssue: 94,
+  };
+
   /// Whether SAP's answer [e] to the test document means the user may not
   /// add it: only -6006 ("Modifying this object is not permitted") and
   /// -3000 ("does not have permission to use this object") do. SAP answers
@@ -132,8 +140,12 @@ class SlAuthRepository implements AuthRepository {
   /// menu stays.
   static bool refusesAdd(SapException? e) => e != null && (e.code == -6006 || e.code == -3000);
 
-  /// The documents the signed-in user may not post, found two ways (nothing
-  /// is saved):
+  /// The documents the signed-in user [userCode] may not post, found three
+  /// ways (nothing is saved):
+  /// - the authorization itself for [permissionIds]: Read Only or No
+  ///   Authorisation. Needed because Service Layer answers the two checks
+  ///   below for a Read Only user on Goods Receipt or Goods Issue as for one
+  ///   with Full Authorisation (SBODEMO, 2026-12-30);
   /// - a read of the document type that SAP refuses (-3000): the user has
   ///   No Authorisation on it. Needed because Service Layer does not always
   ///   refuse the posting itself: on SBODEMO (2026-12-21) it refused reading
@@ -142,34 +154,44 @@ class SlAuthRepository implements AuthRepository {
   /// - a test document SAP refuses ([ServiceLayerClient.probeAdd],
   ///   [refusesAdd]), e.g. a Stock Transfer for a Read Only user.
   ///
-  /// Not found: Read Only on Goods Receipt or Goods Issue. SAP answers such
-  /// a user as one with Full Authorisation, also when asked to change an
-  /// existing document, and `UserPermission` of the user does not show the
-  /// right (SBODEMO, 2026-12-30). Users who may not post them need No
-  /// Authorisation.
-  ///
-  /// If the check itself fails, nothing is hidden.
-  static Future<Set<SapObject>> deniedPostings(ServiceLayerClient client) async {
+  /// What SAP does not answer hides nothing.
+  static Future<Set<SapObject>> deniedPostings(ServiceLayerClient client, String userCode) async {
     final objects = postingEntities.keys.toList();
+    final rights = {for (final e in permissionIds.entries) e.key: await _right(client, userCode, e.value)};
+    // 2 = Read Only, 3 = No Authorisation.
+    final denied = {for (final e in rights.entries) if (e.value == 2 || e.value == 3) e.key};
     try {
       final reads = await client.batchGetAllowed([for (final o in objects) ('${postingEntities[o]}/\$count', null)]);
       final adds = await client.probeAdd([for (final o in objects) postingEntities[o]!]);
-      final denied = <SapObject>{};
       for (final (i, o) in objects.indexed) {
         final entity = postingEntities[o]!;
         final e = adds[i];
         final readRefused = reads[i] == null;
-        final verdict = readRefused || refusesAdd(e) ? 'denied' : 'allowed';
-        SapTrace.event('PERMS', '$entity $verdict (read ${readRefused ? 'refused' : 'OK'}; '
-            'test post ${e == null ? 'passed' : 'SAP ${e.code}: ${SapTrace.oneLine(e.message)}'})');
-        if (verdict == 'denied') denied.add(o);
+        if (readRefused || refusesAdd(e)) denied.add(o);
+        SapTrace.event('PERMS', '$entity ${denied.contains(o) ? 'denied' : 'allowed'} '
+            '(read ${readRefused ? 'refused' : 'OK'}; '
+            'test post ${e == null ? 'passed' : 'SAP ${e.code}: ${SapTrace.oneLine(e.message)}'}'
+            '${permissionIds.containsKey(o) ? '; right ${rights[o] ?? 'unknown'}' : ''})');
       }
       return denied;
     } on SapException catch (e) {
       // Lost connection: sign-in fails as it would on the next read.
       if (e.failure != null) rethrow;
-      SapTrace.event('PERMS', 'check failed, nothing hidden: ${SapTrace.oneLine(e.message)}');
-      return const {};
+      SapTrace.event('PERMS', 'check failed, denied by right only: ${[for (final o in denied) o.name]} '
+          '(${SapTrace.oneLine(e.message)})');
+      return denied;
+    }
+  }
+
+  /// [ServiceLayerClient.systemPermission], or null when SAP does not tell:
+  /// the other checks of [deniedPostings] then decide alone.
+  static Future<int?> _right(ServiceLayerClient client, String userCode, int permissionId) async {
+    try {
+      return await client.systemPermission(userCode, permissionId);
+    } on SapException catch (e) {
+      if (e.failure != null) rethrow;
+      SapTrace.event('PERMS', 'right $permissionId unknown (SAP ${e.code}: ${SapTrace.oneLine(e.message)})');
+      return null;
     }
   }
 

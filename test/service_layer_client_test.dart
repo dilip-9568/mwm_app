@@ -281,6 +281,7 @@ void main() {
     expect(ServiceLayerClient.isRepeatable('POST', 'Login'), isTrue);
     expect(ServiceLayerClient.isRepeatable('POST', "SQLQueries('MWM_X')/List"), isTrue);
     expect(ServiceLayerClient.isRepeatable('POST', 'CompanyService_GetAdminInfo'), isTrue);
+    expect(ServiceLayerClient.isRepeatable('POST', 'SBOBobService_GetSystemPermission'), isTrue);
     expect(ServiceLayerClient.isRepeatable('PATCH', 'PickLists(1)', replaceCollections: true), isTrue);
     expect(ServiceLayerClient.isRepeatable('PATCH', 'InventoryCountings(1)'), isFalse);
     expect(ServiceLayerClient.isRepeatable('POST', 'StockTransfers'), isFalse);

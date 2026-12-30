@@ -19,7 +19,7 @@ import 'package:mwm_app/shared/repositories/service_layer/sl_session.dart';
 /// Service Layer refuses the calls in [denied] (method + path, e.g.
 /// `POST CompanyService_GetAdminInfo`) the way SAP refuses any call.
 class _FakeSl {
-  _FakeSl(this.denied, {this.deniedDocs = const {}, this.deniedReads = const {}});
+  _FakeSl(this.denied, {this.deniedDocs = const {}, this.deniedReads = const {}, this.rights = const {}});
 
   final Set<String> denied;
 
@@ -30,6 +30,13 @@ class _FakeSl {
   /// Entities SAP refuses to let the user read (-3000), as for a user with
   /// No Authorisation on them.
   final Set<String> deniedReads;
+
+  /// The user's authorizations by SAP permission ID (2 = Read Only,
+  /// 3 = No Authorisation); any other is 1, Full.
+  final Map<String, int> rights;
+
+  /// The user codes those authorizations were asked for.
+  final rightsAskedFor = <String>{};
   final calls = <String>[];
   final createdQueries = <String>{};
   late final HttpServer _server;
@@ -105,6 +112,12 @@ class _FakeSl {
             })}\r\n');
       }
       res.write('--r--\r\n');
+    } else if (key == 'POST SBOBobService_GetSystemPermission') {
+      // SAP answers with the bare number as text.
+      final asked = jsonDecode(body) as Map;
+      rightsAskedFor.add('${asked['UserCode']}');
+      res.headers.contentType = ContentType.text;
+      res.write('${rights[asked['PermissionID']] ?? 1}');
     } else if (key == 'POST Login') {
       res.headers.add(HttpHeaders.setCookieHeader, 'B1SESSION=abc; path=/b1s');
       reply(200, {'SessionId': 'abc', 'Version': '1000180', 'SessionTimeout': 30});
@@ -213,6 +226,56 @@ void main() {
     expect(session.deniedPostings, {SapObject.goodsReceipt, SapObject.pickList});
     expect(AppModule.goodsReceipt.allowed(session), isFalse);
     expect(AppModule.goodsIssue.allowed(session), isTrue);
+  });
+
+  test('Read Only on Goods Receipt or Goods Issue is denied although SAP lets every test through', () async {
+    // SBODEMO 2026-12-30: SAP answered the read and the test document of a
+    // Read Only user as for Full Authorisation. 93 = Goods Receipt,
+    // 94 = Goods Issue in SAP's Permissions List.
+    for (final (id, object, module, other) in [
+      ('93', SapObject.goodsReceipt, AppModule.goodsReceipt, AppModule.goodsIssue),
+      ('94', SapObject.goodsIssue, AppModule.goodsIssue, AppModule.goodsReceipt),
+    ]) {
+      for (final right in [2, 3]) {
+        final sl = _FakeSl(_restricted, rights: {id: right});
+        await sl.start();
+        addTearDown(sl.close);
+
+        final session = await _signIn(sl);
+
+        expect(session.deniedPostings, {object}, reason: 'right $id = $right');
+        expect(module.allowed(session), isFalse);
+        expect(other.allowed(session), isTrue);
+        expect(sl.rightsAskedFor, {'whs1'});
+      }
+    }
+  });
+
+  test('Full, Various and undefined rights hide nothing', () async {
+    for (final right in [1, 4, 6]) {
+      final sl = _FakeSl(_restricted, rights: {'93': right, '94': right});
+      await sl.start();
+      addTearDown(sl.close);
+
+      expect((await _signIn(sl)).deniedPostings, isEmpty, reason: 'right $right');
+    }
+  });
+
+  test('a user SAP does not tell the right still signs in, and the other checks decide', () async {
+    final sl = _FakeSl({..._restricted, 'POST SBOBobService_GetSystemPermission'},
+        deniedReads: {'InventoryGenEntries'});
+    await sl.start();
+    addTearDown(sl.close);
+
+    expect((await _signIn(sl)).deniedPostings, {SapObject.goodsReceipt});
+  });
+
+  test('Read Only is denied even when the other checks fail', () async {
+    final sl = _FakeSl({..._restricted, r'POST $batch'}, rights: {'93': 2});
+    await sl.start();
+    addTearDown(sl.close);
+
+    expect((await _signIn(sl)).deniedPostings, {SapObject.goodsReceipt});
   });
 
   test('a user SAP refuses every document sees no menu that posts', () async {

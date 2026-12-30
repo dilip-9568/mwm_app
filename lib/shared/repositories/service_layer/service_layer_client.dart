@@ -289,6 +289,16 @@ class ServiceLayerClient {
   /// Creates an entity. Returns the created entity (Service Layer default).
   Future<Json> post(String path, Object body) async => (await _send('POST', path, body: body)).json ?? const {};
 
+  /// The user's General Authorization [permissionId] (SAP's Permissions List
+  /// in the SDK help), as set in SAP: 1 = Full, 2 = Read Only,
+  /// 3 = No Authorisation, 4 = Various, 6 = not defined. Null if the reply
+  /// is not a number.
+  Future<int?> systemPermission(String userCode, int permissionId) async {
+    final res = await _send('POST', 'SBOBobService_GetSystemPermission',
+        body: {'UserCode': userCode, 'PermissionID': '$permissionId'});
+    return int.tryParse(res.text.trim());
+  }
+
   /// Calls an action or creates an entity without reading the reply.
   Future<void> postNoContent(String path, [Object? body]) => _send('POST', path, body: body, noContent: true);
 
