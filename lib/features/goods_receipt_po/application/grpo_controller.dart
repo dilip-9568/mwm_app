@@ -268,10 +268,8 @@ class GrpoController extends AsyncNotifier<GrpoState> {
     final all = await ref.read(inventoryRepositoryProvider).warehouses();
     // Each warehouse receives into its default (receiving) bin. Warehouses
     // without bins use the warehouse code, which postings ignore.
-    LocationRef defaultIn(String code) {
-      final whs = all.where((w) => w.code == code).firstOrNull;
-      return LocationRef(code, whs == null || whs.binManaged ? whs?.defaultBin : code);
-    }
+    LocationRef defaultIn(String code) =>
+        all.where((w) => w.code == code).firstOrNull?.defaultLocation ?? LocationRef(code);
 
     final destinations = {for (final w in {po.warehouseCode, ...po.warehouses}) w: defaultIn(w)};
     final s = GrpoState(

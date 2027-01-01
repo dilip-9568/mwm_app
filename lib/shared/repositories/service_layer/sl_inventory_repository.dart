@@ -158,6 +158,12 @@ class SlInventoryRepository implements InventoryRepository {
           final pallet = await _palletFromNve(md, parsed, code.toUpperCase());
           if (pallet != null) return pallet;
         }
+        // Nothing has this code. Service Layer was seen to answer with no rows
+        // for a bin it found before and after (client's log, 2026-12-28), so it
+        // is asked once more before the scan is refused.
+        if (await md.bin(code) case final again?) {
+          return again.active ? binScan(again.bin) : ScanResolution(parsed: parsed, target: ScanTarget.unknown, inactiveBin: true);
+        }
         return ScanResolution(parsed: parsed, target: ScanTarget.unknown);
     }
   }

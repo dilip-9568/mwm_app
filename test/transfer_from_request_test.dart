@@ -23,6 +23,9 @@ const _items = {
   'S': Item(code: 'S', description: 'S', group: '', uom: 'Pc', gtin: '', management: ItemManagement.serial),
 };
 
+Warehouse _whs(String code, {bool bins = true, String? defaultBin}) =>
+    Warehouse(code: code, name: code, city: '', country: '', binManaged: bins, defaultBin: defaultBin);
+
 /// Codes starting with MGS / FGS / QGS are bins; "K/X1" is item K of batch X1,
 /// "K/X1*4" a label of 4 of it, "S#7" item S with serial 7.
 class _Inventory implements InventoryRepository {
@@ -41,6 +44,11 @@ class _Inventory implements InventoryRepository {
     'S': [_s('7'), _s('8'), _s('9')],
   };
 
+  /// FGS and QGS have bins but no default one.
+  List<Warehouse> all = [_whs('MGS', defaultBin: 'MGS-DEF'), _whs('FGS'), _whs('QGS')];
+
+  @override
+  Future<List<Warehouse>> warehouses() async => all;
   @override
   Future<ScanResolution> resolve(String raw, BarcodeParser parser) async {
     ParsedBarcode parsed([List<Gs1Element> elements = const []]) => ParsedBarcode(
@@ -168,13 +176,15 @@ void main() {
   late _Transfers transfers;
   late TransferFromRequestController c;
   late TfrState Function() s;
+  late ProviderContainer container;
 
-  Future<void> open([List<PickLine>? lines]) async {
+  Future<void> open([List<PickLine>? lines, List<Warehouse>? warehouses]) async {
     inventory = _Inventory();
+    if (warehouses != null) inventory.all = warehouses;
     transfers = _Transfers();
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
-    final container = ProviderContainer(overrides: [
+    container = ProviderContainer(overrides: [
       sharedPreferencesProvider.overrideWithValue(prefs),
       inventoryRepositoryProvider.overrideWithValue(inventory),
       pickListRepositoryProvider.overrideWithValue(_PickLists(lines ?? _lines())),
@@ -394,6 +404,71 @@ void main() {
     await c.handleScan('QGS1');
     c.selectRow(s().rows.first.id);
     await refused('QGS1', NoticeCode.wrongWarehouse, {'warehouse': 'FGS'});
+  });
+
+  /// P picked for a transfer request to each of [to].
+  List<PickLine> requestedTo(List<String> to) => [
+        for (final (i, whs) in to.indexed)
+          PickLine(
+            lineNum: i,
+            itemCode: i == 0 ? 'K' : 'P',
+            binCode: 'MGS1',
+            requiredQty: 3,
+            pickedQty: 3,
+            pickedByBin: const {'MGS1': 3},
+            batchesByBin: i == 0
+                ? const {
+                    'MGS1': {'X1': 3},
+                  }
+                : const {},
+            request: _row(3, docNum: 90 + i, to: whs),
+          ),
+      ];
+
+  test('a target warehouse without bins (GIT, consignment) asks for no bin', () async {
+    await open(requestedTo(['GIT']), [_whs('MGS', defaultBin: 'MGS-DEF'), _whs('GIT', bins: false)]);
+    expect(s().destination.label, 'GIT');
+    expect(await c.handleScan('K/X1'), ScanTone.success);
+    expect(s().rows.single.to, const LocationRef('GIT', 'GIT'));
+    expect(c.validate(), isEmpty);
+    await c.post();
+    expect([for (final r in transfers.posted!) (r.batch, r.quantity, r.fromBin, r.toBin)], [('X1', 1.0, 'MGS1', 'GIT')]);
+  });
+
+  test('the default bin of the target warehouse is used until another is scanned', () async {
+    await open(requestedTo(['FGS', 'FGS']), [_whs('MGS'), _whs('FGS', defaultBin: 'FGS-DEF')]);
+    expect((s().destination.label, s().destinationLocked), ('FGS-DEF', false));
+    await c.handleScan('K/X1');
+    await c.handleScan('P');
+    expect([for (final r in rows()) r.$3], ['FGS-DEF', 'FGS-DEF']);
+    expect(c.validate(), isEmpty);
+    // As in the old app: a bin scanned now is for the last row only ...
+    await c.handleScan('FGS1');
+    expect([for (final r in rows()) r.$3], ['FGS-DEF', 'FGS1']);
+    // ... and one scanned with no row selected is for the next scans.
+    await c.handleScan('FGS2');
+    expect(s().destinationLocked, isTrue);
+    await c.handleScan('K/X1');
+    expect([for (final r in rows()) r.$3], ['FGS-DEF', 'FGS1', 'FGS2']);
+  });
+
+  test('requests to two warehouses: each row gets the default of its own', () async {
+    await open(requestedTo(['FGS', 'GIT']), [_whs('FGS', defaultBin: 'FGS-DEF'), _whs('GIT', bins: false)]);
+    await c.handleScan('P');
+    await c.handleScan('K/X1');
+    expect([for (final r in rows()) r.$3], ['GIT', 'FGS-DEF']);
+    expect(c.validate(), isEmpty);
+  });
+
+  test('a row kept without a target by an earlier version gets the default when it is opened again', () async {
+    await open(requestedTo(['GIT']), [_whs('GIT')]);
+    await c.handleScan('K/X1');
+    expect(rows().single.$3, isNull);
+    inventory.all = [_whs('GIT', bins: false)];
+    container.invalidate(transferFromRequestProvider(4));
+    await container.read(transferFromRequestProvider(4).future);
+    expect(rows(), [('X1', 'MGS1', 'GIT', 1)]);
+    expect(s().destination.label, 'GIT');
   });
 
   test('a serial is taken once', () async {

@@ -18,6 +18,9 @@ extension NavSectionX on NavSection {
       };
 }
 
+/// The Stock Info page of [itemCode], which may hold a `/` (`40UG7850M/UK`).
+String stockInfoPath(String itemCode) => '${AppModule.stockInfo.route}/${Uri.encodeComponent(itemCode)}';
+
 /// Every warehouse operation, with its route and SAP document type.
 /// Single source of truth for the dashboard, drawer and router.
 enum AppModule {

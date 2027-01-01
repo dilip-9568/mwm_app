@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../app/modules.dart';
 import '../../app/theme/app_theme.dart';
 import '../../app/theme/tokens.dart';
 import '../../core/scanner/barcode_parser.dart';
@@ -169,7 +170,7 @@ class _ItemCard extends StatelessWidget {
           Align(
             alignment: Alignment.centerRight,
             child: TextButton.icon(
-              onPressed: () => context.push('/stock-info/${item.code}'),
+              onPressed: () => context.push(stockInfoPath(item.code)),
               icon: const Icon(Icons.inventory_2_outlined, size: 18),
               label: Text(l.viewStockDetails),
             ),
@@ -354,7 +355,7 @@ class _LocationCard extends ConsumerWidget {
                       child: ItemLineTile(
                         code: e.key,
                         description: catalog[e.key]?.description ?? '',
-                        onTap: () => context.push('/stock-info/${e.key}'),
+                        onTap: () => context.push(stockInfoPath(e.key)),
                         trailing: Text(
                           '${Fmt.qty(e.value)} ${catalog[e.key]?.uom ?? ''}',
                           style: context.text.titleSmall?.copyWith(fontFeatures: AppTheme.tabular),

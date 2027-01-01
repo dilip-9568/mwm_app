@@ -78,8 +78,10 @@ class TransferRow implements DocRow<TransferRow> {
   String get place => ['$fromBin → ${to?.label ?? '?'}', ?batch, ?serial].join(' · ');
   final String fromBin;
 
-  /// The target bin the header showed at the scan. Null while none was
-  /// scanned yet: the next one fills every row waiting for it.
+  /// The target the header showed at the scan, else the default of the
+  /// warehouse it goes to ([TfrState.defaults]). Null when that has bins but no
+  /// default one and none was scanned yet: the next bin scanned fills every row
+  /// waiting for it.
   final LocationRef? to;
   final String? batch;
   final String? serial;
@@ -124,6 +126,7 @@ class TfrState {
     this.rows = const [],
     required this.stock,
     required this.destination,
+    this.defaults = const {},
     this.destinationLocked = false,
     this.selectedRow,
     this.notice,
@@ -143,6 +146,12 @@ class TfrState {
 
   /// Target bin of the next scans, shown in the header.
   final LocationRef destination;
+
+  /// Per warehouse the goods go to, where they go while no bin was scanned
+  /// ([Warehouse.defaultLocation]). As in the old app no bin is asked for
+  /// first; that took the default of the item's own warehouse, though, not of
+  /// the one the goods go to.
+  final Map<String, LocationRef> defaults;
   final bool destinationLocked;
 
   /// Row last scanned or tapped; target of "Remove selected row".
@@ -251,12 +260,12 @@ class TfrState {
     return used.isEmpty ? destination.label : used.join(', ');
   }
 
-  /// The target the header gives to the next scan of [lineNum]; null while
-  /// none was scanned in its warehouse.
-  LocationRef? targetFor(int lineNum) =>
-      (destination.hasBin || destinationLocked) && destination.warehouseCode == targetWarehouse(lineNum)
-          ? destination
-          : null;
+  /// The target of the next scan of [lineNum]: the header's when that is in its
+  /// warehouse, else its warehouse's default. Null when that has none.
+  LocationRef? targetFor(int lineNum) {
+    final whs = targetWarehouse(lineNum);
+    return (destination.hasBin || destinationLocked) && destination.warehouseCode == whs ? destination : defaults[whs];
+  }
 
   TfrState copyWith({
     List<TransferRow>? rows,
@@ -274,6 +283,7 @@ class TfrState {
         rows: rows ?? this.rows,
         stock: stock,
         destination: destination ?? this.destination,
+        defaults: defaults,
         destinationLocked: destinationLocked ?? this.destinationLocked,
         selectedRow: clearSelectedRow ? null : (selectedRow ?? this.selectedRow),
         notice: notice ?? this.notice,
@@ -288,8 +298,9 @@ class TfrState {
 double _positive(double v) => v > 1e-9 ? v : 0;
 
 /// Stock transfer of what was picked for a transfer request, as in the old
-/// app: the items are scanned again and need a target bin, the bin they come
-/// from is the one they were picked from.
+/// app: the items are scanned again and go to the default bin of the warehouse
+/// requested unless another one is scanned, the bin they come from is the one
+/// they were picked from.
 class TransferFromRequestController extends AsyncNotifier<TfrState> {
   TransferFromRequestController(this.absEntry);
 
@@ -322,11 +333,17 @@ class TransferFromRequestController extends AsyncNotifier<TfrState> {
     for (final line in pl.lines.where((l) => l.toTransfer > 0 || scanned.contains(l.lineNum))) {
       stock[line.itemCode] ??= await repo.stockForItem(line.itemCode);
     }
+    final defaults = {
+      for (final w in await repo.warehouses())
+        if (pl.toWarehouses.contains(w.code)) w.code: ?w.defaultLocation,
+    };
+    final first = pl.toWarehouses.firstOrNull ?? '';
     final s = TfrState(
       pickList: pl,
       items: items,
       stock: stock,
-      destination: LocationRef(pl.toWarehouses.firstOrNull ?? ''),
+      destination: defaults[first] ?? LocationRef(first),
+      defaults: defaults,
       notice: ScanNotice(ScanTone.info, NoticeCode.ready),
     );
     if (draft != null) return _resume(draft, s);
@@ -351,9 +368,11 @@ class TransferFromRequestController extends AsyncNotifier<TfrState> {
     _pallets.clear();
     var next = s.copyWith(gone: r.gone, unsure: r.unsure);
     if (r.rows.isNotEmpty) {
-      final sameTarget = s.pickList.toWarehouses.contains(draft.destination.warehouseCode);
+      final sameTarget = s.pickList.toWarehouses.contains(draft.destination.warehouseCode) &&
+          (draft.destination.hasBin || draft.destinationLocked);
       next = next.copyWith(
-        rows: r.rows,
+        // A row still waiting for its target gets the default by now.
+        rows: [for (final row in r.rows) row.to == null ? row.copyWith(to: s.targetFor(row.lineNum)) : row],
         destination: sameTarget ? draft.destination : null,
         destinationLocked: sameTarget && draft.destinationLocked,
         selectedRow: r.rows.any((row) => row.id == draft.selectedRow) ? draft.selectedRow : null,
@@ -642,8 +661,8 @@ class TransferFromRequestController extends AsyncNotifier<TfrState> {
   }
 
   /// Unlocking releases the selected row too, so the next bin scanned does
-  /// not move a row that already has its bin. There is nothing to lock before
-  /// a bin was scanned or chosen.
+  /// not move a row that already has its bin. There is nothing to lock while
+  /// the header shows no bin.
   void toggleLock() {
     if (!_s.destinationLocked && !_s.destination.hasBin) {
       _say(ScanTone.warning, NoticeCode.scanTargetFirst);

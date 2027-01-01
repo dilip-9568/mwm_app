@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../app/modules.dart';
 import '../../../app/theme/app_theme.dart';
 import '../../../app/theme/tokens.dart';
 import '../../../core/utilities/context_ext.dart';
@@ -164,7 +165,7 @@ class _StockRow extends StatelessWidget {
       code: item.code,
       description: item.description,
       statusColor: row.isLow ? p.danger : null,
-      onTap: () => context.push('/stock-info/${item.code}'),
+      onTap: () => context.push(stockInfoPath(item.code)),
       chips: [
         LineChip(icon: Icons.category_outlined, text: item.group),
         if (item.management != ItemManagement.none)

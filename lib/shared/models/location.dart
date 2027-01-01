@@ -23,6 +23,15 @@ class Warehouse {
   /// Default bin code (Service Layer `DefaultBin`). On scan pages a scanned
   /// warehouse code stands for this bin, as on the legacy terminal.
   final String? defaultBin;
+
+  /// Where goods sent here go while no bin was scanned: the default bin, or the
+  /// warehouse itself when it has no bins (goods in transit, consignment). Null
+  /// when it has bins but no default one.
+  LocationRef? get defaultLocation => switch ((binManaged, defaultBin)) {
+        (false, _) => LocationRef(code, code),
+        (true, final bin?) => LocationRef(code, bin),
+        (true, null) => null,
+      };
 }
 
 enum BinType { storage, receiving, shipping, quality }
