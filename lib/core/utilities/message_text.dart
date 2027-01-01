@@ -40,6 +40,7 @@ String noticeText(AppLocalizations l, ScanNotice n) {
     NoticeCode.itemNotOnDocument => l.noticeItemNotOnDocument(a('item')),
     NoticeCode.notPicked => l.noticeNotPicked(a('item')),
     NoticeCode.exceedsOpen => l.noticeExceedsOpen(a('item'), a('open')),
+    NoticeCode.scanSplit => l.noticeScanSplit(a('item'), a('qty'), a('count')),
     NoticeCode.lineComplete => l.noticeLineComplete(a('item')),
     NoticeCode.allComplete => l.noticeAllComplete,
     NoticeCode.binConfirmed => l.noticeBinConfirmed(a('bin')),

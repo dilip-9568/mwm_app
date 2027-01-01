@@ -20,6 +20,7 @@ import '../../../shared/state/session_controller.dart';
 import '../../../shared/state/settings_controller.dart';
 import '../../../shared/transaction/doc_draft.dart';
 import '../../../shared/transaction/pallet_scan.dart';
+import '../../../shared/transaction/split_scan.dart';
 import '../../../shared/validation/validators.dart';
 
 final openPurchaseOrdersProvider = FutureProvider.autoDispose<List<PurchaseOrder>>((ref) {
@@ -29,14 +30,17 @@ final openPurchaseOrdersProvider = FutureProvider.autoDispose<List<PurchaseOrder
 
 /// One scan (or one typed receipt) of a PO line, its own row as in the old
 /// app: changing or removing it never touches another scan, and one line can
-/// be received in several batches and into several bins.
+/// be received in several batches and into several bins. A scan that is more
+/// than its line has open is a row on each line it fills ([scan]).
 @immutable
 class ReceiptRow implements DocRow<ReceiptRow> {
-  const ReceiptRow({required this.id, required this.lineNum, required this.draft, this.to});
+  const ReceiptRow({required this.id, int? scan, required this.lineNum, required this.draft, this.to})
+      : scan = scan ?? id;
 
   /// A row kept on the device ([toJson]).
   ReceiptRow.fromJson(Map<String, Object?> j)
       : id = j['id'] as int,
+        scan = j['scan'] as int? ?? j['id'] as int,
         lineNum = j['line'] as int,
         draft = ReceiptLineDraft(
           quantity: (j['qty'] as num).toDouble(),
@@ -50,6 +54,7 @@ class ReceiptRow implements DocRow<ReceiptRow> {
   @override
   Map<String, Object?> toJson() => {
         'id': id,
+        'scan': scan,
         'line': lineNum,
         'qty': draft.quantity,
         'batch': draft.batch,
@@ -61,6 +66,10 @@ class ReceiptRow implements DocRow<ReceiptRow> {
 
   @override
   final int id;
+
+  /// The first row of the scan this is a part of. One scan is one container,
+  /// so all its rows go into the same bin.
+  final int scan;
   @override
   final int lineNum;
   final ReceiptLineDraft draft;
@@ -75,7 +84,7 @@ class ReceiptRow implements DocRow<ReceiptRow> {
   final LocationRef? to;
 
   ReceiptRow copyWith({ReceiptLineDraft? draft, LocationRef? to}) =>
-      ReceiptRow(id: id, lineNum: lineNum, draft: draft ?? this.draft, to: to ?? this.to);
+      ReceiptRow(id: id, scan: scan, lineNum: lineNum, draft: draft ?? this.draft, to: to ?? this.to);
 
   @override
   ReceiptRow? without(ReceiptRow sent) {
@@ -373,11 +382,19 @@ class GrpoController extends AsyncNotifier<GrpoState> {
   }
 
   /// Adds [d] as a row of its own on [lineNum], in the line's current bin.
-  void addRow(int lineNum, ReceiptLineDraft d) {
-    if (d.quantity <= 0) return;
-    final to = _s.destinationFor(_s.line(lineNum));
-    final row = ReceiptRow(id: ++_seq, lineNum: lineNum, draft: d, to: to.hasBin ? to : null);
-    _emit(_s.copyWith(rows: [..._s.rows, row], selected: lineNum, selectedRow: row.id));
+  void addRow(int lineNum, ReceiptLineDraft d) => _addScan([(_s.line(lineNum), d)]);
+
+  /// Adds one scan: a row on each line it is for, in the line's current bin.
+  void _addScan(List<(PoLine, ReceiptLineDraft)> parts) {
+    final scan = _seq + 1;
+    final rows = <ReceiptRow>[];
+    for (final (line, d) in parts) {
+      if (d.quantity <= 0) continue;
+      final to = _s.destinationFor(line);
+      rows.add(ReceiptRow(id: ++_seq, scan: scan, lineNum: line.lineNum, draft: d, to: to.hasBin ? to : null));
+    }
+    if (rows.isEmpty) return;
+    _emit(_s.copyWith(rows: [..._s.rows, ...rows], selected: rows.last.lineNum, selectedRow: rows.last.id));
   }
 
   Future<ScanTone> handleScan(String raw) async {
@@ -408,7 +425,7 @@ class GrpoController extends AsyncNotifier<GrpoState> {
         final row = s.destinationLocked ? null : s.row(s.selectedRow);
         if (row != null && s.po.warehouseOf(s.line(row.lineNum)) == bin.warehouseCode) {
           _emit(s.copyWith(
-            rows: [for (final r in s.rows) r.id == row.id ? r.copyWith(to: bin) : r],
+            rows: [for (final r in s.rows) r.scan == row.scan ? r.copyWith(to: bin) : r],
             clearSelectedRow: true,
           ));
           return _say(ScanTone.success, NoticeCode.rowLocationSet,
@@ -436,62 +453,94 @@ class GrpoController extends AsyncNotifier<GrpoState> {
     }
   }
 
+  /// The PO lines a scan of [qty] of [itemCode] is received on
+  /// ([splitOverLines]); none when it is more than they have [open]. Its lines
+  /// may be in several warehouses, and one container goes into one of them:
+  /// the first that has enough open.
+  ({List<(PoLine, double)> parts, double open}) _linesFor(String itemCode, double qty) {
+    final byWarehouse = <String, List<PoLine>>{};
+    for (final l in _s.po.lines) {
+      if (l.itemCode == itemCode) byWarehouse.putIfAbsent(_s.po.warehouseOf(l), () => []).add(l);
+    }
+    var most = 0.0;
+    for (final lines in byWarehouse.values) {
+      final open = openInAll(lines, _s.openOf);
+      final parts = splitOverLines(lines, qty, _s.openOf);
+      if (parts.isNotEmpty) return (parts: parts, open: open);
+      most = max(most, open);
+    }
+    return (parts: const [], open: most);
+  }
+
   Future<ScanTone> _receiveItem(ScanResolution res) async {
     final item = res.item!;
-    final candidates = _s.po.lines.where((l) => l.itemCode == item.code).toList();
-    if (candidates.isEmpty) {
+    if (!_s.po.lines.any((l) => l.itemCode == item.code)) {
       return _say(ScanTone.error, NoticeCode.itemNotOnDocument, {'item': item.code});
     }
-    final line =
-        candidates.firstWhere((l) => _s.openOf(l) > 0, orElse: () => candidates.first);
-    // A PO line without a unit price cannot be received: SAP refuses the
-    // GR from Order, so the scan is refused straight away.
-    if (line.unitPrice != null && line.unitPrice! <= 0) {
-      return _say(ScanTone.error, NoticeCode.noUnitPrice, {'item': item.code, 'order': 'OPOR ${_s.po.docNum}'});
+    final qty = item.isSerial ? 1.0 : (res.quantity ?? 1);
+    var (:parts, :open) = _linesFor(item.code, qty);
+    final checked = <int>{};
+    while (parts.isNotEmpty) {
+      final line = parts.map((p) => p.$1).where((l) => !checked.contains(l.lineNum)).firstOrNull;
+      if (line == null) break;
+      // A PO line without a unit price cannot be received: SAP refuses the
+      // GR from Order, so the scan is refused straight away.
+      if (line.unitPrice != null && line.unitPrice! <= 0) {
+        return _say(ScanTone.error, NoticeCode.noUnitPrice, {'item': item.code, 'order': 'OPOR ${_s.po.docNum}'});
+      }
+      // Legacy price rule (CIT_EWS AddGoodsReceipt, extended to GRPO by user
+      // decision 2026-12-16): with perpetual inventory the item needs a cost
+      // (OITW.AvgPrice) above zero in the receiving warehouse (the line's).
+      final whs = _s.destinationFor(line).warehouseCode;
+      final cost = await ref.read(inventoryRepositoryProvider).warehouseCost(item.code, whs);
+      if (!ref.mounted) return ScanTone.error;
+      if (cost != null && cost <= 0) {
+        return _say(ScanTone.error, NoticeCode.noItemCost, {'item': item.code, 'warehouse': whs});
+      }
+      checked.add(line.lineNum);
+      // A quantity may have been changed during the look-up.
+      (:parts, :open) = _linesFor(item.code, qty);
     }
-    // Legacy price rule (CIT_EWS AddGoodsReceipt, extended to GRPO by user
-    // decision 2026-12-16): with perpetual inventory the item needs a cost
-    // (OITW.AvgPrice) above zero in the receiving warehouse (the line's).
-    final whs = _s.destinationFor(line).warehouseCode;
-    final cost = await ref.read(inventoryRepositoryProvider).warehouseCost(item.code, whs);
-    if (!ref.mounted) return ScanTone.error;
-    if (cost != null && cost <= 0) {
-      return _say(ScanTone.error, NoticeCode.noItemCost, {'item': item.code, 'warehouse': whs});
+    if (parts.isEmpty) {
+      return _say(ScanTone.error, NoticeCode.exceedsOpen, {'item': item.code, 'open': Fmt.qty(open)});
     }
-    // The header shows where this line goes.
-    _emit(_s.copyWith(destination: _s.destinationFor(line)));
-    final s = _s;
-    final qty = res.quantity ?? 1;
-    if (qty > s.openOf(line) + 1e-9) {
-      return _say(ScanTone.error, NoticeCode.exceedsOpen, {'item': item.code, 'open': Fmt.qty(line.openQty)});
-    }
+    // The header shows where this scan goes.
+    _emit(_s.copyWith(destination: _s.destinationFor(parts.first.$1)));
 
     if (item.isSerial) {
       final serial = res.serial;
       if (serial == null) return _say(ScanTone.warning, NoticeCode.serialRequired, {'item': item.code});
-      final allSerials = s.rows.expand((r) => r.draft.serials);
+      final allSerials = _s.rows.expand((r) => r.draft.serials);
       if (allSerials.contains(serial) || res.serialRecord != null) {
         return _say(ScanTone.error, NoticeCode.duplicateSerial, {'serial': serial});
       }
+      final line = parts.first.$1;
       addRow(line.lineNum, ReceiptLineDraft(quantity: 1, serials: [serial]));
       return _progressNotice(line, item);
     }
 
     // A label's batch and expiry are kept only for a batch-managed item. The
     // rows of a line may hold different batches (old app).
-    addRow(
-      line.lineNum,
-      ReceiptLineDraft(
-        quantity: qty,
-        batch: item.isBatch ? res.batch : null,
-        expiry: item.isBatch ? res.expiry : null,
-        step: res.packQuantity ?? 1,
-      ),
-    );
+    _addScan([
+      for (final (line, part) in parts)
+        (
+          line,
+          ReceiptLineDraft(
+            quantity: part,
+            batch: item.isBatch ? res.batch : null,
+            expiry: item.isBatch ? res.expiry : null,
+            step: res.packQuantity ?? 1,
+          ),
+        ),
+    ]);
     if (item.isBatch && res.batch == null) {
       return _say(ScanTone.warning, NoticeCode.batchRequired, {'item': item.code});
     }
-    return _progressNotice(line, item);
+    if (parts.length > 1) {
+      return _say(ScanTone.success, NoticeCode.scanSplit,
+          {'item': item.code, 'qty': Fmt.qty(qty), 'count': '${parts.length}'});
+    }
+    return _progressNotice(parts.single.$1, item);
   }
 
   ScanTone _progressNotice(PoLine line, Item item) {

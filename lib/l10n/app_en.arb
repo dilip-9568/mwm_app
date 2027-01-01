@@ -314,6 +314,8 @@
   "@noticeItemNotOnDocument": {"placeholders": {"item": {"type": "String"}}},
   "noticeExceedsOpen": "{item}: only {open} open",
   "@noticeExceedsOpen": {"placeholders": {"item": {"type": "String"}, "open": {"type": "String"}}},
+  "noticeScanSplit": "{item}: {qty} split over {count} lines",
+  "@noticeScanSplit": {"placeholders": {"item": {"type": "String"}, "qty": {"type": "String"}, "count": {"type": "String"}}},
   "noticeLineComplete": "{item} complete",
   "@noticeLineComplete": {"placeholders": {"item": {"type": "String"}}},
   "noticeAllComplete": "All lines complete",

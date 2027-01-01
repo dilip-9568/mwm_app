@@ -1654,6 +1654,12 @@ abstract class AppLocalizations {
   /// **'{item}: only {open} open'**
   String noticeExceedsOpen(String item, String open);
 
+  /// No description provided for @noticeScanSplit.
+  ///
+  /// In en, this message translates to:
+  /// **'{item}: {qty} split over {count} lines'**
+  String noticeScanSplit(String item, String qty, String count);
+
   /// No description provided for @noticeLineComplete.
   ///
   /// In en, this message translates to:

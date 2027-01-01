@@ -272,6 +272,7 @@
   "noticeNotPicked": "{item} wurde auf dieser Pickliste nicht gepickt",
   "noticeItemNotOnDocument": "{item} gehört nicht zu diesem Beleg",
   "noticeExceedsOpen": "{item}: nur {open} offen",
+  "noticeScanSplit": "{item}: {qty} auf {count} Zeilen verteilt",
   "noticeLineComplete": "{item} vollständig",
   "noticeAllComplete": "Alle Zeilen vollständig",
   "noticeBinConfirmed": "Platz {bin} bestätigt",

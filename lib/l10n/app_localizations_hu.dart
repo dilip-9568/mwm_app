@@ -917,6 +917,11 @@ class AppLocalizationsHu extends AppLocalizations {
   }
 
   @override
+  String noticeScanSplit(String item, String qty, String count) {
+    return '$item: $qty elosztva $count sorra';
+  }
+
+  @override
   String noticeLineComplete(String item) {
     return '$item kész';
   }

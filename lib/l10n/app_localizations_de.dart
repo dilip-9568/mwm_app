@@ -935,6 +935,11 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
+  String noticeScanSplit(String item, String qty, String count) {
+    return '$item: $qty auf $count Zeilen verteilt';
+  }
+
+  @override
   String noticeLineComplete(String item) {
     return '$item vollständig';
   }

@@ -272,6 +272,7 @@
   "noticeNotPicked": "{item} nincs kiszedve ezen a szedési listán",
   "noticeItemNotOnDocument": "{item} nem része ennek a bizonylatnak",
   "noticeExceedsOpen": "{item}: csak {open} nyitott",
+  "noticeScanSplit": "{item}: {qty} elosztva {count} sorra",
   "noticeLineComplete": "{item} kész",
   "noticeAllComplete": "Minden sor kész",
   "noticeBinConfirmed": "{bin} tárhely megerősítve",

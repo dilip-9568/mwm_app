@@ -358,6 +358,55 @@ void main() {
     ]);
   });
 
+  test('GR from Order: a batch split over two order lines is on both, each with its own part', () async {
+    final sl = _FakeSl({
+      'PurchaseOrders(5)': {
+        'DocEntry': 5,
+        'DocNum': 50,
+        'CardCode': 'V1',
+        'CardName': 'Vendor',
+        'DocumentLines': [
+          // The client's order of 2027-01-01: batch and serial items in turn.
+          for (var n = 0; n < 6; n++)
+            {
+              'LineNum': n,
+              'ItemCode': n.isEven ? 'K' : 'S',
+              'Quantity': n.isEven ? 1000 : 1,
+              'RemainingOpenQuantity': n.isEven ? 1000 : 1,
+              'WarehouseCode': 'MGS',
+              'LineStatus': 'bost_Open',
+            },
+        ],
+      },
+    });
+    final session = await sl.open();
+    const bin = LocationRef('MGS', 'MGS1');
+    await SlPurchaseOrderRepository(session, await _activity(), SlInventoryRepository(session)).postReceipt(
+      5,
+      bin,
+      const [
+        ReceiptLineInput(lineNum: 0, quantity: 1000, batch: 'B1', to: bin),
+        ReceiptLineInput(lineNum: 2, quantity: 800, batch: 'B2', to: bin),
+        ReceiptLineInput(lineNum: 2, quantity: 200, batch: 'B3', to: bin),
+        ReceiptLineInput(lineNum: 4, quantity: 800, batch: 'B3', to: bin),
+        ReceiptLineInput(lineNum: 1, quantity: 1, serials: ['S1'], to: bin),
+      ],
+      user: 'test',
+    );
+
+    final lines = (sl.written.single.body['DocumentLines'] as List).cast<_Json>();
+    expect([for (final l in lines) (l['BaseLine'], l['Quantity'])], [(0, 1000), (2, 1000), (4, 800), (1, 1)]);
+    expect([for (final l in lines.take(3)) l['BatchNumbers']], [
+      [{'BatchNumber': 'B1', 'Quantity': 1000}],
+      [{'BatchNumber': 'B2', 'Quantity': 800}, {'BatchNumber': 'B3', 'Quantity': 200}],
+      [{'BatchNumber': 'B3', 'Quantity': 800}],
+    ]);
+    expect(lines[1]['DocumentLinesBinAllocations'], [
+      {'BinAbsEntry': 11, 'Quantity': 800, 'SerialAndBatchNumbersBaseLine': 0},
+      {'BinAbsEntry': 11, 'Quantity': 200, 'SerialAndBatchNumbersBaseLine': 1},
+    ]);
+  });
+
   test('Pick list: every saved pick is read with its own bin, batch and serial', () async {
     _Json at(String bin, double qty, int row) =>
         {'BinAbsEntry': _bins[bin], 'Quantity': qty, 'SerialAndBatchNumbersBaseLine': row};

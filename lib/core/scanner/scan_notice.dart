@@ -39,6 +39,7 @@ enum NoticeCode {
   itemNotOnDocument,
   notPicked,
   exceedsOpen,
+  scanSplit,
   lineComplete,
   allComplete,
   binConfirmed,
